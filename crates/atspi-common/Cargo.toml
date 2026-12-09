@@ -1,0 +1,40 @@
+# Forked from atspi-common 0.13.0 (https://github.com/odilia-app/atspi).
+# Modified for nexaccess: renamed package, ported from zvariant/zbus_names 5.x to zbus 6.
+# See NOTICE.md.
+[package]
+categories = ["accessibility", "api-bindings"]
+description = "Primitive types for Linux accessibility (AT-SPI2) events on zbus 6; community-maintained fork of atspi-common."
+edition = "2021"
+include = ["LICENSE-*", "NOTICE.md", "README.md", "CHANGELOG.md", "src/**/*", "xml/*"]
+keywords = ["accessibility", "a11y", "atspi", "linux", "dbus"]
+license = "Apache-2.0 OR MIT"
+name = "nexaccess-atspi-common"
+readme = "README.md"
+repository.workspace = true
+rust-version.workspace = true
+version = "0.1.0"
+
+[features]
+zbus = ["zbus/core"]
+default = ["wrappers", "zbus"]
+wrappers = []
+
+[dependencies]
+enumflags2 = "0.7.9"
+serde = "1.0.200"
+static_assertions = "1.1.0"
+zbus = { workspace = true }
+zbus-lockstep-macros = { version = "0.8" }
+
+[dev-dependencies]
+zbus-lockstep = "0.8"
+assert_matches = "1.5.0"
+atspi-proxies = { package = "nexaccess-atspi-proxies", path = "../atspi-proxies" }
+rename-item = "0.1.0"
+serde_plain = "1.0.1"
+static_assertions = "1.1.0"
+tokio = { version = "1.38.2", default-features = false, features = ["macros", "rt-multi-thread"] }
+tokio-stream = { version = "0.1.1", default-features = false, features = ["time"] }
+tokio-test = "0.4.2"
+zbus_xml = "6"
+zbus = { workspace = true, features = ["core"] }

@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/atspi-common",
+    "crates/atspi-proxies",
+    "crates/atspi",
+    "crates/atspi-adapter",
+    "crates/unix",
+]
+# The forwarding shim is a separate package with its own manifest; it must not join this workspace.
+exclude = ["shim"]
+
+[workspace.package]
+repository = "https://github.com/thirawat27/nexaccess"
+rust-version = "1.89"
+
+[workspace.dependencies]
+zbus = { version = "6.6", default-features = false }

@@ -1,0 +1,27 @@
+# Forked from accesskit_atspi_common 0.21.2 (https://github.com/AccessKit/accesskit).
+# Modified for nexaccess: renamed package, ported from zvariant 5 to zbus 6, and depends on the
+# nexaccess fork of atspi-common. See NOTICE.md.
+[package]
+name = "nexaccess-atspi-adapter"
+version = "0.1.0"
+authors = ["The AccessKit contributors", "The nexaccess contributors"]
+description = "AccessKit to AT-SPI translation layer on zbus 6; community-maintained fork of accesskit_atspi_common."
+license = "MIT OR Apache-2.0"
+repository.workspace = true
+readme = "README.md"
+keywords = ["gui", "ui", "accessibility", "accesskit", "atspi"]
+categories = ["gui", "accessibility"]
+edition = "2024"
+rust-version.workspace = true
+include = ["LICENSE-*", "LICENSE.chromium", "AUTHORS", "NOTICE.md", "README.md", "CHANGELOG.md", "CHANGELOG-upstream.md", "src/**/*"]
+
+[features]
+simplified-api = []
+
+[dependencies]
+accesskit = "0.25.2"
+accesskit_consumer = "0.39.3"
+atspi-common = { package = "nexaccess-atspi-common", path = "../atspi-common", version = "0.1.0", default-features = false }
+phf = { version = "0.14.0", features = ["macros"] }
+serde = "1.0"
+zbus = { workspace = true }

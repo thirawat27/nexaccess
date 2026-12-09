@@ -1,0 +1,34 @@
+# Forked from atspi 0.29.0 (https://github.com/odilia-app/atspi).
+# Modified for nexaccess: renamed package, ported to zbus 6, and dropped the features that need
+# atspi-connection (connection, p2p, tracing), which is not part of this fork.
+# See NOTICE.md.
+[package]
+authors = [
+    "Alberto Tirla <albertotirla@gmail.com>",
+    "DataTriny <datatriny@gmail.com>",
+    "Luuk van der Duim <luukvanderduim@gmail.com>",
+    "Michael Connor Buchan <mikey@blindcomputing.org>",
+    "Tait Hoyem <tait@tait.tech>",
+]
+categories = ["accessibility", "api-bindings"]
+description = "Pure-Rust AT-SPI2 protocol implementation on zbus 6; community-maintained fork of atspi."
+edition = "2021"
+include = ["LICENSE-*", "NOTICE.md", "README.md", "CHANGELOG.md", "src/**/*"]
+keywords = ["a11y", "accessibility", "linux", "screen-reader", "atspi"]
+license = "Apache-2.0 OR MIT"
+name = "nexaccess-atspi"
+readme = "README.md"
+repository.workspace = true
+rust-version.workspace = true
+version = "0.1.0"
+
+[features]
+default = ["proxies", "wrappers"]
+wrappers = ["atspi-common/wrappers"]
+proxies = ["dep:atspi-proxies"]
+tokio = ["zbus/tokio"]
+
+[dependencies]
+atspi-common = { package = "nexaccess-atspi-common", path = "../atspi-common", version = "0.1.0", default-features = false }
+atspi-proxies = { package = "nexaccess-atspi-proxies", path = "../atspi-proxies", version = "0.1.0", optional = true }
+zbus = { workspace = true, optional = true }

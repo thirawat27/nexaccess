@@ -1,0 +1,36 @@
+# Forked from accesskit_unix 0.24.2 (https://github.com/AccessKit/accesskit).
+# Modified for nexaccess: renamed package, ported from zbus 5 to zbus 6, and depends on the
+# nexaccess forks of atspi and accesskit_atspi_common. See NOTICE.md.
+[package]
+name = "nexaccess-unix"
+version = "0.1.0"
+authors = ["The AccessKit contributors", "The nexaccess contributors"]
+description = "AccessKit Linux (AT-SPI) adapter on zbus 6; community-maintained fork of accesskit_unix with the same API."
+license = "MIT OR Apache-2.0"
+repository.workspace = true
+readme = "README.md"
+keywords = ["gui", "ui", "accessibility", "accesskit", "atspi"]
+categories = ["gui", "accessibility"]
+edition = "2024"
+rust-version.workspace = true
+include = ["LICENSE-*", "LICENSE.chromium", "AUTHORS", "NOTICE.md", "README.md", "CHANGELOG.md", "CHANGELOG-upstream.md", "src/**/*"]
+
+[features]
+default = ["async-io"]
+async-io = ["zbus/default-rt", "dep:async-channel", "dep:futures-util"]
+tokio = ["zbus/tokio", "dep:tokio", "dep:tokio-stream"]
+
+[dependencies]
+accesskit = "0.25.2"
+accesskit_atspi_common = { package = "nexaccess-atspi-adapter", path = "../atspi-adapter", version = "0.1.0" }
+atspi = { package = "nexaccess-atspi", path = "../atspi", version = "0.1.0", default-features = false, features = ["proxies"] }
+serde = "1.0"
+zbus = { workspace = true, features = ["proxy", "service"] }
+
+# async-io support
+async-channel = { version = "2.1.1", optional = true }
+futures-util = { version = "0.3.27", optional = true }
+
+# tokio support
+tokio-stream = { version = "0.1.19", optional = true }
+tokio = { version = "1.54.1", optional = true, features = ["macros", "net", "rt", "sync", "time"] }

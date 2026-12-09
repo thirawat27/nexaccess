@@ -1,0 +1,23 @@
+# Forwarding shim: lets crates that depend on `accesskit_unix` 0.24 (such as accesskit_winit) use
+# nexaccess-unix through `[patch.crates-io]`. Not for publishing: the crates.io name
+# `accesskit_unix` belongs to the AccessKit project. See ../../README.md.
+[package]
+name = "accesskit_unix"
+version = "0.24.2"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT OR Apache-2.0"
+description = "Forwarding shim that re-exports nexaccess-unix under the accesskit_unix name for [patch.crates-io]"
+repository = "https://github.com/thirawat27/nexaccess"
+publish = false
+
+# Keep the shim out of any workspace it is copied into.
+[workspace]
+
+[features]
+default = ["async-io"]
+async-io = ["nexaccess-unix/async-io"]
+tokio = ["nexaccess-unix/tokio"]
+
+[dependencies]
+nexaccess-unix = { path = "../../crates/unix", version = "0.1.0", default-features = false }
