@@ -1,0 +1,60 @@
+name: Upstream watch
+
+# Opens an issue when a crate this repository was forked from has a newer release
+# or a RustSec advisory. Close the issue once it has been dealt with: an issue with
+# the same title, open or closed, is not filed again.
+on:
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      # crate=version this repository's code was forked from (see the README/NOTICE)
+      UPSTREAM: >-
+        accesskit_unix=0.24.2 accesskit_atspi_common=0.21.2 atspi=0.29.0 atspi-common=0.13.0 atspi-proxies=0.13.0
+      RETIRE: "The fork can be retired once accesskit_winit depends on an accesskit_unix release on zbus 6."
+    steps:
+      - name: Check crates.io and the RustSec advisory database
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth 1 https://github.com/rustsec/advisory-db.git "$RUNNER_TEMP/advisory-db"
+          filed=$(gh issue list --state all --limit 1000 --json title --jq '.[].title')
+          file_issue() {
+            if grep -qxF -- "$1" <<<"$filed"; then
+              echo "already filed: $1"
+              return
+            fi
+            gh issue create --title "$1" --body "$2"
+            filed+=$'\n'"$1"
+          }
+          for entry in $UPSTREAM; do
+            crate=${entry%%=*}
+            base=${entry#*=}
+            latest=$(curl -fsS -A "upstream-watch (GitHub Actions)" "https://crates.io/api/v1/crates/$crate" | jq -r '.crate.max_stable_version')
+            echo "$crate: forked from $base, latest $latest"
+            newest=$(printf '%s\n%s\n' "$base" "$latest" | sort -V | tail -n 1)
+            if [ "$latest" != "$base" ] && [ "$newest" = "$latest" ]; then
+              file_issue "Upstream $crate $latest released" "This repository was forked from \`$crate\` $base; crates.io now has $latest: https://crates.io/crates/$crate/$latest
+
+          Check its changes for fixes to port here. $RETIRE"
+            fi
+            for f in "$RUNNER_TEMP/advisory-db/crates/$crate"/*.md; do
+              [ -e "$f" ] || continue
+              id=$(basename "$f" .md)
+              summary=$(grep -m 1 '^# ' "$f" | sed 's/^# //')
+              file_issue "Upstream $crate: $id" "RustSec advisory $id is about \`$crate\`, which this repository was forked from: $summary
+
+          https://rustsec.org/advisories/$id.html
+
+          Check whether the forked code has the same problem; cargo audit does not see it here, because the advisory names the upstream crate."
+            done
+          done
