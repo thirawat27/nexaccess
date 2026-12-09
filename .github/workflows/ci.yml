@@ -63,6 +63,9 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
 
+      - name: Install winit's system libraries
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libwayland-dev libxkbcommon-dev
+
       - name: Make a program that uses accesskit_winit
         run: |
           cargo new --quiet --bin user-app
