@@ -5,6 +5,7 @@ use serde::{
 	ser::{SerializeMap, SerializeTuple},
 	Deserialize, Serialize,
 };
+#[cfg(test)]
 use zbus_lockstep_macros::validate;
 use zbus::{ObjectPath, OwnedVariant as OwnedValue, Type, Variant as Value};
 
@@ -121,7 +122,7 @@ impl Serialize for Properties {
 /// own type: [`EventBodyQtOwned`].
 ///
 /// Signature `(siiva{sv})`,
-#[validate(signal: "PropertyChange")]
+#[cfg_attr(test, validate(signal: "PropertyChange"))]
 #[derive(Debug, Serialize, Deserialize, PartialEq, Type)]
 pub struct EventBodyOwned {
 	/// kind variant, used for specifying an event triple "object:state-changed:focused",

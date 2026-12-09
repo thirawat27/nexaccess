@@ -10,6 +10,7 @@ use crate::{error::AtspiError, events::MessageConversion, EventProperties};
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "zbus")]
 use zbus::message::{Body as DbusBody, Header};
+#[cfg(test)]
 use zbus_lockstep_macros::validate;
 use zbus::names::{OwnedUniqueName, UniqueName};
 use zbus::Type;
@@ -122,7 +123,7 @@ impl_member_interface_registry_string_and_match_rule_for_event!(
 
 /// Signal type emitted by `EventListenerRegistered` and `EventListenerDeregistered` signals,
 /// which belong to the `Registry` interface, implemented by the registry-daemon.
-#[validate(signal: "EventListenerRegistered")]
+#[cfg_attr(test, validate(signal: "EventListenerRegistered"))]
 #[derive(Debug, Clone, Serialize, Deserialize, Type, PartialEq, Eq, Hash)]
 pub struct EventListeners {
 	pub bus_name: OwnedUniqueName,

@@ -39,19 +39,24 @@ nexaccess-unix = "0.1"
 
 and use `nexaccess_unix::Adapter` where you would use `accesskit_unix::Adapter`.
 
-### Under `accesskit_winit` (or anything else that depends on `accesskit_unix`)
+### Under `accesskit_winit`, `egui`/`eframe` (anything that depends on `accesskit_unix`)
 
-Crates such as `accesskit_winit` depend on `accesskit_unix` by name. Cargo can swap that
-dependency for a local package of the same name and version with `[patch.crates-io]`. This
-repository has such a package, a forwarding shim at [`shim/accesskit_unix`](shim/accesskit_unix):
-it is called `accesskit_unix`, has version 0.24.2 and the same features, and re-exports
-`nexaccess-unix`. It is not published to crates.io (the name belongs to AccessKit); copy it into
-your repository, or add this repository as a git submodule, and patch:
+You don't change your code. Add these lines to the `Cargo.toml` of your workspace root:
 
 ```toml
 [patch.crates-io]
-accesskit_unix = { path = "third_party/accesskit_unix" }
+accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "v0.1.1" }
 ```
+
+Cargo then builds a forwarding shim, [`shim/accesskit_unix`](shim/accesskit_unix), wherever
+`accesskit_unix` 0.24 was asked for. The shim is called `accesskit_unix`, has version 0.24.2 and
+the same features (`async-io`, `tokio`), and re-exports `nexaccess-unix`. It is empty on
+Windows, macOS and Android, so the same patch is safe in a cross-platform program. It is not
+published to crates.io, because the name belongs to AccessKit.
+
+If you can't fetch from git when you build (vendored or offline builds), copy
+`shim/accesskit_unix` into your repository, change its `nexaccess-unix` dependency from `path`
+to `"0.1"`, and patch with `{ path = "third_party/accesskit_unix" }` instead.
 
 Then check that the zbus 5 stack is gone:
 
@@ -60,8 +65,7 @@ cargo tree -i zvariant      # error: package ID specification `zvariant` did not
 cargo tree -i zbus_names    # same
 ```
 
-When the shim lives outside this repository, change its `nexaccess-unix` dependency from `path`
-to the crates.io version.
+CI runs these steps on a fresh program that uses `accesskit_winit`, on every change.
 
 ## Platform support
 

@@ -3,6 +3,7 @@
 use crate::AtspiError;
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
+#[cfg(test)]
 use zbus_lockstep_macros::validate;
 use zbus::names::{BusName, UniqueName};
 use zbus::{ObjectPath, Structure, Type};
@@ -27,7 +28,7 @@ pub(crate) const TEST_DEFAULT_OBJECT_REF: ObjectRef<'static> =
 /// using an application's bus name and object path. "(so)"
 ///
 /// Emitted by `RemoveAccessible` and `Available`
-#[validate(signal: "Available")]
+#[cfg_attr(test, validate(signal: "Available"))]
 #[derive(Clone, Debug, Eq, Type)]
 #[zvariant(signature = "(so)")]
 pub enum ObjectRef<'o> {
@@ -265,7 +266,7 @@ impl Default for ObjectRef<'_> {
 
 /// A wrapper around the static variant of `ObjectRef`.
 /// This is guaranteed to have a `'static` lifetime.
-#[validate(signal: "Available")]
+#[cfg_attr(test, validate(signal: "Available"))]
 #[derive(Clone, Debug, Default, Eq, Type)]
 pub struct ObjectRefOwned(pub(crate) ObjectRef<'static>);
 

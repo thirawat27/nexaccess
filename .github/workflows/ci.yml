@@ -46,6 +46,48 @@ jobs:
       - name: Check the forwarding shim
         run: cargo check --manifest-path shim/accesskit_unix/Cargo.toml
 
+  patch:
+    # What the README tells users to do: patch accesskit_unix under accesskit_winit with the
+    # shim, then check that zbus 5 is gone and that it builds.
+    name: Patch accesskit_winit with the shim
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: nexaccess
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Make a program that uses accesskit_winit
+        run: |
+          cargo new --quiet --bin user-app
+          cd user-app
+          cargo add --quiet accesskit_winit
+          cat >> Cargo.toml <<'EOF'
+
+          [patch.crates-io]
+          accesskit_unix = { path = "../nexaccess/shim/accesskit_unix" }
+          EOF
+
+      - name: The patch is used and zbus 5 is gone
+        working-directory: user-app
+        run: |
+          cargo tree -i nexaccess-unix --edges normal
+          for old in zvariant zbus_names zvariant_derive; do
+            if cargo tree -i "$old" >/dev/null 2>&1; then
+              echo "::error::$old is still in the dependency tree"; exit 1
+            fi
+          done
+
+      - name: Build it
+        working-directory: user-app
+        run: cargo check
+
   audit:
     name: Dependency security audit
     runs-on: ubuntu-latest

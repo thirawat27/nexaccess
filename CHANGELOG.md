@@ -4,7 +4,16 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
-## 0.1.0 - unreleased
+## 0.1.1 - 2026-12-09
+
+- One line in `[patch.crates-io]` swaps `accesskit_unix` for nexaccess under
+  `accesskit_winit` and `egui`/`eframe`: the forwarding shim is used straight from this git
+  repository, and is empty on systems without AT-SPI. CI checks this on a new program.
+- `nexaccess-atspi-common` 0.1.1: the D-Bus signature checks (`zbus-lockstep-macros`) are only
+  built for its tests, not for programs that use it.
+- `nexaccess-unix` 0.1.1: the crates.io page shows both ways to use it.
+
+## 0.1.0 - 2026-12-09
 
 First release of the fork. The five packages are the code of `accesskit_unix` 0.24.2,
 `accesskit_atspi_common` 0.21.2, `atspi` 0.29.0, `atspi-common` 0.13.0 and `atspi-proxies`

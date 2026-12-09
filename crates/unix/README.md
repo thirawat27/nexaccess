@@ -5,8 +5,27 @@
 > the upstream project; see NOTICE.md for what changed.
 
 This is a Unix adapter for [AccessKit](https://accesskit.dev/). It exposes an AccessKit accessibility tree through the AT-SPI protocol.
-Its public API is the same as that of `accesskit_unix` 0.24.2; to use it under `accesskit_winit`, see the
-[forwarding shim](https://github.com/thirawat27/nexaccess#under-accesskit_winit-or-anything-else-that-depends-on-accesskit_unix).
+Its public API is the same as that of `accesskit_unix` 0.24.2.
+
+## Using it
+
+On its own, use `nexaccess_unix::Adapter` where you would use `accesskit_unix::Adapter`:
+
+```toml
+[target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
+nexaccess-unix = "0.1"
+```
+
+Under `accesskit_winit` or `egui`/`eframe`, which ask for `accesskit_unix` by name, you don't
+change your code; add this to the `Cargo.toml` of your workspace root:
+
+```toml
+[patch.crates-io]
+accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "v0.1.1" }
+```
+
+See the [nexaccess README](https://github.com/thirawat27/nexaccess#readme) for offline builds
+and how to check that zbus 5 is gone.
 
 ## Compatibility with async runtimes
 

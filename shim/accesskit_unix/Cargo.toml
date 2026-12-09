@@ -1,5 +1,6 @@
 # Forwarding shim: lets crates that depend on `accesskit_unix` 0.24 (such as accesskit_winit) use
-# nexaccess-unix through `[patch.crates-io]`. Not for publishing: the crates.io name
+# nexaccess-unix through `[patch.crates-io]`, straight from this git repository (see the README),
+# on every target: it is empty where AT-SPI does not exist. Not for publishing: the crates.io name
 # `accesskit_unix` belongs to the AccessKit project. See ../../README.md.
 [package]
 name = "accesskit_unix"
@@ -19,5 +20,5 @@ default = ["async-io"]
 async-io = ["nexaccess-unix/async-io"]
 tokio = ["nexaccess-unix/tokio"]
 
-[dependencies]
+[target.'cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))'.dependencies]
 nexaccess-unix = { path = "../../crates/unix", version = "0.1.0", default-features = false }
