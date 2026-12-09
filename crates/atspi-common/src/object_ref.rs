@@ -49,7 +49,7 @@ impl<'o> ObjectRef<'o> {
 	/// ```rust
 	/// use zbus::names::UniqueName;
 	/// use zbus::ObjectPath;
-	/// use atspi_common::ObjectRef;
+	/// use nexaccess_atspi_common::ObjectRef;
 	///
 	/// let name = UniqueName::from_static_str_unchecked(":1.23");
 	/// let path = ObjectPath::from_static_str_unchecked("/org/a11y/example/path/007");
@@ -75,7 +75,7 @@ impl<'o> ObjectRef<'o> {
 	/// ```rust
 	/// use zbus::names::UniqueName;
 	/// use zbus::ObjectPath;
-	/// use atspi_common::ObjectRef;
+	/// use nexaccess_atspi_common::ObjectRef;
 	///
 	/// let name = UniqueName::from_static_str_unchecked(":1.23");
 	/// let path = ObjectPath::from_static_str_unchecked("/org/a11y/example/path/007");
@@ -141,7 +141,7 @@ impl<'o> ObjectRef<'o> {
 	/// ```rust
 	/// use zbus::names::UniqueName;
 	/// use zbus::ObjectPath;
-	/// use atspi_common::ObjectRef;
+	/// use nexaccess_atspi_common::ObjectRef;
 	///
 	/// let name = UniqueName::from_static_str_unchecked(":1.23");
 	/// let path = ObjectPath::from_static_str_unchecked("/org/a11y/example/path/007");
@@ -166,7 +166,7 @@ impl<'o> ObjectRef<'o> {
 	/// ```rust
 	/// use zbus::names::UniqueName;
 	/// use zbus::ObjectPath;
-	/// use atspi_common::ObjectRef;
+	/// use nexaccess_atspi_common::ObjectRef;
 	///
 	/// let name = UniqueName::from_static_str_unchecked(":1.23");
 	/// let path = ObjectPath::from_static_str_unchecked("/org/a11y/example/path/007");
@@ -200,7 +200,7 @@ impl<'o> ObjectRef<'o> {
 	/// ```rust
 	/// use zbus::names::UniqueName;
 	/// use zbus::ObjectPath;
-	/// use atspi_common::ObjectRef;
+	/// use nexaccess_atspi_common::ObjectRef;
 	///
 	/// let name = UniqueName::from_static_str_unchecked(":1.23");
 	/// let path = ObjectPath::from_static_str_unchecked("/org/a11y/example/path/007");
@@ -322,7 +322,7 @@ impl ObjectRefOwned {
 	/// ```rust
 	/// use zbus::names::UniqueName;
 	/// use zbus::ObjectPath;
-	/// use atspi_common::ObjectRef;
+	/// use nexaccess_atspi_common::ObjectRef;
 	///
 	/// let name = UniqueName::from_static_str_unchecked(":1.23");
 	/// let path = ObjectPath::from_static_str_unchecked("/org/a11y/example/path/007");
@@ -347,7 +347,7 @@ impl ObjectRefOwned {
 	/// ```rust
 	/// use zbus::names::UniqueName;
 	/// use zbus::ObjectPath;
-	/// use atspi_common::ObjectRef;
+	/// use nexaccess_atspi_common::ObjectRef;
 	///
 	/// let name = UniqueName::from_static_str_unchecked(":1.23");
 	/// let path = ObjectPath::from_static_str_unchecked("/org/a11y/example/path/007");
