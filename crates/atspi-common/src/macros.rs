@@ -372,7 +372,7 @@ macro_rules! generic_event_test_case {
 				<$type as crate::events::DBusMember>::DBUS_MEMBER,
 			)
 			.sender(event_struct.sender().as_str())
-			.build(&(body,))
+			.build(&body)
 			.unwrap();
 			let header = body2.header();
 			let build_struct = <$type>::from_message_unchecked(&body2, &header)
@@ -442,7 +442,7 @@ macro_rules! zbus_message_qtspi_test_case {
         ev.member(),
       )
         .sender(":0.0")
-        .build(&(qt,))
+        .build(&qt)
         .unwrap();
           <$type>::try_from(&msg).expect("Should be able to use an EventBodyQtOwned for any type whose BusProperties::Body = EventBodyOwned");
     }
@@ -454,7 +454,8 @@ macro_rules! zbus_message_qtspi_test_case {
 	  use crate::Event;
 
       // in the case that the body type is EventBodyOwned, we need to also check successful
-      // conversion from a QSPI-style body.
+      // conversion from a QSPI-style body. The fields are the signal's arguments, as Qt sends them
+      // (modified for nexaccess: zbus 6 keeps a one-element tuple as one structure argument).
       let ev = <$type>::default();
       let qt: crate::events::EventBodyQtOwned = ev.body().into();
       let msg = zbus::Message::signal(
@@ -463,7 +464,7 @@ macro_rules! zbus_message_qtspi_test_case {
         ev.member(),
       )
         .sender(":0.0")
-        .build(&(qt,))
+        .build(&qt)
         .unwrap();
         assert_matches!(Event::try_from(&msg), Ok(_));
      }
