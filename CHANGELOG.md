@@ -4,7 +4,7 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
-## 0.1.2 - unreleased
+## 0.1.2 - 2026-12-10
 
 - `nexaccess-unix` 0.1.2, `nexaccess-atspi-adapter` 0.1.1: dropping an adapter takes its nodes
   off the accessibility bus. They used to stay there, and in memory, until the program ended, so

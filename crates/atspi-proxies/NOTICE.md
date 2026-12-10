@@ -53,6 +53,8 @@ All packages
 
 `nexaccess-atspi-proxies`
 - zbus 6 with the `proxy` feature instead of zbus 5 with `async-io`.
+- The D-Bus names of members that start with `N` (`NActions`, `GetNLinks`, ...) are spelled out,
+  as in atspi-proxies 0.14.0. The Rust names are still those of 0.13.0.
 
 `nexaccess-atspi`
 - The `connection`, `p2p` and `tracing` features and the `atspi-connection` re-export were removed
@@ -60,6 +62,9 @@ All packages
 
 `nexaccess-atspi-adapter`
 - `zvariant` 5 → `zbus` 6 wire types; depends on `nexaccess-atspi-common`.
+- Dropping the adapter unregisters the interfaces of its nodes.
+- `value_text`, from AccessKit commit `f0a9cb9` (the `Text` property of the Value interface in
+  `nexaccess-unix`).
 
 `nexaccess-unix`
 - Same public API and features (`async-io`, the default, and `tokio`) as `accesskit_unix` 0.24.2.

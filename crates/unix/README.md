@@ -21,7 +21,7 @@ change your code; add this to the `Cargo.toml` of your workspace root:
 
 ```toml
 [patch.crates-io]
-accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "v0.1.1" }
+accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "v0.1.2" }
 ```
 
 See the [nexaccess README](https://github.com/thirawat27/nexaccess#readme) for offline builds

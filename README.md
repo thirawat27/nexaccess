@@ -45,7 +45,7 @@ You don't change your code. Add these lines to the `Cargo.toml` of your workspac
 
 ```toml
 [patch.crates-io]
-accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "v0.1.1" }
+accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "v0.1.2" }
 ```
 
 Cargo then builds a forwarding shim, [`shim/accesskit_unix`](shim/accesskit_unix), wherever
