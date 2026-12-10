@@ -2,6 +2,8 @@
 // Licensed under the Apache License, Version 2.0 (found in
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
+//
+// Modified for nexaccess in 2026 (AT-SPI value text; forked from accesskit_atspi_common 0.21.2). See NOTICE.md.
 
 //! API that corresponds more closely to the libatspi client API,
 //! intended to be used by bindings to languages with less rich
@@ -630,6 +632,13 @@ impl Accessible {
     pub fn current_value(&self) -> Result<f64> {
         match self {
             Self::Node(node) => node.current_value(),
+            Self::Root(_) => Err(Error::UnsupportedInterface),
+        }
+    }
+
+    pub fn value_text(&self) -> Result<String> {
+        match self {
+            Self::Node(node) => node.value_text(),
             Self::Root(_) => Err(Error::UnsupportedInterface),
         }
     }

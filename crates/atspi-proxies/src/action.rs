@@ -1,3 +1,4 @@
+// Modified for nexaccess in 2026 (D-Bus member names; forked from atspi-proxies 0.13.0). See NOTICE.md.
 //! # [`ActionProxy`]
 //!
 //! A handle for a remote object implementing the `org.a11y.atspi.Action`
@@ -126,6 +127,6 @@ pub trait Action {
 	///
 	/// By convention, if there is more than one action available,
 	/// the first one is considered the "default" action of the object.
-	#[zbus(property)]
+	#[zbus(property, name = "NActions")]
 	fn nactions(&self) -> zbus::Result<i32>;
 }

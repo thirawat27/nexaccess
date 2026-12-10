@@ -2,6 +2,8 @@
 // Licensed under the Apache License, Version 2.0 (found in
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
+//
+// Modified for nexaccess in 2026 (AT-SPI value text; forked from accesskit_unix 0.24.2). See NOTICE.md.
 
 use accesskit_atspi_common::PlatformNode;
 use zbus::{fdo, interface};
@@ -45,5 +47,10 @@ impl ValueInterface {
     #[zbus(property)]
     fn set_current_value(&mut self, value: f64) -> fdo::Result<()> {
         self.node.set_current_value(value).map_err(self.map_error())
+    }
+
+    #[zbus(property)]
+    fn text(&self) -> fdo::Result<String> {
+        self.node.value_text().map_err(self.map_error())
     }
 }
