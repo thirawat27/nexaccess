@@ -2,6 +2,8 @@
 // Licensed under the Apache License, Version 2.0 (found in
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
+//
+// Modified for nexaccess in 2026 (objects are unregistered on drop; forked from accesskit_atspi_common 0.21.2). See NOTICE.md.
 
 // Derived from Chromium's accessibility abstraction.
 // Copyright 2017 The Chromium Authors. All rights reserved.
@@ -340,6 +342,17 @@ impl TreeChangeHandler for AdapterChangeHandler<'_> {
     }
 }
 
+/// Append the descendants of `node` that are published on the bus, with their interfaces.
+fn add_children(node: NodeRef<'_>, objects: &mut Vec<(FullNodeId, InterfaceSet)>) {
+    for child in node.filtered_children(&filter) {
+        let child_id = child.id();
+        let wrapper = NodeWrapper(&child);
+        let interfaces = wrapper.interfaces();
+        objects.push((child_id, interfaces));
+        add_children(child, objects);
+    }
+}
+
 static NEXT_ADAPTER_ID: AtomicUsize = AtomicUsize::new(0);
 
 /// If you use this function, you must ensure that only one adapter at a time
@@ -433,16 +446,6 @@ impl Adapter {
     }
 
     fn register_tree(&self) {
-        fn add_children(node: NodeRef<'_>, to_add: &mut Vec<(FullNodeId, InterfaceSet)>) {
-            for child in node.filtered_children(&filter) {
-                let child_id = child.id();
-                let wrapper = NodeWrapper(&child);
-                let interfaces = wrapper.interfaces();
-                to_add.push((child_id, interfaces));
-                add_children(child, to_add);
-            }
-        }
-
         let mut objects_to_add = Vec::new();
 
         let (adapter_index, root_id) = {
@@ -599,8 +602,21 @@ fn root_window(current_state: &TreeState) -> Option<NodeRef<'_>> {
 
 impl Drop for Adapter {
     fn drop(&mut self) {
-        let root_id = self.context.read_tree().state().root_id();
+        let mut objects = Vec::new();
+        let root_id = {
+            let tree = self.context.read_tree();
+            let root = tree.state().root();
+            let root_id = root.id();
+            objects.push((root_id, NodeWrapper(&root).interfaces()));
+            add_children(root, &mut objects);
+            root_id
+        };
         self.window_destroyed(root_id);
+        // The object server owns the interfaces of every node until they are
+        // unregistered; without this they outlive the adapter.
+        for (id, interfaces) in objects {
+            self.unregister_interfaces(id, interfaces);
+        }
         // Note: We deliberately do the following here, not in a Drop
         // implementation on context, because AppContext owns a second
         // strong reference to Context, and we need that to be released.
@@ -616,6 +632,7 @@ mod tests {
         ActionHandler, ActionRequest, Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate,
     };
     use accesskit_consumer::FullNodeId;
+    use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
 
     #[derive(Clone, Copy, Debug, PartialEq)]
@@ -639,6 +656,28 @@ mod tests {
                 _ => {}
             }
         }
+    }
+
+    /// Keeps the interfaces that are registered, as the object server does.
+    struct RegistryCallback {
+        registered: Arc<Mutex<HashMap<FullNodeId, InterfaceSet>>>,
+    }
+
+    impl AdapterCallback for RegistryCallback {
+        fn register_interfaces(&self, _: &Adapter, id: FullNodeId, interfaces: InterfaceSet) {
+            let mut registered = self.registered.lock().unwrap();
+            let entry = registered.entry(id).or_insert_with(InterfaceSet::empty);
+            *entry = *entry | interfaces;
+        }
+        fn unregister_interfaces(&self, _: &Adapter, id: FullNodeId, interfaces: InterfaceSet) {
+            let mut registered = self.registered.lock().unwrap();
+            let entry = registered.get_mut(&id).unwrap();
+            *entry = *entry ^ interfaces;
+            if *entry == InterfaceSet::empty() {
+                registered.remove(&id);
+            }
+        }
+        fn emit_event(&self, _: &Adapter, _: Event) {}
     }
 
     struct NoOpActionHandler;
@@ -685,6 +724,45 @@ mod tests {
             tree_id: TreeId::ROOT,
             focus: NodeId(0),
         }
+    }
+
+    #[test]
+    fn drop_unregisters_every_node() {
+        let registered = Arc::new(Mutex::new(HashMap::new()));
+        let mut hidden = with_children(Role::Group, &[NodeId(3)]);
+        hidden.set_hidden();
+        let mut adapter = Adapter::new(
+            &AppContext::new(None),
+            RegistryCallback {
+                registered: registered.clone(),
+            },
+            TreeUpdate {
+                nodes: vec![
+                    (
+                        NodeId(0),
+                        with_children(Role::Window, &[NodeId(1), NodeId(2)]),
+                    ),
+                    (NodeId(1), Node::new(Role::Button)),
+                    (NodeId(2), hidden),
+                    (NodeId(3), Node::new(Role::Button)),
+                ],
+                tree: Some(TreeInfo::new(NodeId(0))),
+                tree_id: TreeId::ROOT,
+                focus: NodeId(0),
+            },
+            false,
+            WindowBounds::default(),
+            NoOpActionHandler,
+        );
+        assert_eq!(registered.lock().unwrap().len(), 2);
+        // Nodes added and changed later count too.
+        adapter.update(update(vec![
+            (NodeId(1), with_children(Role::Group, &[NodeId(4)])),
+            (NodeId(4), Node::new(Role::CheckBox)),
+        ]));
+        assert_eq!(registered.lock().unwrap().len(), 3);
+        drop(adapter);
+        assert!(registered.lock().unwrap().is_empty());
     }
 
     #[test]

@@ -3,7 +3,7 @@
 # nexaccess fork of atspi-common. See NOTICE.md.
 [package]
 name = "nexaccess-atspi-adapter"
-version = "0.1.0"
+version = "0.1.1"
 authors = ["The AccessKit contributors", "The nexaccess contributors"]
 description = "AccessKit to AT-SPI translation layer on zbus 6; community-maintained fork of accesskit_atspi_common."
 license = "MIT OR Apache-2.0"

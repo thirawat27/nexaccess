@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # new advisories appear without a push
+  schedule:
+    - cron: "23 3 * * 1"
 
 permissions:
   contents: read
@@ -40,11 +43,34 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets
 
-      - name: Check the tokio feature of nexaccess-unix
-        run: cargo check -p nexaccess-unix --no-default-features --features tokio
+      - name: Test the tokio feature of nexaccess-unix
+        run: cargo test -p nexaccess-unix --no-default-features --features tokio
+
+      - name: Install the accessibility bus
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends at-spi2-core dbus dbus-bin
+
+      - name: Read an adapter back from a real accessibility bus
+        run: |
+          dbus-run-session -- cargo test -p nexaccess-unix --test a11y_bus -- --ignored
+          dbus-run-session -- cargo test -p nexaccess-unix --no-default-features --features tokio --test a11y_bus -- --ignored
 
       - name: Check the forwarding shim
         run: cargo check --manifest-path shim/accesskit_unix/Cargo.toml
+
+  msrv:
+    name: Minimum Rust version
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check with the rust-version of Cargo.toml
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          rustup toolchain install "$version" --profile minimal
+          cargo "+$version" check --workspace
+          cargo "+$version" check -p nexaccess-unix --no-default-features --features tokio
 
   patch:
     # What the README tells users to do: patch accesskit_unix under accesskit_winit with the

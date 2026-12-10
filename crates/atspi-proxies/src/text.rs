@@ -66,6 +66,7 @@ pub trait Text {
 	fn get_default_attributes(&self) -> zbus::Result<std::collections::HashMap<String, String>>;
 
 	/// `GetNSelections` method
+	#[zbus(name = "GetNSelections")]
 	fn get_nselections(&self) -> zbus::Result<i32>;
 
 	/// `GetOffsetAtPoint` method

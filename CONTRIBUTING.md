@@ -24,6 +24,13 @@ cargo clippy --workspace --all-targets
 cargo check -p nexaccess-unix --no-default-features --features tokio
 ```
 
+With at-spi2-core installed, also run the test that reads an adapter back from a real
+accessibility bus:
+
+```sh
+dbus-run-session -- cargo test -p nexaccess-unix --test a11y_bus -- --ignored
+```
+
 ## Licence of contributions
 
 Unless you say otherwise, a contribution is offered under the licence of the package it goes into:
