@@ -2,6 +2,8 @@
 // Licensed under the Apache License, Version 2.0 (found in
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
+//
+// Modified for nexaccess in 2026 (insert and delete; forked from accesskit_unix 0.24.2). See NOTICE.md.
 
 use accesskit_atspi_common::PlatformNode;
 use zbus::{fdo, interface};
@@ -30,8 +32,17 @@ impl EditableTextInterface {
             .map_err(self.map_error())
     }
 
-    fn insert_text(&self, _position: i32, _text: &str, _length: i32) -> fdo::Result<bool> {
-        Err(unsupported())
+    fn insert_text(&self, position: i32, text: &str, length: i32) -> fdo::Result<bool> {
+        // Some clients count bytes here and some characters. Characters are never more than
+        // bytes, so this takes the whole text from the former.
+        let text = match usize::try_from(length) {
+            Ok(length) => match text.char_indices().nth(length) {
+                Some((end, _)) => &text[..end],
+                None => text,
+            },
+            Err(_) => text,
+        };
+        self.0.insert_text(position, text).map_err(self.map_error())
     }
 
     fn copy_text(&self, _start_pos: i32, _end_pos: i32) -> fdo::Result<()> {
@@ -42,8 +53,10 @@ impl EditableTextInterface {
         Err(unsupported())
     }
 
-    fn delete_text(&self, _start_pos: i32, _end_pos: i32) -> fdo::Result<bool> {
-        Err(unsupported())
+    fn delete_text(&self, start_pos: i32, end_pos: i32) -> fdo::Result<bool> {
+        self.0
+            .delete_text(start_pos, end_pos)
+            .map_err(self.map_error())
     }
 
     fn paste_text(&self, _position: i32) -> fdo::Result<bool> {

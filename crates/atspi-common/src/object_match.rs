@@ -1,11 +1,11 @@
-// Modified for nexaccess in 2026 (port to zbus 6; forked from atspi-common 0.13.0). See NOTICE.md.
+// Modified for nexaccess in 2026 (port to zbus 6, roles of a rule as bits; forked from atspi-common 0.13.0). See NOTICE.md.
 
 use std::{borrow::Borrow, collections::HashMap, marker::PhantomData};
 
 use serde::{Deserialize, Serialize};
 use zbus::{Signature, Type};
 
-use crate::{Interface, InterfaceSet, Role, State, StateSet};
+use crate::{AtspiError, Interface, InterfaceSet, Role, State, StateSet};
 
 /// Defines how an object-tree is to be traversed.
 /// Used in `CollectionProxy`.
@@ -38,6 +38,7 @@ pub struct ObjectMatchRule {
 	pub states_mt: MatchType,
 	pub attr: HashMap<String, String>,
 	pub attr_mt: MatchType,
+	#[serde(with = "role_bits")]
 	pub roles: Vec<Role>,
 	pub roles_mt: MatchType,
 	pub ifaces: InterfaceSet,
@@ -47,6 +48,45 @@ pub struct ObjectMatchRule {
 	// Here to ensure the builder is the only route to obtain a `MatchRule`
 	#[serde(skip)]
 	_marker: std::marker::PhantomData<()>,
+}
+
+/// The roles of a rule are a set of bits on the bus, 32 to a number, not a list of role numbers.
+/// libatspi writes and reads them that way.
+mod role_bits {
+	use super::Role;
+	use serde::{de::Error, Deserialize, Deserializer, Serialize, Serializer};
+
+	/// As many numbers as libatspi sends.
+	const MIN_WORDS: usize = 4;
+
+	pub(super) fn serialize<S: Serializer>(
+		roles: &[Role],
+		serializer: S,
+	) -> Result<S::Ok, S::Error> {
+		let mut words = vec![0u32; MIN_WORDS];
+		for role in roles {
+			let bit = *role as usize;
+			if words.len() <= bit / 32 {
+				words.resize(bit / 32 + 1, 0);
+			}
+			words[bit / 32] |= 1 << (bit % 32);
+		}
+		let words: Vec<i32> = words.into_iter().map(u32::cast_signed).collect();
+		words.serialize(serializer)
+	}
+
+	pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+		deserializer: D,
+	) -> Result<Vec<Role>, D::Error> {
+		let words = Vec::<i32>::deserialize(deserializer)?;
+		(0u32..)
+			.zip(words)
+			.flat_map(|(index, word)| {
+				(0..32).filter(move |bit| word & (1 << bit) != 0).map(move |bit| index * 32 + bit)
+			})
+			.map(|role| Role::try_from(role).map_err(D::Error::custom))
+			.collect()
+	}
 }
 
 /// !!! WARNING !!! :
@@ -170,6 +210,8 @@ impl ObjectMatchRuleBuilder {
 ///
 /// [`ObjectRef`]: crate::object_ref::ObjectRef
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+// Without this, reading one from the bus fails: serde looks for the name of a variant.
+#[serde(try_from = "i32")]
 #[repr(i32)]
 pub enum MatchType {
 	#[default]
@@ -188,6 +230,21 @@ pub enum MatchType {
 	/// Same as [`Self::All`] if the criterion item is non-empty - All of the criteria must be met.
 	/// For empty criteria this rule requires the returned value to also have empty set.
 	Empty,
+}
+
+impl TryFrom<i32> for MatchType {
+	type Error = AtspiError;
+
+	fn try_from(value: i32) -> Result<Self, Self::Error> {
+		Ok(match value {
+			0 => Self::Invalid,
+			1 => Self::All,
+			2 => Self::Any,
+			3 => Self::NA,
+			4 => Self::Empty,
+			_ => return Err(AtspiError::Conversion("unknown match type")),
+		})
+	}
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -268,6 +325,33 @@ mod tests {
 	fn validate_sort_order_signature() {
 		let signature = method_args_signature!(member: "GetMatches", interface: "org.a11y.atspi.Collection", argument: "sortby");
 		assert_eq!(*<SortOrder as Type>::SIGNATURE, signature);
+	}
+
+	#[test]
+	fn roles_are_bits_on_the_bus() {
+		use zbus::wire::{serialized::Context, to_bytes, LE};
+
+		// 83 is the number of the last one: bit 19 of the third word.
+		let rule =
+			ObjectMatchRule::builder().roles(&[Role::Alert, Role::Heading], MatchType::Any).build();
+		let encoded = to_bytes(Context::new(LE, 0), &rule).unwrap();
+		let (raw, _) = encoded
+			.deserialize::<(
+				Vec<i32>,
+				i32,
+				HashMap<String, String>,
+				i32,
+				Vec<i32>,
+				i32,
+				Vec<String>,
+				i32,
+				bool,
+			)>()
+			.unwrap();
+		assert_eq!(raw.4, [1 << 2, 0, 1 << 19, 0]);
+		assert_eq!(raw.5, 2);
+		let (decoded, _) = encoded.deserialize::<ObjectMatchRule>().unwrap();
+		assert_eq!(decoded, rule);
 	}
 
 	#[test]

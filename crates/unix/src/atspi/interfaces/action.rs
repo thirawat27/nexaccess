@@ -2,6 +2,8 @@
 // Licensed under the Apache License, Version 2.0 (found in
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
+//
+// Modified for nexaccess in 2026 (key bindings; forked from accesskit_unix 0.24.2). See NOTICE.md.
 
 use accesskit_atspi_common::{Action, PlatformNode};
 use zbus::{fdo, interface};
@@ -37,8 +39,8 @@ impl ActionInterface {
         self.0.action_name(index).map_err(self.map_error())
     }
 
-    fn get_key_binding(&self, _index: i32) -> &str {
-        ""
+    fn get_key_binding(&self, index: i32) -> fdo::Result<String> {
+        self.0.action_key_binding(index).map_err(self.map_error())
     }
 
     fn get_actions(&self) -> fdo::Result<Vec<Action>> {

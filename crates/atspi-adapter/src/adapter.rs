@@ -528,6 +528,7 @@ impl Adapter {
         let mut handler = AdapterChangeHandler::new(self);
         let mut tree = self.context.tree.write().unwrap();
         tree.update_and_process_changes(update, &mut handler);
+        self.context.clear_derived();
         drop(tree);
         handler.emit_selection_changed();
     }
@@ -536,6 +537,7 @@ impl Adapter {
         let mut handler = AdapterChangeHandler::new(self);
         let mut tree = self.context.tree.write().unwrap();
         tree.update_host_focus_state_and_process_changes(is_focused, &mut handler);
+        self.context.clear_derived();
     }
 
     fn window_created(&self, adapter_index: usize, window: FullNodeId) {

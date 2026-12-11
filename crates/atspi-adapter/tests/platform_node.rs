@@ -1,0 +1,715 @@
+//! What nexaccess adds to upstream's adapter, seen through its public API.
+
+use accesskit::{
+    Action, ActionData, ActionHandler, ActionRequest, CustomAction, Invalid, Node, NodeId, Role,
+    TextPosition, TextSelection, TreeId, TreeInfo, TreeUpdate,
+};
+use nexaccess_atspi_adapter::{
+    Adapter, AdapterCallback, AppContext, CellExtents, Event, FullNodeId, Interface, InterfaceSet,
+    MatchRule, MatchType, NodeIdOrRoot, ObjectEvent, PlatformNode, RelationType, Role as AtspiRole,
+    State, TreeTraversalType, WindowBounds,
+};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
+
+type Registered = HashMap<FullNodeId, InterfaceSet>;
+
+/// Keeps what the object server and the application would see.
+#[derive(Clone, Default)]
+struct Log {
+    registered: Arc<Mutex<Registered>>,
+    children: Arc<Mutex<Vec<String>>>,
+    requests: Arc<Mutex<Vec<ActionRequest>>>,
+}
+
+impl AdapterCallback for Log {
+    fn register_interfaces(&self, _: &Adapter, id: FullNodeId, interfaces: InterfaceSet) {
+        let mut registered = self.registered.lock().unwrap();
+        let entry = registered.entry(id).or_insert_with(InterfaceSet::empty);
+        assert_eq!(
+            *entry & interfaces,
+            InterfaceSet::empty(),
+            "registered twice"
+        );
+        *entry = *entry | interfaces;
+    }
+
+    fn unregister_interfaces(&self, _: &Adapter, id: FullNodeId, interfaces: InterfaceSet) {
+        let mut registered = self.registered.lock().unwrap();
+        let entry = registered.entry(id).or_insert_with(InterfaceSet::empty);
+        assert_eq!(*entry & interfaces, interfaces, "was not registered");
+        *entry = *entry ^ interfaces;
+        if *entry == InterfaceSet::empty() {
+            registered.remove(&id);
+        }
+    }
+
+    fn emit_event(&self, _: &Adapter, event: Event) {
+        if let Event::Object {
+            target: NodeIdOrRoot::Node(_),
+            event,
+        } = event
+        {
+            let mut children = self.children.lock().unwrap();
+            match event {
+                ObjectEvent::ChildAdded(index, id) => {
+                    children.push(format!("+{index}:{}", local(id)))
+                }
+                ObjectEvent::ChildRemoved(id) => children.push(format!("-{}", local(id))),
+                _ => {}
+            }
+        }
+    }
+}
+
+impl ActionHandler for Log {
+    fn do_action(&mut self, request: ActionRequest) {
+        self.requests.lock().unwrap().push(request);
+    }
+}
+
+impl Log {
+    fn take_requests(&self) -> Vec<ActionRequest> {
+        std::mem::take(&mut self.requests.lock().unwrap())
+    }
+}
+
+fn local(id: FullNodeId) -> u64 {
+    (u128::from(id) >> 64) as u64
+}
+
+fn locals(ids: Vec<FullNodeId>) -> Vec<u64> {
+    ids.into_iter().map(local).collect()
+}
+
+fn update(nodes: Vec<(u64, Node)>, root: Option<u64>) -> TreeUpdate {
+    TreeUpdate {
+        nodes: nodes
+            .into_iter()
+            .map(|(id, node)| (NodeId(id), node))
+            .collect(),
+        tree: root.map(|id| TreeInfo::new(NodeId(id))),
+        tree_id: TreeId::ROOT,
+        focus: NodeId(0),
+    }
+}
+
+/// Node 0 is the root.
+fn adapter(nodes: Vec<(u64, Node)>) -> (Adapter, Log) {
+    let log = Log::default();
+    let adapter = Adapter::new(
+        &AppContext::new(None),
+        log.clone(),
+        update(nodes, Some(0)),
+        true,
+        WindowBounds::default(),
+        log.clone(),
+    );
+    (adapter, log)
+}
+
+fn node(role: Role, children: &[u64]) -> Node {
+    let mut node = Node::new(role);
+    node.set_children(children.iter().copied().map(NodeId).collect::<Vec<_>>());
+    node
+}
+
+fn labelled(role: Role, label: &str) -> Node {
+    let mut node = Node::new(role);
+    node.set_label(label);
+    node
+}
+
+/// The node with a local id, found by walking down from the root.
+fn find(adapter: &Adapter, id: u64) -> PlatformNode {
+    fn search(node: PlatformNode, id: u64) -> Option<PlatformNode> {
+        if local(node.id()) == id {
+            return Some(node);
+        }
+        let children: Vec<FullNodeId> = node.map_children(|child| child).unwrap();
+        children
+            .into_iter()
+            .find_map(|child| search(node.relative(child), id))
+    }
+    search(adapter.platform_node(adapter.root_id()), id).expect("node not found")
+}
+
+#[test]
+fn child_events_tell_what_was_added_and_removed() {
+    let children = |ids: &[u64]| (0, node(Role::Window, ids));
+    let button = |id| (id, Node::new(Role::Button));
+    let (mut adapter, log) = adapter(vec![children(&[1, 2, 3]), button(1), button(2), button(3)]);
+    adapter.update(update(
+        vec![children(&[4, 1, 3, 5]), button(4), button(5)],
+        None,
+    ));
+    assert_eq!(*log.children.lock().unwrap(), ["+0:4", "+3:5", "-2"]);
+}
+
+#[test]
+fn relations_go_both_ways() {
+    let mut input = Node::new(Role::TextInput);
+    input.set_labelled_by(vec![NodeId(1)]);
+    input.set_described_by(vec![NodeId(2)]);
+    input.set_error_message(NodeId(3));
+    let (mut adapter, _) = adapter(vec![
+        (0, node(Role::Window, &[1, 2, 3, 4])),
+        (1, labelled(Role::Label, "Name")),
+        (2, labelled(Role::Label, "As in your passport")),
+        (3, labelled(Role::Label, "Too short")),
+        (4, input.clone()),
+    ]);
+    let relations = |adapter: &Adapter, id| find(adapter, id).relation_set(local).unwrap();
+
+    // An error message without an error does not count.
+    assert_eq!(
+        relations(&adapter, 4),
+        HashMap::from([
+            (RelationType::LabelledBy, vec![1]),
+            (RelationType::DescribedBy, vec![2]),
+        ])
+    );
+    assert_eq!(
+        relations(&adapter, 1),
+        HashMap::from([(RelationType::LabelFor, vec![4])])
+    );
+    assert_eq!(relations(&adapter, 3), HashMap::new());
+
+    // The answer follows the tree.
+    input.set_invalid(Invalid::True);
+    input.clear_labelled_by();
+    adapter.update(update(vec![(4, input)], None));
+    assert_eq!(relations(&adapter, 1), HashMap::new());
+    assert_eq!(relations(&adapter, 4)[&RelationType::ErrorMessage], [3]);
+    assert_eq!(
+        relations(&adapter, 3),
+        HashMap::from([(RelationType::ErrorFor, vec![4])])
+    );
+    assert!(find(&adapter, 4).state().contains(State::InvalidEntry));
+}
+
+#[test]
+fn every_action_can_be_listed_and_done() {
+    let mut item = Node::new(Role::TreeItem);
+    item.add_action(Action::Expand);
+    item.add_action(Action::Click);
+    item.set_access_key("n");
+    item.set_keyboard_shortcut("Ctrl+N");
+    item.set_custom_actions(vec![CustomAction {
+        id: 7,
+        description: "Archive".into(),
+    }]);
+    let (adapter, log) = adapter(vec![(0, node(Role::Window, &[1])), (1, item)]);
+    let item = find(&adapter, 1);
+
+    let names: Vec<_> = (0..4).map(|i| item.action_name(i).unwrap()).collect();
+    assert_eq!(names, ["click", "expand", "Archive", ""]);
+    assert_eq!(item.n_actions().unwrap(), 3);
+    assert_eq!(item.actions().unwrap().len(), 3);
+    assert_eq!(item.action_key_binding(0).unwrap(), "n;;Ctrl+N");
+    assert_eq!(item.action_key_binding(1).unwrap(), "");
+
+    assert!(item.do_action(1).unwrap());
+    assert!(item.do_action(2).unwrap());
+    assert!(!item.do_action(3).unwrap());
+    assert!(!item.do_action(-1).unwrap());
+    let requests = log.take_requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].action, Action::Expand);
+    assert_eq!(requests[1].action, Action::CustomAction);
+    assert_eq!(requests[1].data, Some(ActionData::CustomAction(7)));
+    assert_eq!(requests[1].target_node, NodeId(1));
+}
+
+#[test]
+fn states_attributes_and_locale() {
+    let mut heading = labelled(Role::Heading, "Title");
+    heading.set_level(1);
+    let mut item = Node::new(Role::TreeItem);
+    item.set_expanded(false);
+    let mut window = node(Role::Window, &[1, 2, 3]);
+    window.set_language("pt-BR");
+    let (mut adapter, _) = adapter(vec![
+        (0, window),
+        (1, heading),
+        (2, item.clone()),
+        (3, node(Role::Navigation, &[])),
+    ]);
+    assert_eq!(find(&adapter, 1).attributes().unwrap()["level"], "2");
+    assert_eq!(find(&adapter, 1).locale().unwrap(), "pt_BR");
+    assert_eq!(
+        find(&adapter, 3).attributes().unwrap()["xml-roles"],
+        "navigation"
+    );
+
+    let state = find(&adapter, 2).state();
+    assert!(state.contains(State::Expandable | State::Collapsed));
+    item.set_expanded(true);
+    adapter.update(update(vec![(2, item)], None));
+    let state = find(&adapter, 2).state();
+    assert!(state.contains(State::Expandable | State::Expanded));
+    assert!(!state.contains(State::Collapsed));
+}
+
+/// ```text
+///             A    B (2 columns)
+///   (head)    c    d    e
+///   first     f (2 rows) g   h
+///   second         i    j
+/// ```
+fn table() -> Vec<(u64, Node)> {
+    let mut wide = labelled(Role::ColumnHeader, "B");
+    wide.set_column_span(2);
+    let mut tall = labelled(Role::Cell, "f");
+    tall.set_row_span(2);
+    let mut selected_row = node(Role::Row, &[30, 31, 32, 33]);
+    selected_row.set_selected(true);
+    let mut plain_row = node(Role::Row, &[40, 41, 42]);
+    plain_row.set_selected(false);
+    plain_row.add_action(Action::Click);
+    vec![
+        (0, node(Role::Window, &[1])),
+        (1, node(Role::Table, &[2, 10, 11])),
+        (2, labelled(Role::Caption, "Numbers")),
+        (10, node(Role::Row, &[20, 21, 22])),
+        // Rows can be inside groups, and groups inside containers that are not on the bus.
+        (11, node(Role::GenericContainer, &[12])),
+        (12, node(Role::RowGroup, &[13, 14])),
+        (13, selected_row),
+        (14, plain_row),
+        (20, labelled(Role::Cell, "")),
+        (21, labelled(Role::ColumnHeader, "A")),
+        (22, wide),
+        (30, labelled(Role::RowHeader, "first")),
+        (31, tall),
+        (32, labelled(Role::Cell, "g")),
+        (33, labelled(Role::Cell, "h")),
+        (40, labelled(Role::RowHeader, "second")),
+        (41, labelled(Role::Cell, "i")),
+        (42, node(Role::Cell, &[50])),
+        // A table in a cell is a table of its own.
+        (50, node(Role::Table, &[51])),
+        (51, node(Role::Row, &[52])),
+        (52, labelled(Role::Cell, "inner")),
+    ]
+}
+
+#[test]
+fn table_has_rows_columns_and_spans() {
+    let (adapter, _) = adapter(table());
+    let table = find(&adapter, 1);
+    assert!(table.interfaces().unwrap().contains(Interface::Table));
+    assert_eq!(table.table_row_count().unwrap(), 3);
+    assert_eq!(table.table_column_count().unwrap(), 4);
+    assert_eq!(table.table_caption().unwrap().map(local), Some(2));
+
+    let cells: Vec<Vec<u64>> = (0..3)
+        .map(|row| {
+            (0..4)
+                .map(|column| local(table.table_cell_at(row, column).unwrap().unwrap()))
+                .collect()
+        })
+        .collect();
+    assert_eq!(
+        cells,
+        [[20, 21, 22, 22], [30, 31, 32, 33], [40, 31, 41, 42]]
+    );
+    for (row, column) in [(-1, 0), (0, -1), (3, 0), (0, 4)] {
+        assert_eq!(table.table_cell_at(row, column).unwrap(), None);
+        assert_eq!(table.table_index_at(row, column).unwrap(), -1);
+    }
+    let index = table.table_index_at(2, 2).unwrap();
+    let cell = table.table_extents_at_index(index).unwrap().unwrap();
+    assert_eq!((cell.row, cell.column), (2, 2));
+
+    assert_eq!(table.table_column_description(3).unwrap(), "B");
+    assert_eq!(table.table_row_description(2).unwrap(), "second");
+    assert_eq!(table.table_row_description(0).unwrap(), "");
+}
+
+#[test]
+fn cells_know_their_place_and_headers() {
+    let (adapter, _) = adapter(table());
+    let tall = find(&adapter, 31);
+    assert_eq!(
+        tall.cell_extents().unwrap(),
+        Some(CellExtents {
+            row: 1,
+            column: 1,
+            row_span: 2,
+            column_span: 1,
+            is_selected: true,
+        })
+    );
+    assert_eq!(tall.cell_table().unwrap().map(local), Some(1));
+    assert_eq!(locals(tall.cell_column_headers().unwrap()), [21]);
+    assert_eq!(locals(tall.cell_row_headers().unwrap()), [30, 40]);
+    assert_eq!(
+        locals(find(&adapter, 42).cell_column_headers().unwrap()),
+        [22]
+    );
+
+    let inner = find(&adapter, 52);
+    assert_eq!(inner.cell_table().unwrap().map(local), Some(50));
+    assert_eq!(inner.cell_extents().unwrap().unwrap().row, 0);
+}
+
+#[test]
+fn rows_can_be_selected() {
+    let (adapter, log) = adapter(table());
+    let table = find(&adapter, 1);
+    assert_eq!(table.table_selected_rows().unwrap(), [1]);
+    assert_eq!(table.table_selected_columns().unwrap(), [0; 0]);
+
+    assert!(
+        table.table_set_row_selected(1, true).unwrap(),
+        "it already is"
+    );
+    assert!(!table.table_set_row_selected(0, true).unwrap());
+    assert!(!table.table_set_row_selected(9, true).unwrap());
+    assert!(log.take_requests().is_empty());
+    assert!(table.table_set_row_selected(2, true).unwrap());
+    let requests = log.take_requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].target_node, NodeId(14));
+    assert_eq!(requests[0].action, Action::Click);
+}
+
+#[test]
+fn a_table_that_only_creates_visible_cells() {
+    let cell = |column| {
+        let mut cell = Node::new(Role::GridCell);
+        cell.set_column_index(column);
+        cell
+    };
+    let mut grid = node(Role::Grid, &[1, 2]);
+    grid.set_row_count(1000);
+    let mut row = node(Role::Row, &[12]);
+    row.set_row_index(501);
+    let (mut adapter, _) = adapter(vec![
+        (0, grid),
+        (1, node(Role::Row, &[10, 11])),
+        (2, row),
+        (10, cell(4)),
+        (11, cell(6)),
+        (12, cell(6)),
+    ]);
+    let grid = find(&adapter, 0);
+    assert_eq!(grid.table_row_count().unwrap(), 2);
+    assert_eq!(grid.table_column_count().unwrap(), 2);
+    assert_eq!(grid.table_cell_at(1, 0).unwrap(), None);
+    assert_eq!(grid.table_cell_at(1, 1).unwrap().map(local), Some(12));
+    assert_eq!(grid.attributes().unwrap()["rowcount"], "1000");
+    assert_eq!(find(&adapter, 2).attributes().unwrap()["rowindex"], "502");
+    assert_eq!(find(&adapter, 12).attributes().unwrap()["colindex"], "7");
+
+    // The model is worked out again after a change.
+    let mut grid = node(Role::Grid, &[1]);
+    grid.set_row_count(1000);
+    adapter.update(update(vec![(0, grid)], None));
+    assert_eq!(find(&adapter, 0).table_row_count().unwrap(), 1);
+}
+
+/// ```text
+/// 0 window
+///   1 heading
+///   2 group
+///     3 button
+///     4 heading
+///     5 button
+///   6 heading
+///     7 button
+/// ```
+fn document() -> Vec<(u64, Node)> {
+    vec![
+        (0, node(Role::Window, &[1, 2, 6])),
+        (1, labelled(Role::Heading, "One")),
+        (2, node(Role::Group, &[3, 4, 5])),
+        (3, labelled(Role::Button, "a")),
+        (4, labelled(Role::Heading, "Two")),
+        (5, labelled(Role::Button, "b")),
+        (6, node(Role::Heading, &[7])),
+        (7, labelled(Role::Button, "c")),
+    ]
+}
+
+fn roles(roles: &[AtspiRole]) -> MatchRule {
+    MatchRule {
+        roles: roles.iter().copied().map(Some).collect(),
+        roles_match: MatchType::Any,
+        ..MatchRule::default()
+    }
+}
+
+#[test]
+fn collection_finds_matches_in_order() {
+    let (adapter, _) = adapter(document());
+    let root = find(&adapter, 0);
+    let headings = roles(&[AtspiRole::Heading]);
+    let matches = |reverse, limit| locals(root.matches(&headings, reverse, limit).unwrap());
+    assert_eq!(matches(false, 0), [1, 4, 6]);
+    assert_eq!(matches(false, 2), [1, 4]);
+    assert_eq!(matches(true, 0), [6, 4, 1]);
+    assert_eq!(matches(true, 1), [6]);
+    // Everything, without the root itself.
+    let everything = root.matches(&MatchRule::default(), false, 0).unwrap();
+    assert_eq!(locals(everything), [1, 2, 3, 4, 5, 6, 7]);
+    let in_group = find(&adapter, 2).matches(&headings, false, 0).unwrap();
+    assert_eq!(locals(in_group), [4]);
+}
+
+#[test]
+fn collection_goes_on_from_a_node() {
+    use TreeTraversalType::*;
+    let (adapter, _) = adapter(document());
+    let root = find(&adapter, 0);
+    let number = |id| u128::from(find(&adapter, id).id());
+    let rule = MatchRule::default();
+    let from = |id, reverse, scope, limit| {
+        let found = root.matches_from(number(id), &rule, reverse, scope, limit);
+        locals(found.unwrap())
+    };
+    let to = |id, reverse, scope, limit_scope, limit| {
+        let found = root.matches_to(number(id), &rule, reverse, scope, limit_scope, limit);
+        locals(found.unwrap())
+    };
+    assert_eq!(from(4, false, Inorder, 0), [5, 6, 7]);
+    assert_eq!(from(2, false, Inorder, 2), [3, 4]);
+    assert_eq!(from(4, true, Inorder, 2), [7, 6]);
+    assert_eq!(from(2, false, RestrictChildren, 0), [3, 4, 5]);
+    assert_eq!(from(2, false, RestrictSibling, 0), [6, 7]);
+    assert_eq!(from(0, false, Inorder, 0), [1, 2, 3, 4, 5, 6, 7]);
+
+    assert_eq!(to(5, false, Inorder, false, 0), [1, 2, 3, 4]);
+    assert_eq!(to(5, true, Inorder, false, 2), [4, 3]);
+    assert_eq!(to(5, false, Inorder, true, 0), [3, 4]);
+    assert_eq!(to(6, true, RestrictSibling, false, 0), [5, 4, 3, 2, 1]);
+    assert_eq!(to(0, false, Inorder, false, 0), [0; 0]);
+
+    // Outside the collection there is nothing to go on from.
+    let group = find(&adapter, 2);
+    let found = group.matches_from(number(7), &rule, false, Inorder, 0);
+    assert_eq!(locals(found.unwrap()), [0; 0]);
+}
+
+#[test]
+fn collection_rules_combine_criteria() {
+    let mut nodes = document();
+    nodes[4].1.set_level(2);
+    nodes[3].1.add_action(Action::Click);
+    let (adapter, _) = adapter(nodes);
+    let root = find(&adapter, 0);
+    let matches = |rule: MatchRule| locals(root.matches(&rule, false, 0).unwrap());
+
+    let level = || vec![("level".to_string(), "3".to_string())];
+    assert_eq!(
+        matches(MatchRule {
+            attributes: level(),
+            attributes_match: MatchType::All,
+            ..roles(&[AtspiRole::Heading])
+        }),
+        [4]
+    );
+    assert_eq!(
+        matches(MatchRule {
+            attributes: level(),
+            attributes_match: MatchType::NA,
+            ..roles(&[AtspiRole::Heading])
+        }),
+        [1, 6]
+    );
+    assert_eq!(
+        matches(MatchRule {
+            interfaces: vec![Some(Interface::Action)],
+            interfaces_match: MatchType::All,
+            ..MatchRule::default()
+        }),
+        [3]
+    );
+    assert_eq!(
+        matches(MatchRule {
+            states: vec![Some(State::Visible), None],
+            states_match: MatchType::All,
+            ..MatchRule::default()
+        }),
+        [0; 0],
+        "no node has a state that does not exist"
+    );
+    assert_eq!(
+        matches(MatchRule {
+            invert: true,
+            ..roles(&[AtspiRole::Heading, AtspiRole::Button])
+        }),
+        [2]
+    );
+}
+
+#[test]
+fn interfaces_on_the_bus_follow_the_tree() {
+    let (mut adapter, log) = adapter(table());
+    let check = |adapter: &Adapter| {
+        let registered = log.registered.lock().unwrap().clone();
+        for (id, interfaces) in &registered {
+            let node = adapter.platform_node(*id);
+            assert_eq!(
+                node.interfaces().unwrap(),
+                *interfaces,
+                "node {}",
+                local(*id)
+            );
+        }
+        registered.len()
+    };
+    assert_eq!(check(&adapter), 20);
+    let mut list = node(Role::List, &[]);
+    list.add_action(Action::ShowContextMenu);
+    adapter.update(update(vec![(1, list)], None));
+    assert_eq!(check(&adapter), 2);
+    adapter.update(update(table(), None));
+    assert_eq!(check(&adapter), 20);
+    drop(adapter);
+    assert!(log.registered.lock().unwrap().is_empty());
+}
+
+fn text_input(text: &str, actions: &[Action]) -> Vec<(u64, Node)> {
+    let mut run = Node::new(Role::TextRun);
+    run.set_value(text);
+    run.set_character_lengths(text.chars().map(|c| c.len_utf8() as u8).collect::<Vec<_>>());
+    let mut input = node(Role::TextInput, &[2]);
+    for action in actions {
+        input.add_action(*action);
+    }
+    vec![(0, node(Role::Window, &[1])), (1, input), (2, run)]
+}
+
+#[test]
+fn text_is_inserted_and_deleted_at_the_selection() {
+    let (adapter, log) = adapter(text_input(
+        "สวัสดี",
+        &[
+            Action::SetTextSelection,
+            Action::ReplaceSelectedText,
+            Action::SetValue,
+        ],
+    ));
+    let input = find(&adapter, 1);
+    assert!(input.delete_text(1, 3).unwrap());
+    let requests = log.take_requests();
+    assert_eq!(requests.len(), 2);
+    let at = |character_index| TextPosition {
+        node: NodeId(2),
+        character_index,
+    };
+    assert_eq!(
+        requests[0].data,
+        Some(ActionData::SetTextSelection(TextSelection {
+            anchor: at(1),
+            focus: at(3),
+        }))
+    );
+    assert_eq!(requests[1].action, Action::ReplaceSelectedText);
+    assert_eq!(requests[1].data, Some(ActionData::Value("".into())));
+    assert!(input.insert_text(99, "x").is_err());
+}
+
+#[test]
+fn text_is_edited_by_value_if_there_is_no_other_way() {
+    let (adapter, log) = adapter(text_input("สวัสดี", &[Action::SetValue]));
+    let input = find(&adapter, 1);
+    assert!(input.insert_text(0, "a").unwrap());
+    assert!(input.delete_text(1, -1).unwrap());
+    let values: Vec<_> = log.take_requests().into_iter().map(|r| r.data).collect();
+    assert_eq!(
+        values,
+        [
+            Some(ActionData::Value("aสวัสดี".into())),
+            Some(ActionData::Value("ส".into())),
+        ]
+    );
+}
+
+#[test]
+fn text_is_left_alone_if_it_cannot_be_edited() {
+    let mut password = text_input("secret", &[Action::SetValue]);
+    password[1].1.set_role(Role::PasswordInput);
+    let mut read_only = text_input("text", &[Action::SetValue]);
+    read_only[1].1.set_read_only();
+    for nodes in [password, read_only, text_input("text", &[])] {
+        let (adapter, log) = adapter(nodes);
+        assert!(!find(&adapter, 1).insert_text(0, "x").unwrap());
+        assert!(log.take_requests().is_empty());
+    }
+}
+
+/// An application may answer a request by changing the tree at once, on the same thread.
+#[test]
+fn a_request_can_update_the_tree_at_once() {
+    struct UpdateAtOnce {
+        adapter: Arc<Mutex<Option<Adapter>>>,
+        done: std::sync::mpsc::Sender<()>,
+    }
+    impl ActionHandler for UpdateAtOnce {
+        fn do_action(&mut self, _: ActionRequest) {
+            let mut adapter = self.adapter.lock().unwrap();
+            let change = update(vec![(14, node(Role::Row, &[40, 41, 42]))], None);
+            adapter.as_mut().unwrap().update(change);
+            self.done.send(()).unwrap();
+        }
+    }
+
+    type Request = fn(&Adapter) -> Box<dyn FnOnce() + Send>;
+    let requests: [(Vec<(u64, Node)>, Request); 3] = [
+        (table(), |adapter| {
+            let row = find(adapter, 14);
+            Box::new(move || assert!(row.do_action(0).unwrap()))
+        }),
+        (table(), |adapter| {
+            let table = find(adapter, 1);
+            Box::new(move || assert!(table.table_set_row_selected(2, true).unwrap()))
+        }),
+        (
+            {
+                let mut nodes = table();
+                nodes.extend(text_input("text", &[Action::SetValue]).into_iter().map(
+                    |(id, mut node)| {
+                        node.set_children(match id {
+                            1 => vec![NodeId(102)],
+                            _ => vec![],
+                        });
+                        (id + 100, node)
+                    },
+                ));
+                nodes.retain(|(id, _)| *id != 100);
+                nodes[0].1 = node(Role::Window, &[1, 101]);
+                nodes
+            },
+            |adapter| {
+                let input = find(adapter, 101);
+                Box::new(move || assert!(input.insert_text(0, "x").unwrap()))
+            },
+        ),
+    ];
+    for (nodes, request) in requests {
+        let shared = Arc::new(Mutex::new(None));
+        let (done, is_done) = std::sync::mpsc::channel();
+        let adapter = Adapter::new(
+            &AppContext::new(None),
+            Log::default(),
+            update(nodes, Some(0)),
+            true,
+            WindowBounds::default(),
+            UpdateAtOnce {
+                adapter: shared.clone(),
+                done,
+            },
+        );
+        let request = request(&adapter);
+        *shared.lock().unwrap() = Some(adapter);
+        std::thread::spawn(request);
+        is_done
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the request and the update wait for each other");
+    }
+}

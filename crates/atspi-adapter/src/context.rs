@@ -2,13 +2,15 @@
 // Licensed under the Apache License, Version 2.0 (found in
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
+//
+// Modified for nexaccess in 2026 (derived data; forked from accesskit_atspi_common 0.21.2). See NOTICE.md.
 
 use accesskit::{ActionHandler, ActionRequest};
 use accesskit_consumer::Tree;
 use std::fmt::{Debug, Formatter};
 use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
-use crate::WindowBounds;
+use crate::{WindowBounds, derived::Derived};
 
 /// This is an implementation detail of `accesskit_unix`, required for robust
 /// state transitions with minimal overhead.
@@ -37,6 +39,7 @@ pub(crate) struct Context {
     pub(crate) tree: RwLock<Tree>,
     pub(crate) action_handler: Arc<dyn ActionHandlerNoMut + Send + Sync>,
     pub(crate) root_window_bounds: RwLock<WindowBounds>,
+    pub(crate) derived: Mutex<Derived>,
 }
 
 impl Debug for Context {
@@ -62,6 +65,7 @@ impl Context {
             tree: RwLock::new(tree),
             action_handler,
             root_window_bounds: RwLock::new(root_window_bounds),
+            derived: Mutex::default(),
         })
     }
 

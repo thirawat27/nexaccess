@@ -44,6 +44,12 @@ impl ObjectId {
         }
         .into()
     }
+
+    /// The adapter and the number of the node at `path`, the way [`Self::path`] writes them.
+    pub(crate) fn parse_node_path(path: &str) -> Option<(usize, u128)> {
+        let (adapter, node) = path.strip_prefix(ACCESSIBLE_PATH_PREFIX)?.split_once('/')?;
+        Some((adapter.parse().ok()?, node.parse().ok()?))
+    }
 }
 
 impl Serialize for ObjectId {

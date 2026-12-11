@@ -2,6 +2,8 @@
 // Licensed under the Apache License, Version 2.0 (found in
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
+//
+// Modified for nexaccess in 2026 (locale; forked from accesskit_unix 0.24.2). See NOTICE.md.
 
 use std::{
     collections::HashMap,
@@ -62,8 +64,8 @@ impl NodeAccessibleInterface {
     }
 
     #[zbus(property)]
-    fn locale(&self) -> &str {
-        ""
+    fn locale(&self) -> fdo::Result<String> {
+        self.node.locale().map_err(self.map_error())
     }
 
     #[zbus(property)]

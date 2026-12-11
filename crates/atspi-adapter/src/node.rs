@@ -3,7 +3,7 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 //
-// Modified for nexaccess in 2026 (AT-SPI value text; forked from accesskit_atspi_common 0.21.2). See NOTICE.md.
+// Modified for nexaccess in 2026 (more of AT-SPI, faster updates; forked from accesskit_atspi_common 0.21.2). See NOTICE.md.
 
 // Derived from Chromium's accessibility abstraction.
 // Copyright 2017 The Chromium Authors. All rights reserved.
@@ -20,7 +20,7 @@ use atspi_common::{
     Role as AtspiRole, ScrollType, State, StateSet,
 };
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     hash::{Hash, Hasher},
     sync::{Arc, RwLock, RwLockReadGuard, Weak},
 };
@@ -30,6 +30,9 @@ use crate::{
     adapter::Adapter,
     context::{AppContext, Context},
     filters::filter,
+    node_actions, node_attributes,
+    relations::relations,
+    table::{is_cell, is_table},
     text_attributes::ATTRIBUTE_GETTERS,
     util::*,
 };
@@ -387,6 +390,8 @@ impl NodeWrapper<'_> {
             atspi_state.insert(State::Focused);
         }
 
+        node_attributes::add_states(state, &mut atspi_state);
+
         atspi_state
     }
 
@@ -416,7 +421,7 @@ impl NodeWrapper<'_> {
         self.0.braille_role_description()
     }
 
-    fn attributes(&self) -> HashMap<&'static str, String> {
+    pub(crate) fn attributes(&self) -> HashMap<&'static str, String> {
         let mut attributes = HashMap::new();
         if let Some(placeholder) = self.placeholder() {
             attributes.insert("placeholder-text", placeholder.to_string());
@@ -436,6 +441,7 @@ impl NodeWrapper<'_> {
         if let Some(role_description) = self.braille_role_description() {
             attributes.insert("brailleroledescription", role_description.to_string());
         }
+        node_attributes::add_attributes(self.0, &mut attributes);
 
         attributes
     }
@@ -445,7 +451,13 @@ impl NodeWrapper<'_> {
     }
 
     fn supports_action(&self) -> bool {
-        self.0.is_clickable(&filter)
+        node_actions::has_actions(self.0)
+    }
+
+    /// Only the node's own data counts here: an adapter hears of a change in that, and has to
+    /// keep the interfaces on the bus in step.
+    pub(crate) fn supports_collection(&self) -> bool {
+        !self.0.data().children().is_empty()
     }
 
     fn supports_component(&self) -> bool {
@@ -488,6 +500,9 @@ impl NodeWrapper<'_> {
         if self.supports_action() {
             interfaces.insert(Interface::Action);
         }
+        if self.supports_collection() {
+            interfaces.insert(Interface::Collection);
+        }
         if self.supports_component() {
             interfaces.insert(Interface::Component);
         }
@@ -506,6 +521,12 @@ impl NodeWrapper<'_> {
         if self.supports_selection() {
             interfaces.insert(Interface::Selection);
         }
+        if is_table(self.0) {
+            interfaces.insert(Interface::Table);
+        }
+        if is_cell(self.0) {
+            interfaces.insert(Interface::TableCell);
+        }
         if self.supports_text() {
             interfaces.insert(Interface::Text);
         }
@@ -522,21 +543,6 @@ impl NodeWrapper<'_> {
             Live::Polite => Politeness::Polite,
             Live::Assertive => Politeness::Assertive,
         }
-    }
-
-    fn n_actions(&self) -> i32 {
-        if self.0.is_clickable(&filter) { 1 } else { 0 }
-    }
-
-    fn get_action_name(&self, index: i32) -> String {
-        if index != 0 {
-            return String::new();
-        }
-        String::from(if self.0.is_clickable(&filter) {
-            "click"
-        } else {
-            ""
-        })
     }
 
     fn raw_bounds_and_transform(&self) -> (Option<Rect>, Affine) {
@@ -670,12 +676,13 @@ impl NodeWrapper<'_> {
             );
         }
         if let Some(value) = self.current_value()
-            && (Some(value) != old.current_value() || self.value_text() != old.value_text()) {
-                adapter.emit_object_event(
-                    self.id(),
-                    ObjectEvent::PropertyChanged(Property::Value(value)),
-                );
-            }
+            && (Some(value) != old.current_value() || self.value_text() != old.value_text())
+        {
+            adapter.emit_object_event(
+                self.id(),
+                ObjectEvent::PropertyChanged(Property::Value(value)),
+            );
+        }
     }
 
     fn notify_bounds_changes(
@@ -685,9 +692,10 @@ impl NodeWrapper<'_> {
         old: &NodeWrapper<'_>,
     ) {
         if self.raw_bounds_and_transform() != old.raw_bounds_and_transform()
-            && let Some(extents) = self.extents(window_bounds, CoordType::Window) {
-                adapter.emit_object_event(self.id(), ObjectEvent::BoundsChanged(extents.into()));
-            }
+            && let Some(extents) = self.extents(window_bounds, CoordType::Window)
+        {
+            adapter.emit_object_event(self.id(), ObjectEvent::BoundsChanged(extents.into()));
+        }
     }
 
     fn notify_document_changes(&self, adapter: &Adapter, old: &NodeWrapper<'_>) {
@@ -699,17 +707,41 @@ impl NodeWrapper<'_> {
     fn notify_children_changes(&self, adapter: &Adapter, old: &NodeWrapper<'_>) {
         let old_filtered_children = old.filtered_child_ids().collect::<Vec<FullNodeId>>();
         let new_filtered_children = self.filtered_child_ids().collect::<Vec<FullNodeId>>();
+        if old_filtered_children == new_filtered_children {
+            return;
+        }
+        // Sets, because comparing two long lists item by item takes quadratic time.
+        let old_ids: HashSet<FullNodeId> = old_filtered_children.iter().copied().collect();
+        let new_ids: HashSet<FullNodeId> = new_filtered_children.iter().copied().collect();
         for (index, child) in new_filtered_children.iter().enumerate() {
-            if !old_filtered_children.contains(child) {
+            if !old_ids.contains(child) {
                 adapter.emit_object_event(self.id(), ObjectEvent::ChildAdded(index, *child));
             }
         }
-        for child in old_filtered_children.into_iter() {
-            if !new_filtered_children.contains(&child) {
+        for child in old_filtered_children {
+            if !new_ids.contains(&child) {
                 adapter.emit_object_event(self.id(), ObjectEvent::ChildRemoved(child));
             }
         }
     }
+}
+
+pub(crate) fn action_request(
+    node: &NodeRef<'_>,
+    action: Action,
+    data: Option<ActionData>,
+) -> ActionRequest {
+    let (target_node, target_tree) = node.locate();
+    ActionRequest {
+        action,
+        target_tree,
+        target_node,
+        data,
+    }
+}
+
+fn nth_action(node: &NodeRef<'_>, index: i32) -> Option<node_actions::NodeAction> {
+    node_actions::actions(node).nth(usize::try_from(index).ok()?)
 }
 
 #[derive(Clone)]
@@ -759,7 +791,7 @@ impl PlatformNode {
         f(&tree, &context)
     }
 
-    fn resolve_with_context<F, T>(&self, f: F) -> Result<T>
+    pub(crate) fn resolve_with_context<F, T>(&self, f: F) -> Result<T>
     where
         for<'a> F: FnOnce(NodeRef<'a>, &'a Tree, &Context) -> Result<T>,
     {
@@ -800,7 +832,7 @@ impl PlatformNode {
         })
     }
 
-    fn resolve<F, T>(&self, f: F) -> Result<T>
+    pub(crate) fn resolve<F, T>(&self, f: F) -> Result<T>
     where
         for<'a> F: FnOnce(NodeRef<'a>) -> Result<T>,
     {
@@ -980,18 +1012,12 @@ impl PlatformNode {
         &self,
         f: impl Fn(FullNodeId) -> T,
     ) -> Result<HashMap<RelationType, Vec<T>>> {
-        self.resolve(|node| {
-            let mut relations = HashMap::new();
-            let controls: Vec<_> = node
-                .controls()
-                .filter(|controlled| filter(controlled) == FilterResult::Include)
-                .map(|controlled| controlled.id())
-                .map(f)
-                .collect();
-            if !controls.is_empty() {
-                relations.insert(RelationType::ControllerFor, controls);
-            }
-            Ok(relations)
+        self.resolve_with_context(|node, tree, context| {
+            let reverse = context.reverse_relations(tree.state());
+            Ok(relations(&node, &reverse)
+                .into_iter()
+                .map(|(relation, targets)| (relation, targets.into_iter().map(&f).collect()))
+                .collect())
         })
     }
 
@@ -1096,45 +1122,58 @@ impl PlatformNode {
 
     pub fn n_actions(&self) -> Result<i32> {
         self.resolve(|node| {
-            let wrapper = NodeWrapper(&node);
-            Ok(wrapper.n_actions())
+            i32::try_from(node_actions::n_actions(&node)).map_err(|_| Error::IndexOutOfRange)
         })
     }
 
+    /// Empty if there is no such action.
     pub fn action_name(&self, index: i32) -> Result<String> {
         self.resolve(|node| {
-            let wrapper = NodeWrapper(&node);
-            Ok(wrapper.get_action_name(index))
+            Ok(nth_action(&node, index).map_or_else(String::new, |action| action.name))
+        })
+    }
+
+    /// In AT-SPI's `mnemonic;sequence;shortcut` format; empty if there is none.
+    pub fn action_key_binding(&self, index: i32) -> Result<String> {
+        self.resolve(|node| {
+            Ok(nth_action(&node, index).map_or_else(String::new, |action| action.key_binding))
         })
     }
 
     pub fn actions(&self) -> Result<Vec<AtspiAction>> {
         self.resolve(|node| {
-            let wrapper = NodeWrapper(&node);
-            let n_actions = wrapper.n_actions() as usize;
-            let mut actions = Vec::with_capacity(n_actions);
-            for i in 0..n_actions {
-                actions.push(AtspiAction {
-                    localized_name: wrapper.get_action_name(i as i32),
-                    description: "".into(),
-                    key_binding: "".into(),
-                });
-            }
-            Ok(actions)
+            Ok(node_actions::actions(&node)
+                .map(AtspiAction::from)
+                .collect())
         })
     }
 
     pub fn do_action(&self, index: i32) -> Result<bool> {
-        if index != 0 {
+        self.request(|node, _| {
+            Ok(nth_action(&node, index)
+                .map(|action| vec![action_request(&node, action.action, action.data)]))
+        })
+    }
+
+    /// Send the application the requests that `f` comes up with, if any. The tree is not locked
+    /// any more by then, so the application can change it right away.
+    pub(crate) fn request(
+        &self,
+        f: impl for<'a> FnOnce(NodeRef<'a>, &Context) -> Result<Option<Vec<ActionRequest>>>,
+    ) -> Result<bool> {
+        let Some(requests) = self.resolve_with_context(|node, _, context| f(node, context))? else {
             return Ok(false);
+        };
+        let context = self.upgrade_context()?;
+        for request in requests {
+            context.do_action(request);
         }
-        self.do_action_internal(self.id, |_, _, target_node, target_tree| ActionRequest {
-            action: Action::Click,
-            target_tree,
-            target_node,
-            data: None,
-        })?;
         Ok(true)
+    }
+
+    /// The node's language as a POSIX locale; empty if it is not known.
+    pub fn locale(&self) -> Result<String> {
+        self.resolve(|node| Ok(node_attributes::locale(&node)))
     }
 
     pub fn contains(&self, x: i32, y: i32, coord_type: CoordType) -> Result<bool> {
@@ -1672,9 +1711,10 @@ impl PlatformNode {
                 if let Some(value) = (*getter)(pos.inner_node()) {
                     if !include_defaults
                         && let Some(default) = (*getter)(&node)
-                            && value == default {
-                                continue;
-                            }
+                        && value == default
+                    {
+                        continue;
+                    }
                     result.insert(*name, value);
                 }
             }

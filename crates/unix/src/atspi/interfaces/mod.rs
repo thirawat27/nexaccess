@@ -2,17 +2,22 @@
 // Licensed under the Apache License, Version 2.0 (found in
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
+//
+// Modified for nexaccess in 2026 (new interfaces; forked from accesskit_unix 0.24.2). See NOTICE.md.
 
 mod accessible;
 mod action;
 mod application;
 mod cache;
+mod collection;
 mod component;
 mod document;
 mod editable_text;
 mod hyperlink;
 mod image;
 mod selection;
+mod table;
+mod table_cell;
 mod text;
 mod value;
 
@@ -37,11 +42,14 @@ pub(crate) use accessible::*;
 pub(crate) use action::*;
 pub(crate) use application::*;
 pub(crate) use cache::*;
+pub(crate) use collection::*;
 pub(crate) use component::*;
 pub(crate) use document::*;
 pub(crate) use editable_text::*;
 pub(crate) use hyperlink::*;
 pub(crate) use image::*;
 pub(crate) use selection::*;
+pub(crate) use table::*;
+pub(crate) use table_cell::*;
 pub(crate) use text::*;
 pub(crate) use value::*;
