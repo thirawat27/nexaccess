@@ -6,6 +6,7 @@
 
 #![cfg(all(target_os = "linux", feature = "p2p", feature = "wrappers"))]
 
+use atspi_proxies::socket::SocketProxy;
 use futures_lite::{future, StreamExt};
 use nexaccess_atspi_connection::{
 	common::{
@@ -186,6 +187,31 @@ async fn events_start_and_stop() {
 	assert_eq!(next_change(&mut events).await, None, "deregistered, so nothing should arrive");
 }
 
+struct Plug(std::sync::mpsc::Sender<String>);
+
+#[interface(name = "org.a11y.atspi.Socket")]
+impl Plug {
+	fn embedded(&self, #[zbus(header)] header: zbus::message::Header<'_>, path: &str) {
+		self.0.send(format!("{} {path}", header.signature())).unwrap();
+	}
+}
+
+async fn a_socket_embeds_a_plug() {
+	set_session_accessibility(true).await.unwrap();
+	let socket = AccessibilityConnection::new().await.unwrap();
+	let plug = AccessibilityConnection::new().await.unwrap();
+	let (sender, received) = std::sync::mpsc::channel();
+	plug.connection().object_server().at(ROOT, Plug(sender)).await.unwrap();
+
+	let proxy = SocketProxy::builder(socket.connection())
+		.destination(bus_name(plug.connection()))
+		.build()
+		.await
+		.unwrap();
+	proxy.embedded("/parent").await.unwrap();
+	assert_eq!(received.try_recv().unwrap(), "s /parent");
+}
+
 fn on_every_runtime<F: Future<Output = ()>>(test: impl Fn() -> F) {
 	future::block_on(test());
 	#[cfg(feature = "tokio")]
@@ -202,4 +228,10 @@ fn applications_can_be_reached_directly() {
 #[ignore = "needs at-spi2-core and its own session bus"]
 fn events_can_be_registered_and_deregistered() {
 	on_every_runtime(events_start_and_stop);
+}
+
+#[test]
+#[ignore = "needs at-spi2-core and its own session bus"]
+fn a_plug_learns_who_embeds_it() {
+	on_every_runtime(a_socket_embeds_a_plug);
 }
