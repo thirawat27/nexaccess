@@ -359,7 +359,7 @@ dependencies = [
 
 [[package]]
 name = "nexaccess-atspi"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "nexaccess-atspi-common",
  "nexaccess-atspi-connection",
@@ -382,7 +382,7 @@ dependencies = [
 
 [[package]]
 name = "nexaccess-atspi-common"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "assert_matches",
  "enumflags2",
@@ -402,7 +402,7 @@ dependencies = [
 
 [[package]]
 name = "nexaccess-atspi-connection"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "futures-lite",
  "nexaccess-atspi-common",
@@ -415,7 +415,7 @@ dependencies = [
 
 [[package]]
 name = "nexaccess-atspi-proxies"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "byteorder",
  "futures-lite",
@@ -433,7 +433,7 @@ dependencies = [
 
 [[package]]
 name = "nexaccess-unix"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "accesskit",
  "async-channel",

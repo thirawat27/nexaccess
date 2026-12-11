@@ -283,7 +283,7 @@ dependencies = [
 
 [[package]]
 name = "nexaccess-atspi"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "nexaccess-atspi-common",
  "nexaccess-atspi-proxies",
@@ -304,7 +304,7 @@ dependencies = [
 
 [[package]]
 name = "nexaccess-atspi-common"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "enumflags2",
  "serde",
@@ -314,7 +314,7 @@ dependencies = [
 
 [[package]]
 name = "nexaccess-atspi-proxies"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "nexaccess-atspi-common",
  "serde",
@@ -323,7 +323,7 @@ dependencies = [
 
 [[package]]
 name = "nexaccess-unix"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "accesskit",
  "async-channel",

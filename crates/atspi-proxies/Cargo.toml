@@ -12,14 +12,14 @@ name = "nexaccess-atspi-proxies"
 readme = "README.md"
 repository.workspace = true
 rust-version.workspace = true
-version = "0.2.0"
+version = "0.3.0"
 
 [features]
 default = ["wrappers"]
 wrappers = []
 
 [dependencies]
-atspi-common = { package = "nexaccess-atspi-common", path = "../atspi-common", version = "0.2.0" }
+atspi-common = { package = "nexaccess-atspi-common", path = "../atspi-common", version = "0.2.1" }
 serde = { version = "^1.0.200", default-features = false, features = ["derive"] }
 zbus = { workspace = true, features = ["proxy"] }
 
