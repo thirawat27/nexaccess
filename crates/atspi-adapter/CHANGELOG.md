@@ -4,6 +4,18 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## Unreleased
+
+### Changed
+- `nexaccess-atspi-proxies`: `SocketProxy::embedded` takes a `&str` instead of an `ObjectPath`.
+
+### Fixed
+- `nexaccess-atspi-common`: events whose body is one structure were refused with
+  `AtspiError::SignatureMatch`, among them the `AddAccessible` and `RemoveAccessible` signals of
+  applications that use `nexaccess-unix`.
+- `nexaccess-atspi-proxies`: `SocketProxy::embedded` failed, because it sent the path as an object
+  path and not as the string that AT-SPI asks for.
+
 ## 0.3.0 - 2026-12-11
 
 `nexaccess-unix` and `nexaccess-atspi-adapter` 0.3.0, `nexaccess-atspi`, `nexaccess-atspi-common`

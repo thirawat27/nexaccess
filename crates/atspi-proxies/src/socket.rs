@@ -1,4 +1,4 @@
-// Modified for nexaccess in 2026 (port to zbus 6; forked from atspi-proxies 0.13.0). See NOTICE.md.
+// Modified for nexaccess in 2026 (port to zbus 6, type of the argument of Embedded; forked from atspi-proxies 0.13.0). See NOTICE.md.
 
 //! # `DBus` interface proxy for: `org.a11y.atspi.Socket`
 //!
@@ -37,7 +37,7 @@ pub trait Socket {
 
 	/// This method is called by a socket to inform the plug that it is being
 	/// embedded. The plug should register the embedding socket as its parent.
-	fn embedded(&self, path: zbus::ObjectPath<'_>) -> zbus::Result<()>;
+	fn embedded(&self, path: &str) -> zbus::Result<()>;
 
 	/// Unembed method
 	/// @plug: a string for the unique bus name of the application, and an object path

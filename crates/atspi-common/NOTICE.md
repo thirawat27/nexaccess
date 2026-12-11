@@ -52,12 +52,15 @@ All packages
   `Message::signal`, `method_call` and `sender` were removed.
 - Dropped the dev-dependency on `atspi-connection`.
 - `ObjectMatchRule` writes and reads its roles as a set of bits, and `MatchType` is read as a number.
+- The body of an event may also be one structure that contains the fields, which zbus 6 tells apart
+  from a list of fields. The idea is from https://github.com/odilia-app/atspi/pull/391.
 
 `nexaccess-atspi-proxies`
 - zbus 6 with the `proxy` feature instead of zbus 5 with `async-io`.
 - The D-Bus names of members that start with `N` (`NActions`, `GetNLinks`, ...) are spelled out,
   and their Rust names are `n_actions`, `get_n_links` and so on, as in atspi-proxies 0.14.0.
 - `HyperlinkProxy::n_anchors` is an `i32`, which is what libatspi and applications send.
+- `SocketProxy::embedded` sends the path as a string, as `Socket.xml` says.
 
 `nexaccess-atspi`
 - The same features as `atspi` 0.30.0; the connection is `nexaccess-atspi-connection`.
