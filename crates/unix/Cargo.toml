@@ -3,9 +3,9 @@
 # nexaccess forks of atspi and accesskit_atspi_common. See NOTICE.md.
 [package]
 name = "nexaccess-unix"
-version = "0.1.2"
+version = "0.2.0"
 authors = ["The AccessKit contributors", "The nexaccess contributors"]
-description = "AccessKit Linux (AT-SPI) adapter on zbus 6; community-maintained fork of accesskit_unix with the same API."
+description = "AccessKit Linux (AT-SPI) adapter with tables, searches and relations; independent fork of accesskit_unix with the same API, on zbus 6."
 license = "MIT OR Apache-2.0"
 repository.workspace = true
 readme = "README.md"
@@ -22,7 +22,7 @@ tokio = ["zbus/tokio", "dep:tokio", "dep:tokio-stream"]
 
 [dependencies]
 accesskit = "0.25.2"
-accesskit_atspi_common = { package = "nexaccess-atspi-adapter", path = "../atspi-adapter", version = "0.1.1" }
+accesskit_atspi_common = { package = "nexaccess-atspi-adapter", path = "../atspi-adapter", version = "0.2.0" }
 atspi = { package = "nexaccess-atspi", path = "../atspi", version = "0.1.0", default-features = false, features = ["proxies"] }
 serde = "1.0"
 zbus = { workspace = true, features = ["proxy", "service"] }

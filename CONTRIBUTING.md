@@ -1,14 +1,17 @@
 # Contributing to nexaccess
 
-Thanks for helping. nexaccess is a fork whose job is to stay close to upstream while running on
-zbus 6, so a few rules keep it that way.
+Thanks for helping. nexaccess started as a fork and is now a project of its own: it has features
+the upstream crates do not have, and does not wait for them. Two things come from its history.
 
-## Keep the diff small
+## The code it started from
 
-- Fix zbus 6 porting problems and bugs in the fork here. For a bug that is also in upstream
-  AccessKit or atspi, please report it there too, so both get the fix.
-- Do not restyle or reorganise upstream code. Smaller diffs make it easy to take later upstream
-  releases.
+- The Rust API of `nexaccess-unix` stays that of `accesskit_unix`, so that the shim keeps working
+  under `accesskit_winit`.
+- Put new features in files of their own where that makes sense, and do not restyle the files that
+  came from upstream. That keeps it possible to take fixes from there. For a bug that is also in
+  AccessKit or atspi, please report it there too.
+- A new D-Bus interface needs a test that goes over a real accessibility bus
+  (`crates/unix/tests/a11y_bus.rs`).
 - Keep every copyright and licence header. A file you change for the first time gets the
   "Modified for nexaccess" notice comment under its header (Apache-2.0 section 4(b)); add a line
   to `NOTICE.md` when the change is more than a fix.

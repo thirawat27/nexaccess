@@ -21,7 +21,6 @@ jobs:
       # crate=version this repository's code was forked from (see the README/NOTICE)
       UPSTREAM: >-
         accesskit_unix=0.24.2 accesskit_atspi_common=0.21.2 atspi=0.29.0 atspi-common=0.13.0 atspi-proxies=0.13.0
-      RETIRE: "The fork can be retired once accesskit_winit depends on an accesskit_unix release on zbus 6."
     steps:
       - name: Check crates.io and the RustSec advisory database
         run: |
@@ -45,7 +44,7 @@ jobs:
             if [ "$latest" != "$base" ] && [ "$newest" = "$latest" ]; then
               file_issue "Upstream $crate $latest released" "This repository was forked from \`$crate\` $base; crates.io now has $latest: https://crates.io/crates/$crate/$latest
 
-          Check its changes for fixes to port here. $RETIRE"
+          Check its changes for fixes to port here."
             fi
             for f in "$RUNNER_TEMP/advisory-db/crates/$crate"/*.md; do
               [ -e "$f" ] || continue

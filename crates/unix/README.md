@@ -1,6 +1,7 @@
 # nexaccess-unix
 
-> **Community-maintained fork.** `nexaccess-unix` is `accesskit_unix 0.24.2` ported to zbus 6, maintained in
+> **Independent fork.** `nexaccess-unix` started as `accesskit_unix 0.24.2`. It runs on zbus 6, has more of AT-SPI
+> (tables, searches, relations, actions), and is maintained on its own in
 > [nexaccess](https://github.com/thirawat27/nexaccess). It is not affiliated with or endorsed by
 > the upstream project; see NOTICE.md for what changed.
 
@@ -13,7 +14,7 @@ On its own, use `nexaccess_unix::Adapter` where you would use `accesskit_unix::A
 
 ```toml
 [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
-nexaccess-unix = "0.1"
+nexaccess-unix = "0.2"
 ```
 
 Under `accesskit_winit` or `egui`/`eframe`, which ask for `accesskit_unix` by name, you don't
@@ -21,7 +22,7 @@ change your code; add this to the `Cargo.toml` of your workspace root:
 
 ```toml
 [patch.crates-io]
-accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "v0.1.2" }
+accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "v0.2.0" }
 ```
 
 See the [nexaccess README](https://github.com/thirawat27/nexaccess#readme) for offline builds

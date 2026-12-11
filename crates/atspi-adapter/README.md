@@ -1,6 +1,7 @@
 # nexaccess-atspi-adapter
 
-> **Community-maintained fork.** `nexaccess-atspi-adapter` is `accesskit_atspi_common 0.21.2` ported to zbus 6, maintained in
+> **Independent fork.** `nexaccess-atspi-adapter` started as `accesskit_atspi_common 0.21.2`. It runs on zbus 6, has more
+> of AT-SPI (tables, searches, relations, actions), and is maintained on its own in
 > [nexaccess](https://github.com/thirawat27/nexaccess). It is not affiliated with or endorsed by
 > the upstream project; see NOTICE.md for what changed.
 

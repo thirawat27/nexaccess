@@ -1,6 +1,6 @@
 # NOTICE
 
-nexaccess is a community-maintained fork of parts of two upstream projects. It is not
+nexaccess started as a fork of parts of two upstream projects and is maintained independently. It is not
 affiliated with, sponsored by or endorsed by the AccessKit project, the Odilia project, or
 the authors of either. The upstream names below are used only to say where the code comes from.
 
@@ -50,6 +50,7 @@ All packages
 - Message builders report their errors from `build()` in zbus 6, so the `?`/`unwrap()` after
   `Message::signal`, `method_call` and `sender` were removed.
 - Dropped the dev-dependency on `atspi-connection`, which this fork does not include.
+- `ObjectMatchRule` writes and reads its roles as a set of bits, and `MatchType` is read as a number.
 
 `nexaccess-atspi-proxies`
 - zbus 6 with the `proxy` feature instead of zbus 5 with `async-io`.
@@ -66,7 +67,16 @@ All packages
 - `value_text`, from AccessKit commit `f0a9cb9` (the `Text` property of the Value interface in
   `nexaccess-unix`).
 
+- New files `collection.rs`, `derived.rs`, `editing.rs`, `node_actions.rs`, `node_attributes.rs`,
+  `relations.rs` and `table.rs`: what the Table, TableCell and Collection interfaces answer,
+  relations in both directions, all actions, more states and attributes, locale, and inserting and
+  deleting text. `node.rs`, `adapter.rs` and `context.rs` call them.
+- Children are compared through sets instead of one by one.
+
 `nexaccess-unix`
+- New files `collection.rs`, `table.rs` and `table_cell.rs` under `src/atspi/interfaces`: the
+  D-Bus side of those interfaces. Key bindings, locale, and inserting and deleting text in the
+  existing ones.
 - Same public API and features (`async-io`, the default, and `tokio`) as `accesskit_unix` 0.24.2.
 - zbus 6 drives its connections itself: `async-io` maps to zbus's `default-rt` runtime and the
   event-loop thread runs in `zbus::block_on`; `tokio` maps to zbus's `tokio` feature. The

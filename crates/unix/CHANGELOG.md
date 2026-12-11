@@ -4,6 +4,39 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## 0.2.0 - 2026-12-11
+
+`nexaccess-unix` 0.2.0, `nexaccess-atspi-adapter` 0.2.0 and `nexaccess-atspi-common` 0.1.2.
+nexaccess is now a project of its own rather than a stand-in until upstream moves to zbus 6. The
+Rust API of `nexaccess-unix` is still that of `accesskit_unix` 0.24.2.
+
+### Added
+- The AT-SPI `Table` and `TableCell` interfaces: rows, columns, spans, headers, caption, and
+  selecting rows.
+- The AT-SPI `Collection` interface, with which a screen reader finds "the next heading" in one
+  call.
+- Relations: besides `ControllerFor` also labels, descriptions, details, error messages, reading
+  flow, groups, owned nodes and popups, with their counterparts (`LabelFor` and so on).
+- Actions: besides `click` also expand, collapse, increment, decrement, context menu, tooltip,
+  scrolling, and custom actions; access keys and shortcuts as key bindings.
+- States: expandable, expanded, collapsed, invalid, has popup, has tooltip, supports
+  autocompletion, visited, default.
+- Attributes: heading level, landmark type (`xml-roles`), role description, current item, popup
+  type, sort direction, live region, position in a table, and others.
+- The `Locale` property, from the language of the node or its ancestors.
+- `InsertText` and `DeleteText` of the `EditableText` interface.
+- `cargo run -p nexaccess-unix --example demo` publishes a document to try a screen reader on.
+
+### Changed
+- Working out which children changed takes linear time. It was quadratic: adding one item to a
+  list of 20 000 took about 150 ms, now about 9 ms.
+- `DoAction` returns false for a node without actions; it used to send a click.
+
+### Fixed
+- `nexaccess-atspi-common`: the roles of an `ObjectMatchRule` are sent as a set of bits, as libatspi
+  does. They were sent as a list of numbers, so that searches through `CollectionProxy` looked for
+  the wrong roles. A `MatchType` can be read from the bus.
+
 ## 0.1.2 - 2026-12-10
 
 - `nexaccess-unix` 0.1.2, `nexaccess-atspi-adapter` 0.1.1: dropping an adapter takes its nodes

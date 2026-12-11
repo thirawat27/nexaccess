@@ -1,18 +1,41 @@
 # nexaccess
 
-A community-maintained fork of the Linux accessibility stack that
-[AccessKit](https://accesskit.dev/) uses, ported to [zbus](https://crates.io/crates/zbus) 6.
+The Linux accessibility adapter for [AccessKit](https://accesskit.dev/) programs, with more of
+AT-SPI than the original, on [zbus](https://crates.io/crates/zbus) 6.
 
-nexaccess is maintained independently. It is not affiliated with or endorsed by the AccessKit
-project or the Odilia project (atspi); bugs in this fork belong in this repository, not upstream.
-If the upstream crates move to zbus 6 themselves, prefer them.
+nexaccess started as a fork of `accesskit_unix` and `atspi` and is now a project of its own, with
+its own features and releases. It is here to stay, also when the upstream crates move to zbus 6.
+It is not affiliated with or endorsed by the AccessKit project or the Odilia project (atspi); bugs
+in nexaccess belong in this repository, not upstream.
 
-## Why it exists
+## What it adds
+
+Compared with `accesskit_unix` 0.24.2, with the same Rust API:
+
+| For a screen reader            | `accesskit_unix` 0.24.2 | nexaccess                                                         |
+|--------------------------------|-------------------------|-------------------------------------------------------------------|
+| Tables (`Table`, `TableCell`)  | no                      | rows, columns, spans, headers, caption, row selection             |
+| Searches (`Collection`)        | no                      | "next heading" and the like in one call                           |
+| Relations                      | `ControllerFor`         | labels, descriptions, details, errors, flow, groups, both ways    |
+| Actions                        | `click`                 | also expand, collapse, increment, scroll, menus, custom actions   |
+| States                         | no expanded, invalid... | expanded, collapsed, invalid, has popup, visited, default...      |
+| Attributes                     | position, placeholder...| also level, landmark type, table position, sort, live region...   |
+| Language, access keys          | no                      | yes                                                               |
+| Editing text                   | replace all             | also insert and delete                                            |
+| Closed windows                 | stay on the bus         | are taken off it                                                  |
+| Adding to a list of 20 000     | about 150 ms            | about 9 ms                                                        |
+
+The times are from `cargo run --release -p nexaccess-atspi-adapter --example bench_updates` on one
+machine, before and after the change; yours will differ. What is not there yet: the clipboard
+methods of `EditableText`, links inside text (`Hypertext`), text by sentence, and selecting table
+columns.
+
+## Why it started
 
 zbus 6 merged `zvariant`, `zvariant_derive` and `zbus_names` into `zbus`, and the standalone
 crates are no longer maintained (RUSTSEC-2026-0370, RUSTSEC-2026-0371, RUSTSEC-2026-0372).
 `accesskit_unix` 0.24 and `atspi` 0.29 still depend on zbus 5 and those crates, so every program
-that uses `accesskit_winit` on Linux pulls them in. nexaccess is the same code on zbus 6.
+that uses `accesskit_winit` on Linux pulls them in. nexaccess began as the same code on zbus 6.
 
 ## Packages
 
@@ -34,7 +57,7 @@ that uses `accesskit_winit` on Linux pulls them in. nexaccess is the same code o
 
 ```toml
 [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
-nexaccess-unix = "0.1"
+nexaccess-unix = "0.2"
 ```
 
 and use `nexaccess_unix::Adapter` where you would use `accesskit_unix::Adapter`.
@@ -45,7 +68,7 @@ You don't change your code. Add these lines to the `Cargo.toml` of your workspac
 
 ```toml
 [patch.crates-io]
-accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "v0.1.2" }
+accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "v0.2.0" }
 ```
 
 Cargo then builds a forwarding shim, [`shim/accesskit_unix`](shim/accesskit_unix), wherever
@@ -56,7 +79,7 @@ published to crates.io, because the name belongs to AccessKit.
 
 If you can't fetch from git when you build (vendored or offline builds), copy
 `shim/accesskit_unix` into your repository, change its `nexaccess-unix` dependency from `path`
-to `"0.1"`, and patch with `{ path = "third_party/accesskit_unix" }` instead.
+to `"0.2"`, and patch with `{ path = "third_party/accesskit_unix" }` instead.
 
 Then check that the zbus 5 stack is gone:
 
