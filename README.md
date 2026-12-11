@@ -107,7 +107,8 @@ The code keeps the licences of the code it was forked from; every file keeps its
 copyright header.
 
 - `nexaccess-unix` and `nexaccess-atspi-adapter`: MIT OR Apache-2.0 (AccessKit), with parts of
-  `nexaccess-atspi-adapter` derived from Chromium under a BSD-3-Clause licence (`LICENSE.chromium`).
+  `nexaccess-atspi-adapter` derived from Chromium under a BSD-3-Clause licence
+  ([`LICENSE.chromium`](crates/atspi-adapter/LICENSE.chromium)).
 - `nexaccess-atspi`, `nexaccess-atspi-common`, `nexaccess-atspi-connection`,
   `nexaccess-atspi-proxies`: Apache-2.0 OR MIT
   (atspi).

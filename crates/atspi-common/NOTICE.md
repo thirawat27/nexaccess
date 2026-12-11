@@ -113,8 +113,9 @@ and in each package:
   above, because the published crates do not contain them. Shipped with `nexaccess-unix` and
   `nexaccess-atspi-adapter`.
 - `LICENSE.chromium`: the BSD-3-Clause licence of the Chromium code that `adapter.rs` and
-  `node.rs` of `nexaccess-atspi-adapter` derive from (see the headers of those files). Shipped
-  with `nexaccess-atspi-adapter`.
+  `node.rs` of `nexaccess-atspi-adapter` derive from (see the headers of those files). It is
+  in `crates/atspi-adapter` and ships with `nexaccess-atspi-adapter`. It is not at the repository
+  root, because GitHub would then show it as the licence of everything here.
 - `LICENSE-APACHE2.txt`, `LICENSE-MIT.txt` in the four atspi packages, and
   `LICENSE-APACHE2-atspi.txt`, `LICENSE-MIT-atspi.txt` at the repository root: the licence files
   of the atspi crates, unchanged.
