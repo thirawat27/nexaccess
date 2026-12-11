@@ -4,7 +4,11 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
-## Unreleased
+## 0.3.1 - 2026-12-11
+
+`nexaccess-unix` 0.3.1, `nexaccess-atspi` and `nexaccess-atspi-proxies` 0.3.0,
+`nexaccess-atspi-connection` 0.2.0 and `nexaccess-atspi-common` 0.2.1. `nexaccess-unix` itself is
+unchanged, and so is `nexaccess-atspi-adapter`, which stays at 0.3.0.
 
 ### Changed
 - `nexaccess-atspi-proxies`: `SocketProxy::embedded` takes a `&str` instead of an `ObjectPath`.
