@@ -1,6 +1,6 @@
 # nexaccess-atspi-common
 
-> **Community-maintained fork.** `nexaccess-atspi-common` is `atspi-common 0.13.0` ported to zbus 6, maintained in
+> **Independent fork.** `nexaccess-atspi-common` is `atspi-common 0.13.0` ported to zbus 6, maintained in
 > [nexaccess](https://github.com/thirawat27/nexaccess). It is not affiliated with or endorsed by
 > the upstream project; see NOTICE.md for what changed.
 

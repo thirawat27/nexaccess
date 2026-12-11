@@ -2,6 +2,8 @@
 // Licensed under the Apache License, Version 2.0 (found in
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
+//
+// Modified for nexaccess in 2026 (locale; forked from accesskit_unix 0.24.2). See NOTICE.md.
 
 use accesskit_atspi_common::PlatformNode;
 use atspi::TextSelection;
@@ -47,7 +49,7 @@ impl DocumentInterface {
     }
 
     fn get_locale(&self) -> fdo::Result<String> {
-        Err(unsupported())
+        self.0.locale().map_err(self.map_error())
     }
 
     fn get_text_selections(&self) -> fdo::Result<Vec<TextSelection>> {

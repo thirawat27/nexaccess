@@ -1,0 +1,91 @@
+name: Release
+
+# Publishes to crates.io when a tag such as v0.3.0 is pushed. The tag names the version of
+# nexaccess-unix; every package whose version is not on crates.io yet is published with it.
+# Needs the repository secret CARGO_REGISTRY_TOKEN. Run by hand, it does everything but publish.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Check the tag and the token
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: The tag is on main and matches the version
+        if: github.event_name == 'push'
+        run: |
+          version=$(cargo pkgid -p nexaccess-unix)
+          version=${version##*[@#]}
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::the tag is $GITHUB_REF_NAME, but nexaccess-unix is $version"; exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not on main"; exit 1
+          fi
+
+      - name: The token is there
+        if: github.event_name == 'push'
+        env:
+          HAS_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
+        run: |
+          if [ "$HAS_TOKEN" != true ]; then
+            echo "::error::add the secret CARGO_REGISTRY_TOKEN under Settings > Secrets and variables > Actions"; exit 1
+          fi
+
+  ci:
+    name: CI
+    needs: check
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publish to crates.io
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      # Here and not in an earlier job, so that running this job again skips what it published.
+      - name: Find the versions that are not on crates.io
+        run: |
+          packages=$(python3 .github/unpublished.py)
+          echo "To publish: ${packages:-nothing}" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "PACKAGES=$packages" >> "$GITHUB_ENV"
+
+      # Builds every package as it will be on crates.io. This runs code of the dependencies, so
+      # it does not get to see the token.
+      - name: Build the packages
+        if: env.PACKAGES != ''
+        run: cargo publish --locked --dry-run $PACKAGES
+
+      # Cargo publishes them in the order of their dependencies.
+      - name: Publish
+        if: github.event_name == 'push' && env.PACKAGES != ''
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish --locked --no-verify $PACKAGES

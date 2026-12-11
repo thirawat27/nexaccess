@@ -528,6 +528,9 @@ impl NodeWrapper<'_> {
             interfaces.insert(Interface::TableCell);
         }
         if self.supports_text() {
+            // Whether there are links in it or not: those can come and go without this node
+            // changing.
+            interfaces.insert(Interface::Hypertext);
             interfaces.insert(Interface::Text);
         }
         if self.supports_value() {
@@ -1289,20 +1292,6 @@ impl PlatformNode {
         self.resolve(|node| if node.url().is_some() { Ok(1) } else { Ok(0) })
     }
 
-    pub fn hyperlink_start_index(&self) -> Result<i32> {
-        self.resolve(|_| {
-            // TODO: Support rich text
-            Ok(-1)
-        })
-    }
-
-    pub fn hyperlink_end_index(&self) -> Result<i32> {
-        self.resolve(|_| {
-            // TODO: Support rich text
-            Ok(-1)
-        })
-    }
-
     pub fn hyperlink_object(&self, index: i32) -> Result<Option<FullNodeId>> {
         self.resolve(|_| {
             if index == 0 {
@@ -1422,16 +1411,6 @@ impl PlatformNode {
                 .map(|child| child.is_item_like() && child.is_selected() == Some(true))
                 .ok_or(Error::Defunct)
         })
-    }
-
-    pub fn select_all(&self) -> Result<bool> {
-        // We don't support selecting all children at once.
-        Ok(false)
-    }
-
-    pub fn clear_selection(&self) -> Result<bool> {
-        // We don't support deselecting all children at once.
-        Ok(false)
     }
 
     pub fn deselect_child(&self, child_index: usize) -> Result<bool> {

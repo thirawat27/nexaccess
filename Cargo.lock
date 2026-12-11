@@ -227,7 +227,10 @@ version = "2.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "28aadd44bf60a243dd4f49b467a5ff30fee9e4dbaed326795d433ffa8a561730"
 dependencies = [
+ "fastrand",
  "futures-core",
+ "futures-io",
+ "parking",
  "pin-project-lite",
 ]
 
@@ -356,28 +359,30 @@ dependencies = [
 
 [[package]]
 name = "nexaccess-atspi"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nexaccess-atspi-common",
+ "nexaccess-atspi-connection",
  "nexaccess-atspi-proxies",
  "zbus",
 ]
 
 [[package]]
 name = "nexaccess-atspi-adapter"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
  "nexaccess-atspi-common",
  "phf",
  "serde",
+ "unicode-segmentation",
  "zbus",
 ]
 
 [[package]]
 name = "nexaccess-atspi-common"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "assert_matches",
  "enumflags2",
@@ -396,8 +401,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "nexaccess-atspi-connection"
+version = "0.1.0"
+dependencies = [
+ "futures-lite",
+ "nexaccess-atspi-common",
+ "nexaccess-atspi-proxies",
+ "tokio",
+ "tracing",
+ "zbus",
+ "zruntime",
+]
+
+[[package]]
 name = "nexaccess-atspi-proxies"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "byteorder",
  "futures-lite",
@@ -415,7 +433,7 @@ dependencies = [
 
 [[package]]
 name = "nexaccess-unix"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "accesskit",
  "async-channel",
@@ -789,11 +807,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
+name = "unicode-segmentation"
+version = "1.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
+
+[[package]]
 name = "uuid"
 version = "1.29.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
 dependencies = [
+ "getrandom",
  "js-sys",
  "serde_core",
  "wasm-bindgen",

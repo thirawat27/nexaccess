@@ -2,12 +2,14 @@
 // Licensed under the Apache License, Version 2.0 (found in
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
+//
+// Modified for nexaccess in 2026 (sentences; forked from accesskit_atspi_common 0.21.2). See NOTICE.md.
 
 use accesskit::{Point, Rect, ScrollHint};
 use accesskit_consumer::{NodeRef, TextPosition, TextRange};
 use atspi_common::{CoordType, Granularity, ScrollType};
 
-use crate::Error;
+use crate::{Error, sentences::sentence_around};
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct WindowBounds {
@@ -70,13 +72,16 @@ pub(crate) fn text_range_from_offset<'a>(
     granularity: Granularity,
 ) -> Result<TextRange<'a>, Error> {
     let start_offset = text_position_from_offset(node, offset).ok_or(Error::IndexOutOfRange)?;
+    if granularity == Granularity::Sentence {
+        return sentence_around(node, start_offset).ok_or(Error::IndexOutOfRange);
+    }
     let start = match granularity {
         Granularity::Char => start_offset,
         Granularity::Line if start_offset.is_line_start() => start_offset,
         Granularity::Line => start_offset.backward_to_line_start(),
         Granularity::Paragraph if start_offset.is_paragraph_start() => start_offset,
         Granularity::Paragraph => start_offset.backward_to_paragraph_start(),
-        Granularity::Sentence => return Err(Error::UnsupportedTextGranularity),
+        Granularity::Sentence => unreachable!("handled above"),
         Granularity::Word if start_offset.is_word_start() => start_offset,
         Granularity::Word => start_offset.backward_to_word_start(),
     };
@@ -85,7 +90,7 @@ pub(crate) fn text_range_from_offset<'a>(
         Granularity::Char => start.forward_to_character_end(),
         Granularity::Line => start.forward_to_line_end(),
         Granularity::Paragraph => start.forward_to_paragraph_end(),
-        Granularity::Sentence => return Err(Error::UnsupportedTextGranularity),
+        Granularity::Sentence => unreachable!("handled above"),
         Granularity::Word => start.forward_to_word_end(),
     };
     let mut range = start.to_degenerate_range();

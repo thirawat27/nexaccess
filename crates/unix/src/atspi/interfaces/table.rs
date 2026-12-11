@@ -175,13 +175,16 @@ impl TableInterface {
             .map_err(self.map_error())
     }
 
-    /// AccessKit has no node for a column that could be asked to select itself.
-    fn add_column_selection(&self, _column: i32) -> bool {
-        false
+    fn add_column_selection(&self, column: i32) -> fdo::Result<bool> {
+        self.node
+            .table_set_column_selected(column, true)
+            .map_err(self.map_error())
     }
 
-    fn remove_column_selection(&self, _column: i32) -> bool {
-        false
+    fn remove_column_selection(&self, column: i32) -> fdo::Result<bool> {
+        self.node
+            .table_set_column_selected(column, false)
+            .map_err(self.map_error())
     }
 
     fn get_row_column_extents_at_index(

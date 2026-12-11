@@ -23,5 +23,5 @@ pub trait Hypertext {
 
 	/// `GetNLinks` method
 	#[zbus(name = "GetNLinks")]
-	fn get_nlinks(&self) -> zbus::Result<i32>;
+	fn get_n_links(&self) -> zbus::Result<i32>;
 }

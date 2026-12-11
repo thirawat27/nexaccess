@@ -67,7 +67,7 @@ pub trait Text {
 
 	/// `GetNSelections` method
 	#[zbus(name = "GetNSelections")]
-	fn get_nselections(&self) -> zbus::Result<i32>;
+	fn get_n_selections(&self) -> zbus::Result<i32>;
 
 	/// `GetOffsetAtPoint` method
 	fn get_offset_at_point(&self, x: i32, y: i32, coord_type: CoordType) -> zbus::Result<i32>;

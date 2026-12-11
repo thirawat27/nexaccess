@@ -283,7 +283,7 @@ dependencies = [
 
 [[package]]
 name = "nexaccess-atspi"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nexaccess-atspi-common",
  "nexaccess-atspi-proxies",
@@ -291,19 +291,20 @@ dependencies = [
 
 [[package]]
 name = "nexaccess-atspi-adapter"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
  "nexaccess-atspi-common",
  "phf",
  "serde",
+ "unicode-segmentation",
  "zbus",
 ]
 
 [[package]]
 name = "nexaccess-atspi-common"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "enumflags2",
  "serde",
@@ -313,7 +314,7 @@ dependencies = [
 
 [[package]]
 name = "nexaccess-atspi-proxies"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "nexaccess-atspi-common",
  "serde",
@@ -322,7 +323,7 @@ dependencies = [
 
 [[package]]
 name = "nexaccess-unix"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "accesskit",
  "async-channel",
@@ -617,6 +618,12 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "unicode-segmentation"
+version = "1.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
 
 [[package]]
 name = "uuid"

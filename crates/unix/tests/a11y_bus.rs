@@ -15,24 +15,28 @@
 ))]
 
 use accesskit::{
-    Action, ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, Node, NodeId,
+    Action, ActionData, ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, Node, NodeId,
     Role, TreeId, TreeInfo, TreeUpdate,
 };
 use atspi::{
-    MatchType, ObjectMatchRule, Role as AtspiRole, SortOrder, TreeTraversalType,
+    Granularity, MatchType, ObjectMatchRule, Role as AtspiRole, SortOrder, TreeTraversalType,
     proxy::{
         accessible::AccessibleProxy,
         action::ActionProxy,
         bus::{BusProxy, StatusProxy},
         collection::CollectionProxy,
+        editable_text::EditableTextProxy,
+        hyperlink::HyperlinkProxy,
+        hypertext::HypertextProxy,
         table::TableProxy,
         table_cell::TableCellProxy,
+        text::TextProxy,
     },
 };
-use nexaccess_unix::Adapter;
+use nexaccess_unix::{Adapter, Clipboard, set_clipboard};
 use std::{
     future::Future,
-    sync::Mutex,
+    sync::{Arc, Mutex},
     thread::sleep,
     time::{Duration, Instant},
 };
@@ -234,7 +238,7 @@ fn adapter_is_readable_and_leaves_nothing_behind() {
             .build()
             .await
             .unwrap();
-        assert_eq!(actions.nactions().await.unwrap(), 1);
+        assert_eq!(actions.n_actions().await.unwrap(), 1);
 
         adapter.update_if_active(|| TreeUpdate {
             nodes: vec![(SLIDER, slider(3.0, "Loud"))],
@@ -320,8 +324,8 @@ fn tables_and_searches_work_over_the_bus() {
             .build()
             .await
             .unwrap();
-        assert_eq!(table.nrows().await.unwrap(), 2);
-        assert_eq!(table.ncolumns().await.unwrap(), 2);
+        assert_eq!(table.n_rows().await.unwrap(), 2);
+        assert_eq!(table.n_columns().await.unwrap(), 2);
         assert_eq!(table.get_column_description(1).await.unwrap(), "Price");
         assert!(table.summary().await.unwrap().is_null());
         let cell = table.get_accessible_at(1, 1).await.unwrap();
@@ -370,5 +374,137 @@ fn tables_and_searches_work_over_the_bus() {
             .await
             .unwrap();
         assert_eq!(names(found).await, ["Second"]);
+    });
+}
+
+struct Text;
+
+impl ActivationHandler for Text {
+    fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
+        let node = |role, children: &[u64]| {
+            let mut node = Node::new(role);
+            node.set_children(children.iter().copied().map(NodeId).collect::<Vec<_>>());
+            node
+        };
+        let run = |text: &str| {
+            let mut run = Node::new(Role::TextRun);
+            run.set_value(text);
+            run.set_character_lengths(vec![1; text.len()]);
+            run
+        };
+        let mut window = node(Role::Window, &[1, 2]);
+        window.set_label("Text window");
+        let mut link = node(Role::Link, &[11]);
+        link.set_url("https://example.org/");
+        let mut input = node(Role::TextInput, &[20]);
+        input.add_action(Action::SetValue);
+        let nodes = [
+            (0, window),
+            (1, node(Role::Label, &[10, 3])),
+            (2, input),
+            (3, link),
+            (10, run("Read it. See ")),
+            (11, run("this")),
+            (20, run("cut me")),
+        ];
+        Some(TreeUpdate {
+            nodes: nodes.map(|(id, node)| (NodeId(id), node)).into(),
+            tree: Some(TreeInfo::new(WINDOW)),
+            tree_id: TreeId::ROOT,
+            focus: WINDOW,
+        })
+    }
+}
+
+#[derive(Clone, Default)]
+struct Values(Arc<Mutex<Vec<String>>>);
+
+impl ActionHandler for Values {
+    fn do_action(&mut self, request: ActionRequest) {
+        if let Some(ActionData::Value(value)) = request.data {
+            self.0.lock().unwrap().push(value.into());
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+struct TestClipboard(Arc<Mutex<Option<String>>>);
+
+impl Clipboard for TestClipboard {
+    fn read_text(&mut self) -> Option<String> {
+        self.0.lock().unwrap().clone()
+    }
+
+    fn write_text(&mut self, text: &str) -> bool {
+        *self.0.lock().unwrap() = Some(text.into());
+        true
+    }
+}
+
+#[test]
+#[ignore = "needs at-spi2-core and its own session bus"]
+fn links_sentences_and_the_clipboard_work_over_the_bus() {
+    let _guard = ONE_AT_A_TIME.lock();
+    block_on(async {
+        let conn = connect().await;
+        let values = Values::default();
+        let _adapter = Adapter::new(Text, values.clone(), Handler);
+        let window = window(&conn, "Text window").await;
+        let nodes = wait_for("the window's children", || async {
+            children(&conn, &window).await.ok().filter(|c| c.len() == 2)
+        })
+        .await;
+        let (bus_name, label) = &nodes[0];
+        let input = &nodes[1].1;
+
+        let text = TextProxy::builder(&conn)
+            .destination(bus_name.as_str())
+            .path(label.as_str())
+            .build()
+            .await
+            .unwrap();
+        assert_eq!(
+            text.get_string_at_offset(2, Granularity::Sentence)
+                .await
+                .unwrap(),
+            ("Read it. ".into(), 0, 9)
+        );
+
+        let hypertext = HypertextProxy::builder(&conn)
+            .destination(bus_name.as_str())
+            .path(label.as_str())
+            .build()
+            .await
+            .unwrap();
+        assert_eq!(hypertext.get_n_links().await.unwrap(), 1);
+        assert_eq!(hypertext.get_link_index(13).await.unwrap(), 0);
+        let link = hypertext.get_link(0).await.unwrap();
+        let link = HyperlinkProxy::builder(&conn)
+            .destination(bus_name.as_str())
+            .path(link.path_as_str())
+            .build()
+            .await
+            .unwrap();
+        assert_eq!(link.n_anchors().await.unwrap(), 1);
+        assert_eq!(link.start_index().await.unwrap(), 13);
+        assert_eq!(link.end_index().await.unwrap(), 17);
+
+        let editable = EditableTextProxy::builder(&conn)
+            .destination(bus_name.as_str())
+            .path(input.as_str())
+            .build()
+            .await
+            .unwrap();
+        assert!(editable.cut_text(0, 4).await.is_err(), "no clipboard yet");
+        assert!(values.0.lock().unwrap().is_empty());
+        let clipboard = TestClipboard::default();
+        set_clipboard(clipboard.clone());
+        assert!(!editable.paste_text(0).await.unwrap(), "nothing on it");
+        editable.copy_text(4, 6).await.unwrap();
+        assert_eq!(clipboard.0.lock().unwrap().as_deref(), Some("me"));
+        assert!(editable.cut_text(0, 4).await.unwrap());
+        assert_eq!(clipboard.0.lock().unwrap().as_deref(), Some("cut "));
+        assert!(editable.paste_text(6).await.unwrap());
+        assert_eq!(*values.0.lock().unwrap(), ["me", "cut mecut "]);
     });
 }

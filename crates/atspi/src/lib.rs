@@ -2,6 +2,7 @@
 
 //! `atspi` root crate, which may bring in various subcrates:
 //! * `atspi_common` (required)
+//! * `atspi_connection` (with use of `connection` feature flag)
 //! * `atspi_proxies` (with use of `proxies` feature flag)
 //! * `zbus` re-export (with use of `zbus` feature flag)
 
@@ -9,6 +10,11 @@
 #![allow(clippy::multiple_crate_versions)]
 
 pub use atspi_common::*;
+
+#[cfg(feature = "connection")]
+pub use atspi_connection as connection;
+#[cfg(feature = "connection")]
+pub use connection::AccessibilityConnection;
 
 #[cfg(feature = "proxies")]
 pub use atspi_proxies as proxy;

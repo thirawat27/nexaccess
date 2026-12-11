@@ -151,6 +151,13 @@ impl Bus {
             )
             .await?;
         }
+        if new_interfaces.contains(Interface::Hypertext) {
+            self.register_interface(
+                &path,
+                HypertextInterface::new(bus_name.clone(), node.clone()),
+            )
+            .await?;
+        }
         if new_interfaces.contains(Interface::Image) {
             self.register_interface(&path, ImageInterface::new(node.clone()))
                 .await?;
@@ -232,6 +239,10 @@ impl Bus {
         }
         if old_interfaces.contains(Interface::Hyperlink) {
             self.unregister_interface::<HyperlinkInterface>(&path)
+                .await?;
+        }
+        if old_interfaces.contains(Interface::Hypertext) {
+            self.unregister_interface::<HypertextInterface>(&path)
                 .await?;
         }
         if old_interfaces.contains(Interface::Image) {

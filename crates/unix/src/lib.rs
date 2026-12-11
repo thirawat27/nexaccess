@@ -3,7 +3,7 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 //
-// Modified for nexaccess in 2026 (port to zbus 6; forked from accesskit_unix 0.24.2). See NOTICE.md.
+// Modified for nexaccess in 2026 (port to zbus 6, clipboard; forked from accesskit_unix 0.24.2). See NOTICE.md.
 
 /// ## Compatibility with async runtimes
 ///
@@ -22,7 +22,9 @@ compile_error!(
 
 mod adapter;
 mod atspi;
+mod clipboard;
 mod context;
 mod util;
 
 pub use adapter::Adapter;
+pub use clipboard::{Clipboard, set_clipboard};

@@ -14,21 +14,25 @@ Compared with `accesskit_unix` 0.24.2, with the same Rust API:
 
 | For a screen reader            | `accesskit_unix` 0.24.2 | nexaccess                                                         |
 |--------------------------------|-------------------------|-------------------------------------------------------------------|
-| Tables (`Table`, `TableCell`)  | no                      | rows, columns, spans, headers, caption, row selection             |
+| Tables (`Table`, `TableCell`)  | no                      | rows, columns, spans, headers, caption, row and column selection  |
 | Searches (`Collection`)        | no                      | "next heading" and the like in one call                           |
 | Relations                      | `ControllerFor`         | labels, descriptions, details, errors, flow, groups, both ways    |
 | Actions                        | `click`                 | also expand, collapse, increment, scroll, menus, custom actions   |
 | States                         | no expanded, invalid... | expanded, collapsed, invalid, has popup, visited, default...      |
 | Attributes                     | position, placeholder...| also level, landmark type, table position, sort, live region...   |
 | Language, access keys          | no                      | yes                                                               |
-| Editing text                   | replace all             | also insert and delete                                            |
+| Links in text (`Hypertext`)    | no                      | yes                                                               |
+| Reading by sentence            | no                      | yes                                                               |
+| Select all, clear selection    | no                      | yes, where the items can be clicked                               |
+| Editing text                   | replace all             | also insert, delete, and copy, cut and paste with your clipboard  |
 | Closed windows                 | stay on the bus         | are taken off it                                                  |
 | Adding to a list of 20 000     | about 150 ms            | about 9 ms                                                        |
 
 The times are from `cargo run --release -p nexaccess-atspi-adapter --example bench_updates` on one
-machine, before and after the change; yours will differ. What is not there yet: the clipboard
-methods of `EditableText`, links inside text (`Hypertext`), text by sentence, and selecting table
-columns.
+machine, before and after the change; yours will differ.
+
+For assistive technologies, the `nexaccess-atspi*` packages have everything `atspi` 0.30 has:
+events, proxies and direct (peer-to-peer) connections, on zbus 6.
 
 ## Why it started
 
@@ -45,9 +49,11 @@ that uses `accesskit_winit` on Linux pulls them in. nexaccess began as the same 
 | `nexaccess-atspi-adapter` | `accesskit_atspi_common` 0.21.2 |
 | `nexaccess-atspi`         | `atspi` 0.29.0                  |
 | `nexaccess-atspi-common`  | `atspi-common` 0.13.0           |
+| `nexaccess-atspi-connection` | `atspi-connection` 0.14.0    |
 | `nexaccess-atspi-proxies` | `atspi-proxies` 0.13.0          |
 
-`nexaccess-unix` has the same public API and features as `accesskit_unix` 0.24.2: `async-io`
+`nexaccess-unix` has the public API and features of `accesskit_unix` 0.24.2, plus
+[`set_clipboard`](crates/unix/README.md#copy-cut-and-paste): `async-io`
 (default) for programs without an async runtime or with one other than Tokio, and `tokio`.
 [NOTICE.md](NOTICE.md) lists every change from upstream.
 
@@ -57,7 +63,7 @@ that uses `accesskit_winit` on Linux pulls them in. nexaccess began as the same 
 
 ```toml
 [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
-nexaccess-unix = "0.2"
+nexaccess-unix = "0.3"
 ```
 
 and use `nexaccess_unix::Adapter` where you would use `accesskit_unix::Adapter`.
@@ -68,7 +74,7 @@ You don't change your code. Add these lines to the `Cargo.toml` of your workspac
 
 ```toml
 [patch.crates-io]
-accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "v0.2.0" }
+accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "v0.3.0" }
 ```
 
 Cargo then builds a forwarding shim, [`shim/accesskit_unix`](shim/accesskit_unix), wherever
@@ -79,7 +85,7 @@ published to crates.io, because the name belongs to AccessKit.
 
 If you can't fetch from git when you build (vendored or offline builds), copy
 `shim/accesskit_unix` into your repository, change its `nexaccess-unix` dependency from `path`
-to `"0.2"`, and patch with `{ path = "third_party/accesskit_unix" }` instead.
+to `"0.3"`, and patch with `{ path = "third_party/accesskit_unix" }` instead.
 
 Then check that the zbus 5 stack is gone:
 
@@ -102,7 +108,8 @@ copyright header.
 
 - `nexaccess-unix` and `nexaccess-atspi-adapter`: MIT OR Apache-2.0 (AccessKit), with parts of
   `nexaccess-atspi-adapter` derived from Chromium under a BSD-3-Clause licence (`LICENSE.chromium`).
-- `nexaccess-atspi`, `nexaccess-atspi-common`, `nexaccess-atspi-proxies`: Apache-2.0 OR MIT
+- `nexaccess-atspi`, `nexaccess-atspi-common`, `nexaccess-atspi-connection`,
+  `nexaccess-atspi-proxies`: Apache-2.0 OR MIT
   (atspi).
 
 See [NOTICE.md](NOTICE.md) for the details and where each licence file is.

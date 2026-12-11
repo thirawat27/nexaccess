@@ -3,7 +3,7 @@
 # See NOTICE.md.
 [package]
 categories = ["accessibility", "api-bindings"]
-description = "AT-SPI2 D-Bus proxies on zbus 6; community-maintained fork of atspi-proxies."
+description = "AT-SPI2 D-Bus proxies on zbus 6; independent fork of atspi-proxies."
 edition = "2021"
 include = ["LICENSE-*", "NOTICE.md", "README.md", "CHANGELOG.md", "src/**/*"]
 keywords = ["a11y", "accessibility", "linux", "screen-reader", "atspi"]
@@ -12,14 +12,14 @@ name = "nexaccess-atspi-proxies"
 readme = "README.md"
 repository.workspace = true
 rust-version.workspace = true
-version = "0.1.1"
+version = "0.2.0"
 
 [features]
 default = ["wrappers"]
 wrappers = []
 
 [dependencies]
-atspi-common = { package = "nexaccess-atspi-common", path = "../atspi-common", version = "0.1.0" }
+atspi-common = { package = "nexaccess-atspi-common", path = "../atspi-common", version = "0.2.0" }
 serde = { version = "^1.0.200", default-features = false, features = ["derive"] }
 zbus = { workspace = true, features = ["proxy"] }
 

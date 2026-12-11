@@ -1,0 +1,205 @@
+//! Events and direct connections over a real accessibility bus.
+//!
+//! ```sh
+//! dbus-run-session -- cargo test -p nexaccess-atspi-connection --test a11y_bus -- --ignored
+//! ```
+
+#![cfg(all(target_os = "linux", feature = "p2p", feature = "wrappers"))]
+
+use futures_lite::{future, StreamExt};
+use nexaccess_atspi_connection::{
+	common::{
+		events::{object::StateChangedEvent, Event, ObjectEvents},
+		object_ref::ObjectRefOwned,
+		ObjectRef, State,
+	},
+	set_session_accessibility, AccessibilityConnection, P2P,
+};
+use std::{
+	future::Future,
+	os::unix::net::UnixListener,
+	time::{Duration, Instant},
+};
+use zbus::{conn::Builder, interface, names::BusName, Connection, Guid, ObjectPath};
+
+const ROOT: &str = "/org/a11y/atspi/accessible/root";
+
+struct Application(String);
+
+#[interface(name = "org.a11y.atspi.Application")]
+impl Application {
+	fn get_application_bus_address(&self) -> String {
+		self.0.clone()
+	}
+}
+
+struct Accessible(&'static str);
+
+#[interface(name = "org.a11y.atspi.Accessible")]
+impl Accessible {
+	#[zbus(property)]
+	fn name(&self) -> &str {
+		self.0
+	}
+}
+
+/// An application that says over which way it was asked for its name.
+async fn application(bus: &str, directory: &std::path::Path, number: usize) -> Connection {
+	let socket = directory.join(number.to_string());
+	let listener = UnixListener::bind(&socket).unwrap();
+	std::thread::spawn(move || {
+		let mut connections = Vec::new();
+		for stream in listener.incoming() {
+			let connection = Builder::unix_stream(stream.unwrap())
+				.server(Guid::generate())
+				.p2p()
+				.serve_at(ROOT, Accessible("directly"))
+				.build();
+			connections.push(future::block_on(connection).unwrap());
+		}
+	});
+	Builder::address(bus)
+		.serve_at(ROOT, Application(format!("unix:path={}", socket.display())))
+		.serve_at(ROOT, Accessible("over the bus"))
+		.build()
+		.await
+		.unwrap()
+}
+
+async fn wait_for(what: &str, condition: impl Fn() -> bool) {
+	let start = Instant::now();
+	while !condition() {
+		assert!(start.elapsed() < Duration::from_secs(10), "waited too long for {what}");
+		std::thread::sleep(Duration::from_millis(20));
+	}
+}
+
+fn bus_name(connection: &Connection) -> BusName<'static> {
+	connection.unique_name().unwrap().clone().into()
+}
+
+async fn peers_come_and_go() {
+	set_session_accessibility(true).await.unwrap();
+	let a11y = AccessibilityConnection::new().await.unwrap();
+	let bus = {
+		let session = Connection::session().await.unwrap();
+		let proxy = atspi_bus(&session).await;
+		proxy.call::<_, _, String>("GetAddress", &()).await.unwrap()
+	};
+	let directory = std::env::temp_dir().join(format!("nexaccess-{}", std::process::id()));
+	std::fs::create_dir_all(&directory).unwrap();
+
+	// Somebody who never answers must not keep the others from becoming peers.
+	let _silent = Builder::address(bus.as_str()).build().await.unwrap();
+	let first = application(&bus, &directory, 1).await;
+	let second = application(&bus, &directory, 2).await;
+	let (first_name, second_name) = (bus_name(&first), bus_name(&second));
+	wait_for("both applications", || {
+		a11y.get_peer(&first_name).is_some() && a11y.get_peer(&second_name).is_some()
+	})
+	.await;
+
+	let root = a11y.bus_name_as_root_accessible(&first_name).await.unwrap();
+	assert_eq!(root.name().await.unwrap(), "directly");
+	let object: ObjectRefOwned = ObjectRef::new_owned(
+		second.unique_name().unwrap().as_ref().to_owned(),
+		ObjectPath::try_from(ROOT).unwrap(),
+	);
+	let object = a11y.object_as_accessible(&object).await.unwrap();
+	assert_eq!(object.name().await.unwrap(), "directly");
+
+	// A well-known name is one more way to the same peer, and moves between peers.
+	let alias = BusName::try_from("org.example.Alias").unwrap();
+	first.request_name("org.example.Alias").await.unwrap();
+	wait_for("the name", || a11y.get_peer(&alias).is_some()).await;
+	assert_eq!(a11y.get_peer(&alias).unwrap().unique_name().as_str(), first_name.as_str());
+	first.release_name("org.example.Alias").await.unwrap();
+	wait_for("the name to go", || a11y.get_peer(&alias).is_none()).await;
+	assert!(a11y.get_peer(&first_name).is_some());
+	assert!(a11y.get_peer(&second_name).is_some(), "releasing a name is no one else's business");
+
+	// Someone new finds those who were there before, if they are in the registry; here nobody
+	// registered, so this goes over the bus.
+	let late = AccessibilityConnection::new().await.unwrap();
+	assert!(late.get_peer(&first_name).is_none());
+	let root = late.bus_name_as_root_accessible(&first_name).await.unwrap();
+	assert_eq!(root.name().await.unwrap(), "over the bus");
+
+	first.close().await.unwrap();
+	wait_for("the application to leave", || a11y.get_peer(&first_name).is_none()).await;
+	assert!(a11y.get_peer(&second_name).is_some());
+	std::fs::remove_dir_all(directory).unwrap();
+}
+
+async fn atspi_bus(session: &Connection) -> zbus::Proxy<'_> {
+	zbus::Proxy::new(session, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus")
+		.await
+		.unwrap()
+}
+
+/// Waits a moment for a state change, and says which it was.
+async fn next_change(
+	events: &mut (impl StreamExt<Item = Result<Event, nexaccess_atspi_connection::common::AtspiError>>
+	          + Unpin),
+) -> Option<State> {
+	let next = async {
+		loop {
+			if let Some(Ok(Event::Object(ObjectEvents::StateChanged(event)))) = events.next().await {
+				return Some(event.state);
+			}
+		}
+	};
+	let timeout = async {
+		// No runtime in common, so no timer either.
+		let (done, wait) = std::sync::mpsc::channel::<()>();
+		let start = Instant::now();
+		while start.elapsed() < Duration::from_millis(500) {
+			let _ = wait.try_recv();
+			future::yield_now().await;
+		}
+		drop(done);
+		None
+	};
+	future::or(next, timeout).await
+}
+
+async fn events_start_and_stop() {
+	set_session_accessibility(true).await.unwrap();
+	let receiver = AccessibilityConnection::new().await.unwrap();
+	let sender = AccessibilityConnection::new().await.unwrap();
+	let event = |state| StateChangedEvent {
+		item: ObjectRef::new_owned(
+			sender.connection().unique_name().unwrap().as_ref().to_owned(),
+			ObjectPath::try_from(ROOT).unwrap(),
+		),
+		state,
+		enabled: true,
+	};
+	let mut events = Box::pin(receiver.event_stream());
+
+	receiver.register_event::<StateChangedEvent>().await.unwrap();
+	sender.send_event(event(State::Busy)).await.unwrap();
+	assert_eq!(next_change(&mut events).await, Some(State::Busy));
+
+	receiver.deregister_event::<StateChangedEvent>().await.unwrap();
+	sender.send_event(event(State::Focused)).await.unwrap();
+	assert_eq!(next_change(&mut events).await, None, "deregistered, so nothing should arrive");
+}
+
+fn on_every_runtime<F: Future<Output = ()>>(test: impl Fn() -> F) {
+	future::block_on(test());
+	#[cfg(feature = "tokio")]
+	tokio::runtime::Runtime::new().unwrap().block_on(test());
+}
+
+#[test]
+#[ignore = "needs at-spi2-core and its own session bus"]
+fn applications_can_be_reached_directly() {
+	on_every_runtime(peers_come_and_go);
+}
+
+#[test]
+#[ignore = "needs at-spi2-core and its own session bus"]
+fn events_can_be_registered_and_deregistered() {
+	on_every_runtime(events_start_and_stop);
+}

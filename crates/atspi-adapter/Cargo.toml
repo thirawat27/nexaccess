@@ -3,7 +3,7 @@
 # nexaccess fork of atspi-common. See NOTICE.md.
 [package]
 name = "nexaccess-atspi-adapter"
-version = "0.2.0"
+version = "0.3.0"
 authors = ["The AccessKit contributors", "The nexaccess contributors"]
 description = "AccessKit to AT-SPI translation layer with tables, searches and relations; independent fork of accesskit_atspi_common on zbus 6."
 license = "MIT OR Apache-2.0"
@@ -21,7 +21,8 @@ simplified-api = []
 [dependencies]
 accesskit = "0.25.2"
 accesskit_consumer = "0.39.3"
-atspi-common = { package = "nexaccess-atspi-common", path = "../atspi-common", version = "0.1.2", default-features = false }
+atspi-common = { package = "nexaccess-atspi-common", path = "../atspi-common", version = "0.2.0", default-features = false }
 phf = { version = "0.14.0", features = ["macros"] }
 serde = "1.0"
+unicode-segmentation = "1.12"
 zbus = { workspace = true }

@@ -4,7 +4,93 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
-## 0.1.0 - unreleased
+## 0.3.0 - 2026-12-11
+
+`nexaccess-unix` and `nexaccess-atspi-adapter` 0.3.0, `nexaccess-atspi`, `nexaccess-atspi-common`
+and `nexaccess-atspi-proxies` 0.2.0, and the new `nexaccess-atspi-connection` 0.1.0.
+
+### Added
+- `nexaccess-unix`: `set_clipboard`. With the clipboard of your program, assistive technologies
+  can copy, cut and paste text. Passwords are never copied.
+- The AT-SPI `Hypertext` interface: the links in a text and where they are.
+- Text by sentence, by the rules of Unicode.
+- Selecting all items of a container, clearing the selection, and selecting table columns. Rows
+  whose cells can be selected but not the row itself can be selected too. AccessKit has no action
+  for selecting, so this clicks the items; when not all of them can be clicked, it does nothing.
+- The locale of documents and images.
+- `nexaccess-atspi-connection`, forked from `atspi-connection` 0.14.0, and with it the
+  `connection`, `p2p` and `tracing` features of `nexaccess-atspi`. `connection` and `p2p` are on by
+  default, as upstream.
+
+### Changed
+- `nexaccess-atspi-proxies`: the Rust names are those of atspi-proxies 0.14: `n_actions`,
+  `get_n_links`, `n_selected_children`, `n_columns`, `n_rows`, `n_selected_columns`,
+  `n_selected_rows` and `get_n_selections` (they were `nactions`, `get_nlinks` and so on).
+
+### Fixed
+- `nexaccess-atspi-proxies`: `HyperlinkProxy::n_anchors` failed, because it expected a 16-bit
+  number.
+- Compared with `atspi-connection` 0.14.0: deregistering an event stops it from arriving; an
+  application that gives up a name no longer makes the connection forget all the others; an
+  application that does not answer no longer holds up connecting.
+
+## 0.2.0 - 2026-12-11
+
+`nexaccess-unix` 0.2.0, `nexaccess-atspi-adapter` 0.2.0 and `nexaccess-atspi-common` 0.1.2.
+nexaccess is now a project of its own rather than a stand-in until upstream moves to zbus 6. The
+Rust API of `nexaccess-unix` is still that of `accesskit_unix` 0.24.2.
+
+### Added
+- The AT-SPI `Table` and `TableCell` interfaces: rows, columns, spans, headers, caption, and
+  selecting rows.
+- The AT-SPI `Collection` interface, with which a screen reader finds "the next heading" in one
+  call.
+- Relations: besides `ControllerFor` also labels, descriptions, details, error messages, reading
+  flow, groups, owned nodes and popups, with their counterparts (`LabelFor` and so on).
+- Actions: besides `click` also expand, collapse, increment, decrement, context menu, tooltip,
+  scrolling, and custom actions; access keys and shortcuts as key bindings.
+- States: expandable, expanded, collapsed, invalid, has popup, has tooltip, supports
+  autocompletion, visited, default.
+- Attributes: heading level, landmark type (`xml-roles`), role description, current item, popup
+  type, sort direction, live region, position in a table, and others.
+- The `Locale` property, from the language of the node or its ancestors.
+- `InsertText` and `DeleteText` of the `EditableText` interface.
+- `cargo run -p nexaccess-unix --example demo` publishes a document to try a screen reader on.
+
+### Changed
+- Working out which children changed takes linear time. It was quadratic: adding one item to a
+  list of 20 000 took about 150 ms, now about 9 ms.
+- `DoAction` returns false for a node without actions; it used to send a click.
+
+### Fixed
+- `nexaccess-atspi-common`: the roles of an `ObjectMatchRule` are sent as a set of bits, as libatspi
+  does. They were sent as a list of numbers, so that searches through `CollectionProxy` looked for
+  the wrong roles. A `MatchType` can be read from the bus.
+
+## 0.1.2 - 2026-12-10
+
+- `nexaccess-unix` 0.1.2, `nexaccess-atspi-adapter` 0.1.1: dropping an adapter takes its nodes
+  off the accessibility bus. They used to stay there, and in memory, until the program ended, so
+  a program that opens and closes windows kept growing (AccessKit/accesskit#877, not fixed
+  upstream yet).
+- `nexaccess-unix` 0.1.2, `nexaccess-atspi-adapter` 0.1.1: the `Text` property of the AT-SPI
+  Value interface, for sliders and progress bars whose value has a textual form (from upstream,
+  AccessKit/accesskit#891).
+- `nexaccess-atspi-proxies` 0.1.1: `nactions`, `get_nlinks`, `get_nselections`,
+  `nselected_children`, `ncolumns`, `nrows`, `nselected_columns` and `nselected_rows` asked for
+  D-Bus members that do not exist (`Nactions` instead of `NActions`). Fixed as in atspi 0.30;
+  the Rust names are unchanged.
+
+## 0.1.1 - 2026-12-09
+
+- One line in `[patch.crates-io]` swaps `accesskit_unix` for nexaccess under
+  `accesskit_winit` and `egui`/`eframe`: the forwarding shim is used straight from this git
+  repository, and is empty on systems without AT-SPI. CI checks this on a new program.
+- `nexaccess-atspi-common` 0.1.1: the D-Bus signature checks (`zbus-lockstep-macros`) are only
+  built for its tests, not for programs that use it.
+- `nexaccess-unix` 0.1.1: the crates.io page shows both ways to use it.
+
+## 0.1.0 - 2026-12-09
 
 First release of the fork. The five packages are the code of `accesskit_unix` 0.24.2,
 `accesskit_atspi_common` 0.21.2, `atspi` 0.29.0, `atspi-common` 0.13.0 and `atspi-proxies`

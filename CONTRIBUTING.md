@@ -32,7 +32,20 @@ accessibility bus:
 
 ```sh
 dbus-run-session -- cargo test -p nexaccess-unix --test a11y_bus -- --ignored
+dbus-run-session -- cargo test -p nexaccess-atspi-connection --test a11y_bus -- --ignored --test-threads=1
 ```
+
+## Releasing
+
+1. Raise the version of each package that changed, in its `Cargo.toml` and where others depend on
+   it, and update `CHANGELOG.md`, `NOTICE.md` (copy both to the packages) and the versions in the
+   READMEs.
+2. Merge that to `main`.
+3. Tag it with the version of `nexaccess-unix` and push the tag: `git tag v0.3.0 && git push origin v0.3.0`.
+
+The release workflow then runs CI and publishes to crates.io every package whose version is not
+there yet. It needs the repository secret `CARGO_REGISTRY_TOKEN`. Started by hand, it does all of
+this except publishing. If it fails halfway, run it again: it continues with what is missing.
 
 ## Licence of contributions
 

@@ -1,6 +1,6 @@
 # nexaccess-atspi
 
-> **Community-maintained fork.** `nexaccess-atspi` is `atspi 0.29.0` ported to zbus 6, maintained in
+> **Independent fork.** `nexaccess-atspi` is `atspi 0.29.0` ported to zbus 6, maintained in
 > [nexaccess](https://github.com/thirawat27/nexaccess). It is not affiliated with or endorsed by
 > the upstream project; see NOTICE.md for what changed.
 
@@ -20,12 +20,13 @@ It uses the asynchronous zbus API.
 
 ## Feature Flags
 
-- `default`: `proxies`, `wrappers`.
+- `default`: `connection`, `p2p`, `proxies`, `wrappers`.
+- `connection`: `AccessibilityConnection`, to receive and send events (re-exports `nexaccess-atspi-connection`).
+- `p2p`: talk to applications directly where they offer it, instead of over the bus.
 - `proxies`: enable re-export of the `nexaccess-atspi-proxies` crate (as `proxy`); this allows you to directly communicate with DBus.
 - `wrappers`: the event wrapper enums of `nexaccess-atspi-common`.
 - `tokio`: run zbus connections on the `tokio` runtime.
-
-Unlike upstream `atspi`, this fork has no `connection`, `p2p` or `tracing` features: `atspi-connection` is not part of it.
+- `tracing`: spans and messages of the connection for the `tracing` crate.
 
 ## D-Bus type validation
 

@@ -5,7 +5,8 @@ use accesskit::{
     TextPosition, TextSelection, TreeId, TreeInfo, TreeUpdate,
 };
 use nexaccess_atspi_adapter::{
-    Adapter, AdapterCallback, AppContext, CellExtents, Event, FullNodeId, Interface, InterfaceSet,
+    Adapter, AdapterCallback, AppContext, CellExtents, Event, FullNodeId, Granularity, Interface,
+    InterfaceSet,
     MatchRule, MatchType, NodeIdOrRoot, ObjectEvent, PlatformNode, RelationType, Role as AtspiRole,
     State, TreeTraversalType, WindowBounds,
 };
@@ -712,4 +713,213 @@ fn a_request_can_update_the_tree_at_once() {
             .recv_timeout(std::time::Duration::from_secs(5))
             .expect("the request and the update wait for each other");
     }
+}
+
+fn item(role: Role, selected: bool) -> Node {
+    let mut item = Node::new(role);
+    item.set_selected(selected);
+    item.add_action(Action::Click);
+    item
+}
+
+fn clicked(log: &Log) -> Vec<u64> {
+    let requests = log.take_requests();
+    assert!(requests.iter().all(|request| request.action == Action::Click));
+    requests.iter().map(|request| request.target_node.0).collect()
+}
+
+/// 1 tree { 2 item, 3 item { 4 group { 5 item } }, 6 item, 7 item } with 2 selected, 6 disabled
+/// and 7 not selectable at all.
+fn tree(is_multiselectable: bool) -> Vec<(u64, Node)> {
+    let mut tree = node(Role::Tree, &[2, 3, 6, 7]);
+    if is_multiselectable {
+        tree.set_multiselectable();
+    }
+    let mut parent = item(Role::TreeItem, false);
+    parent.set_children(vec![NodeId(4)]);
+    let mut disabled = item(Role::TreeItem, false);
+    disabled.set_disabled();
+    vec![
+        (0, node(Role::Window, &[1])),
+        (1, tree),
+        (2, item(Role::TreeItem, true)),
+        (3, parent),
+        (4, node(Role::Group, &[5])),
+        (5, item(Role::TreeItem, false)),
+        (6, disabled),
+        (7, Node::new(Role::TreeItem)),
+    ]
+}
+
+#[test]
+fn all_items_can_be_selected_and_deselected() {
+    let (adapter, log) = adapter(tree(true));
+    let tree = find(&adapter, 1);
+    assert!(tree.select_all().unwrap());
+    assert_eq!(clicked(&log), [3, 5]);
+    assert!(tree.clear_selection().unwrap());
+    assert_eq!(clicked(&log), [2]);
+}
+
+#[test]
+fn selecting_all_is_all_or_nothing() {
+    // Only one item can be selected at a time.
+    let (adapter, log) = adapter(tree(false));
+    assert!(!find(&adapter, 1).select_all().unwrap());
+    assert!(clicked(&log).is_empty());
+    assert!(find(&adapter, 1).clear_selection().unwrap());
+    assert_eq!(clicked(&log), [2]);
+
+    // One of them cannot be clicked.
+    let mut nodes = tree(true);
+    nodes[5].1.remove_action(Action::Click);
+    let (adapter, log) = self::adapter(nodes);
+    assert!(!find(&adapter, 1).select_all().unwrap());
+    assert!(clicked(&log).is_empty());
+}
+
+/// 1 grid with 2 columns: headers 10 and 11, then the cells 20 (selected), 21 and 30, 31.
+fn grid() -> Vec<(u64, Node)> {
+    let mut grid = node(Role::Grid, &[2, 3, 4]);
+    grid.set_multiselectable();
+    let mut header = item(Role::ColumnHeader, false);
+    header.set_label("sorts when clicked");
+    vec![
+        (0, node(Role::Window, &[1])),
+        (1, grid),
+        (2, node(Role::Row, &[10, 11])),
+        (3, node(Role::Row, &[20, 21])),
+        (4, node(Role::Row, &[30, 31])),
+        (10, header.clone()),
+        (11, header),
+        (20, item(Role::GridCell, true)),
+        (21, item(Role::GridCell, false)),
+        (30, item(Role::GridCell, false)),
+        (31, item(Role::GridCell, false)),
+    ]
+}
+
+#[test]
+fn columns_and_rows_of_cells_can_be_selected() {
+    let (adapter, log) = adapter(grid());
+    let grid = find(&adapter, 1);
+    assert!(grid.table_set_column_selected(0, true).unwrap());
+    assert_eq!(clicked(&log), [30]);
+    assert!(grid.table_set_column_selected(0, false).unwrap());
+    assert_eq!(clicked(&log), [20]);
+    assert!(grid.table_set_column_selected(1, true).unwrap());
+    assert_eq!(clicked(&log), [21, 31]);
+    assert!(!grid.table_set_column_selected(2, true).unwrap());
+    assert!(!grid.table_set_column_selected(-1, true).unwrap());
+    // The rows have no selection of their own here, so it is that of their cells.
+    assert!(grid.table_set_row_selected(1, true).unwrap());
+    assert_eq!(clicked(&log), [21]);
+    assert!(grid.select_all().unwrap());
+    assert_eq!(clicked(&log), [21, 30, 31]);
+}
+
+fn run(text: &str) -> Node {
+    let mut run = Node::new(Role::TextRun);
+    run.set_value(text);
+    run.set_character_lengths(text.chars().map(|c| c.len_utf8() as u8).collect::<Vec<_>>());
+    run
+}
+
+#[test]
+fn text_can_be_read_by_sentence() {
+    let text = "Hi there. It costs 3.50 baht! จริงหรือ? ใช่\nNew";
+    let (adapter, _) = adapter(text_input(text, &[]));
+    let input = find(&adapter, 1);
+    let sentence = |offset| input.string_at_offset(offset, Granularity::Sentence).unwrap();
+    assert_eq!(sentence(0), ("Hi there. ".into(), 0, 10));
+    assert_eq!(sentence(9), ("Hi there. ".into(), 0, 10));
+    assert_eq!(sentence(10), ("It costs 3.50 baht! ".into(), 10, 30));
+    assert_eq!(sentence(31), ("จริงหรือ? ".into(), 30, 40));
+    assert_eq!(sentence(40), ("ใช่\n".into(), 40, 44));
+    assert_eq!(sentence(44), ("New".into(), 44, 47));
+    assert_eq!(sentence(47), ("New".into(), 44, 47), "the end of the text");
+    assert!(input.string_at_offset(48, Granularity::Sentence).is_err());
+}
+
+#[test]
+fn a_sentence_can_span_lines() {
+    let (mut nodes, mut second) = (text_input("One sentence ", &[]), run("in two lines. End."));
+    second.set_previous_on_line(NodeId(2));
+    nodes[1].1.set_children(vec![NodeId(2), NodeId(3)]);
+    nodes.push((3, second));
+    let (adapter, _) = adapter(nodes);
+    let (text, start, end) = find(&adapter, 1)
+        .string_at_offset(20, Granularity::Sentence)
+        .unwrap();
+    assert_eq!((text.as_str(), start, end), ("One sentence in two lines. ", 0, 27));
+}
+
+#[test]
+fn an_empty_text_has_an_empty_sentence() {
+    let (adapter, _) = adapter(text_input("", &[]));
+    let sentence = find(&adapter, 1).string_at_offset(0, Granularity::Sentence);
+    assert_eq!(sentence.unwrap(), (String::new(), 0, 0));
+}
+
+#[test]
+fn links_are_found_in_text() {
+    let link = |children: &[u64]| {
+        let mut link = node(Role::Link, children);
+        link.set_url("https://example.org/");
+        link
+    };
+    let (adapter, _) = adapter(vec![
+        (0, node(Role::Window, &[1, 9])),
+        (1, node(Role::Label, &[2, 3, 6, 7])),
+        (2, run("ดู ")),
+        // A link of two runs, for example because it is partly bold.
+        (3, link(&[4, 5])),
+        (4, run("หน้า")),
+        (5, run("แรก")),
+        (6, run(" or ")),
+        (7, link(&[8])),
+        (8, run("that")),
+        (9, link(&[])),
+    ]);
+    let label = find(&adapter, 1);
+    assert!(label.interfaces().unwrap().contains(Interface::Hypertext));
+    assert_eq!(label.text(0, -1).unwrap(), "ดู หน้าแรก or that");
+    assert_eq!(label.n_links().unwrap(), 2);
+    assert_eq!(label.link(0).unwrap().map(local), Some(3));
+    assert_eq!(label.link(1).unwrap().map(local), Some(7));
+    assert_eq!(label.link(2).unwrap(), None);
+    assert_eq!(label.link(-1).unwrap(), None);
+
+    let range = |id| {
+        let link = find(&adapter, id);
+        (
+            link.hyperlink_start_index().unwrap(),
+            link.hyperlink_end_index().unwrap(),
+        )
+    };
+    let (start, end) = range(3);
+    assert_eq!(label.text(start, end).unwrap(), "หน้าแรก");
+    let (start, end) = range(7);
+    assert_eq!(label.text(start, end).unwrap(), "that");
+    assert_eq!(range(9), (-1, -1), "not in a text");
+
+    assert_eq!(label.link_index(0).unwrap(), -1);
+    assert_eq!(label.link_index(range(3).0).unwrap(), 0);
+    assert_eq!(label.link_index(range(3).1).unwrap(), -1);
+    assert_eq!(label.link_index(range(7).1 - 1).unwrap(), 1);
+}
+
+#[test]
+fn what_may_be_copied_and_cut() {
+    let (adapter, _) = adapter(text_input("secret", &[Action::SetValue]));
+    let input = find(&adapter, 1);
+    assert_eq!(input.text_to_copy(0, 3).unwrap().as_deref(), Some("sec"));
+    assert!(input.can_edit_text().unwrap());
+
+    let mut password = text_input("secret", &[Action::SetValue]);
+    password[1].1.set_role(Role::PasswordInput);
+    let (adapter, _) = self::adapter(password);
+    let input = find(&adapter, 1);
+    assert_eq!(input.text_to_copy(0, 3).unwrap(), None);
+    assert!(!input.can_edit_text().unwrap());
 }

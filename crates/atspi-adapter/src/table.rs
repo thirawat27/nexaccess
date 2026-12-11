@@ -9,11 +9,13 @@
 //! creates the rows in view, the position in the whole table is in the `rowindex`, `colindex`,
 //! `rowcount` and `colcount` attributes.
 
-use accesskit::{Action, Role};
+use accesskit::{ActionRequest, Role};
 use accesskit_consumer::{FullNodeId, NodeRef};
 use std::collections::{BTreeSet, HashMap};
 
-use crate::{Error, PlatformNode, Result, filters::filter, node::action_request};
+use crate::{
+    Error, PlatformNode, Result, filters::filter, multi_selection::selection_requests,
+};
 
 /// No real cell spans more columns; keeps a bad value from filling the memory.
 const MAX_COLUMN_SPAN: usize = 1000;
@@ -43,6 +45,10 @@ pub(crate) struct Cell {
 }
 
 impl Cell {
+    fn is_header(&self) -> bool {
+        matches!(self.role, Role::ColumnHeader | Role::RowHeader)
+    }
+
     fn covers_column(&self, column: usize) -> bool {
         (self.column..self.column + self.column_span).contains(&column)
     }
@@ -222,6 +228,18 @@ impl TableModel {
         }
         self.by_id.insert(cell.id, index);
         self.cells.push(cell);
+    }
+
+    pub(crate) fn row_ids(&self) -> impl Iterator<Item = FullNodeId> {
+        self.rows.iter().filter_map(|row| row.id)
+    }
+
+    /// The cells that are not headers.
+    pub(crate) fn data_cell_ids(&self) -> impl Iterator<Item = FullNodeId> {
+        self.cells
+            .iter()
+            .filter(|cell| !cell.is_header())
+            .map(|cell| cell.id)
     }
 
     fn index_at(&self, row: i32, column: i32) -> Option<usize> {
@@ -417,29 +435,53 @@ impl PlatformNode {
         self.with_table(|table| Ok(table.selected_columns()))
     }
 
-    /// Select or deselect a row the way the Selection interface does: by clicking it, if that
-    /// is needed. False if that is not possible.
+    /// Select or deselect a row, or all its cells if rows cannot be selected. False if that is
+    /// not possible.
     pub fn table_set_row_selected(&self, row: i32, selected: bool) -> Result<bool> {
-        let mut already = false;
-        let requested = self.request(|node, context| {
-            if !is_table(&node) {
-                return Err(Error::UnsupportedInterface);
+        self.request_in_table(|node, table| {
+            let row = usize::try_from(row).ok()?;
+            let find = |id| node.tree_state.node_by_id(id);
+            let element = table.rows.get(row)?.id.and_then(find);
+            if element.is_some_and(|row| row.is_selectable()) {
+                return selection_requests(element, selected, node.is_multiselectable());
             }
-            let table = context.table_model(&node);
-            let row = usize::try_from(row)
-                .ok()
-                .and_then(|row| table.rows.get(row)?.id)
-                .and_then(|id| node.tree_state.node_by_id(id));
-            let Some(row) = row else {
-                return Ok(None);
-            };
-            already = row.is_selected() == Some(selected);
-            let can_click = row.is_selected() == Some(!selected)
-                && !row.is_disabled()
-                && row.is_clickable(&filter);
-            Ok(can_click.then(|| vec![action_request(&row, Action::Click, None)]))
-        })?;
-        Ok(already || requested)
+            let cells = table.cells.iter().filter(|cell| cell.covers_row(row));
+            let cells = cells.filter(|cell| !cell.is_header());
+            selection_requests(
+                cells.filter_map(|cell| find(cell.id)),
+                selected,
+                node.is_multiselectable(),
+            )
+        })
+    }
+
+    /// Select or deselect all cells of a column. False if that is not possible.
+    ///
+    /// This leaves the header alone, since clicking that usually sorts the table.
+    pub fn table_set_column_selected(&self, column: i32, selected: bool) -> Result<bool> {
+        self.request_in_table(|node, table| {
+            let column = usize::try_from(column).ok()?;
+            let cells = table.cells.iter().filter(|cell| cell.covers_column(column));
+            let cells = cells.filter(|cell| !cell.is_header());
+            selection_requests(
+                cells.filter_map(|cell| node.tree_state.node_by_id(cell.id)),
+                selected,
+                node.is_multiselectable(),
+            )
+        })
+    }
+
+    fn request_in_table(
+        &self,
+        f: impl FnOnce(&NodeRef<'_>, &TableModel) -> Option<Vec<ActionRequest>>,
+    ) -> Result<bool> {
+        self.request(|node, context| {
+            if is_table(&node) {
+                Ok(f(&node, &context.table_model(&node)))
+            } else {
+                Err(Error::UnsupportedInterface)
+            }
+        })
     }
 }
 

@@ -3,13 +3,15 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 //
-// Modified for nexaccess in 2026 (insert and delete; forked from accesskit_unix 0.24.2). See NOTICE.md.
+// Modified for nexaccess in 2026 (insert, delete and the clipboard; forked from accesskit_unix 0.24.2). See NOTICE.md.
 
 use accesskit_atspi_common::PlatformNode;
 use zbus::{fdo, interface};
 
+use crate::clipboard::with_clipboard;
+
 fn unsupported() -> fdo::Error {
-    fdo::Error::NotSupported("editing operation is not supported".into())
+    fdo::Error::NotSupported("the application has not set a clipboard".into())
 }
 
 pub(crate) struct EditableTextInterface(PlatformNode);
@@ -21,6 +23,15 @@ impl EditableTextInterface {
 
     fn map_error(&self) -> impl '_ + FnOnce(accesskit_atspi_common::Error) -> fdo::Error {
         |error| crate::util::map_error_from_node(&self.0, error)
+    }
+}
+
+impl EditableTextInterface {
+    /// Whether the text is on the clipboard now.
+    fn copy(&self, start: i32, end: i32) -> fdo::Result<bool> {
+        let text = self.0.text_to_copy(start, end).map_err(self.map_error())?;
+        with_clipboard(|clipboard| text.is_some_and(|text| clipboard.write_text(&text)))
+            .ok_or_else(unsupported)
     }
 }
 
@@ -45,12 +56,16 @@ impl EditableTextInterface {
         self.0.insert_text(position, text).map_err(self.map_error())
     }
 
-    fn copy_text(&self, _start_pos: i32, _end_pos: i32) -> fdo::Result<()> {
-        Err(unsupported())
+    fn copy_text(&self, start_pos: i32, end_pos: i32) -> fdo::Result<()> {
+        self.copy(start_pos, end_pos).map(|_| ())
     }
 
-    fn cut_text(&self, _start_pos: i32, _end_pos: i32) -> fdo::Result<bool> {
-        Err(unsupported())
+    fn cut_text(&self, start_pos: i32, end_pos: i32) -> fdo::Result<bool> {
+        // Only delete what is safely on the clipboard, and leave that alone if deleting cannot
+        // work.
+        Ok(self.0.can_edit_text().map_err(self.map_error())?
+            && self.copy(start_pos, end_pos)?
+            && self.delete_text(start_pos, end_pos)?)
     }
 
     fn delete_text(&self, start_pos: i32, end_pos: i32) -> fdo::Result<bool> {
@@ -59,7 +74,12 @@ impl EditableTextInterface {
             .map_err(self.map_error())
     }
 
-    fn paste_text(&self, _position: i32) -> fdo::Result<bool> {
-        Err(unsupported())
+    fn paste_text(&self, position: i32) -> fdo::Result<bool> {
+        let text = with_clipboard(|clipboard| clipboard.read_text()).ok_or_else(unsupported)?;
+        text.map_or(Ok(false), |text| {
+            self.0
+                .insert_text(position, &text)
+                .map_err(self.map_error())
+        })
     }
 }

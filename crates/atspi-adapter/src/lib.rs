@@ -15,11 +15,14 @@ mod editing;
 mod error;
 mod events;
 mod filters;
+mod hypertext;
+mod multi_selection;
 mod node;
 mod node_actions;
 mod node_attributes;
 mod rect;
 mod relations;
+mod sentences;
 #[cfg(feature = "simplified-api")]
 pub mod simplified;
 mod table;

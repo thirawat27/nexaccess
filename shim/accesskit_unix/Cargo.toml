@@ -21,4 +21,4 @@ async-io = ["nexaccess-unix/async-io"]
 tokio = ["nexaccess-unix/tokio"]
 
 [target.'cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))'.dependencies]
-nexaccess-unix = { path = "../../crates/unix", version = "0.2.0", default-features = false }
+nexaccess-unix = { path = "../../crates/unix", version = "0.3.0", default-features = false }

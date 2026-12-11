@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/atspi-common",
     "crates/atspi-proxies",
+    "crates/atspi-connection",
     "crates/atspi",
     "crates/atspi-adapter",
     "crates/unix",

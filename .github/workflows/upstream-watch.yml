@@ -18,9 +18,9 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      # crate=version this repository's code was forked from (see the README/NOTICE)
+      # crate=version whose changes this repository has (see NOTICE.md for where it was forked)
       UPSTREAM: >-
-        accesskit_unix=0.24.2 accesskit_atspi_common=0.21.2 atspi=0.29.0 atspi-common=0.13.0 atspi-proxies=0.13.0
+        accesskit_unix=0.24.2 accesskit_atspi_common=0.21.2 atspi=0.30.0 atspi-common=0.14.0 atspi-proxies=0.14.0 atspi-connection=0.14.0
     steps:
       - name: Check crates.io and the RustSec advisory database
         run: |
@@ -39,10 +39,10 @@ jobs:
             crate=${entry%%=*}
             base=${entry#*=}
             latest=$(curl -fsS -A "upstream-watch (GitHub Actions)" "https://crates.io/api/v1/crates/$crate" | jq -r '.crate.max_stable_version')
-            echo "$crate: forked from $base, latest $latest"
+            echo "$crate: up to date with $base, latest $latest"
             newest=$(printf '%s\n%s\n' "$base" "$latest" | sort -V | tail -n 1)
             if [ "$latest" != "$base" ] && [ "$newest" = "$latest" ]; then
-              file_issue "Upstream $crate $latest released" "This repository was forked from \`$crate\` $base; crates.io now has $latest: https://crates.io/crates/$crate/$latest
+              file_issue "Upstream $crate $latest released" "This repository has the changes up to \`$crate\` $base; crates.io now has $latest: https://crates.io/crates/$crate/$latest
 
           Check its changes for fixes to port here."
             fi

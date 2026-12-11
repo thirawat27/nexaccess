@@ -4,6 +4,36 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## 0.3.0 - 2026-12-11
+
+`nexaccess-unix` and `nexaccess-atspi-adapter` 0.3.0, `nexaccess-atspi`, `nexaccess-atspi-common`
+and `nexaccess-atspi-proxies` 0.2.0, and the new `nexaccess-atspi-connection` 0.1.0.
+
+### Added
+- `nexaccess-unix`: `set_clipboard`. With the clipboard of your program, assistive technologies
+  can copy, cut and paste text. Passwords are never copied.
+- The AT-SPI `Hypertext` interface: the links in a text and where they are.
+- Text by sentence, by the rules of Unicode.
+- Selecting all items of a container, clearing the selection, and selecting table columns. Rows
+  whose cells can be selected but not the row itself can be selected too. AccessKit has no action
+  for selecting, so this clicks the items; when not all of them can be clicked, it does nothing.
+- The locale of documents and images.
+- `nexaccess-atspi-connection`, forked from `atspi-connection` 0.14.0, and with it the
+  `connection`, `p2p` and `tracing` features of `nexaccess-atspi`. `connection` and `p2p` are on by
+  default, as upstream.
+
+### Changed
+- `nexaccess-atspi-proxies`: the Rust names are those of atspi-proxies 0.14: `n_actions`,
+  `get_n_links`, `n_selected_children`, `n_columns`, `n_rows`, `n_selected_columns`,
+  `n_selected_rows` and `get_n_selections` (they were `nactions`, `get_nlinks` and so on).
+
+### Fixed
+- `nexaccess-atspi-proxies`: `HyperlinkProxy::n_anchors` failed, because it expected a 16-bit
+  number.
+- Compared with `atspi-connection` 0.14.0: deregistering an event stops it from arriving; an
+  application that gives up a name no longer makes the connection forget all the others; an
+  application that does not answer no longer holds up connecting.
+
 ## 0.2.0 - 2026-12-11
 
 `nexaccess-unix` 0.2.0, `nexaccess-atspi-adapter` 0.2.0 and `nexaccess-atspi-common` 0.1.2.

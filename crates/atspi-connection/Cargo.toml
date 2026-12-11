@@ -1,0 +1,37 @@
+# Forked from atspi-connection 0.14.0 (https://github.com/odilia-app/atspi).
+# Modified for nexaccess: renamed package, ported from zbus 5 to zbus 6, peers rewritten.
+# See NOTICE.md.
+[package]
+categories = ["accessibility"]
+description = "Connect to AT-SPI2, receive its events and reach applications directly, on zbus 6; fork of atspi-connection."
+edition = "2021"
+include = ["LICENSE-*", "NOTICE.md", "README.md", "CHANGELOG.md", "src/**/*"]
+keywords = ["a11y", "accessibility", "linux", "screen-reader", "atspi"]
+license = "Apache-2.0 OR MIT"
+name = "nexaccess-atspi-connection"
+readme = "README.md"
+repository.workspace = true
+rust-version.workspace = true
+version = "0.1.0"
+
+[features]
+default = ["p2p", "wrappers"]
+p2p = ["zbus/p2p", "dep:futures-lite", "dep:zruntime"]
+# Run on Tokio where a connection is made inside a Tokio runtime.
+tokio = ["zbus/tokio", "dep:tokio"]
+tracing = ["dep:tracing"]
+wrappers = ["atspi-common/wrappers", "dep:futures-lite"]
+
+[dependencies]
+atspi-common = { package = "nexaccess-atspi-common", path = "../atspi-common", version = "0.2.0", default-features = false, features = ["zbus"] }
+atspi-proxies = { package = "nexaccess-atspi-proxies", path = "../atspi-proxies", version = "0.2.0" }
+futures-lite = { version = "2.6.0", default-features = false, features = ["std"], optional = true }
+tokio = { version = "1.54.1", default-features = false, features = ["rt"], optional = true }
+tracing = { version = "0.1.40", default-features = false, features = ["attributes", "std"], optional = true }
+zbus = { workspace = true, features = ["default-rt", "proxy"] }
+zruntime = { version = "0.2", default-features = false, features = ["helper", "runtime"], optional = true }
+
+[dev-dependencies]
+futures-lite = "2.6.0"
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "time"] }
+zbus = { workspace = true, features = ["service"] }
