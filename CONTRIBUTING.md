@@ -59,6 +59,8 @@ The first version was written and type-checked on Windows. None of it has run ye
          permission (System Settings > Privacy & Security > Accessibility).
 3. **Watch for double reading.** `accessibilityTitleUIElement` and `accessibilityTitle` both give
    the label; if VoiceOver reads it twice, drop the title when a title element is given.
+   Checked on macOS 26 with the demo's email field, which has both: VoiceOver reads the label
+   once, so the title stays.
 4. **Add the macOS CI** to the GitHub repository and let it run (`.github/workflows/ci.yml`).
 
 ## What to do next

@@ -128,7 +128,12 @@ impl State {
         let leaf =
             |nodes: &mut Vec<(NodeId, Node)>, id: NodeId, role: Role, label: &str, bounds: Rect| {
                 let mut node = Node::new(role);
-                node.set_label(label);
+                // AccessKit keeps the text of a `Label` in its value (`label_comes_from_value`).
+                if role == Role::Label {
+                    node.set_value(label);
+                } else {
+                    node.set_label(label);
+                }
                 node.set_bounds(bounds);
                 nodes.push((id, node));
             };
@@ -297,7 +302,7 @@ impl State {
 
         let last_bounds = row(LINE);
         let mut last = Node::new(Role::Label);
-        last.set_label(format!("Last action: {}", self.last_action));
+        last.set_value(format!("Last action: {}", self.last_action));
         last.set_live(Live::Polite);
         last.set_bounds(last_bounds);
 
