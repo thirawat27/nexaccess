@@ -291,7 +291,7 @@ dependencies = [
 
 [[package]]
 name = "nexaccess-atspi-adapter"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -323,7 +323,7 @@ dependencies = [
 
 [[package]]
 name = "nexaccess-unix"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "accesskit",
  "async-channel",

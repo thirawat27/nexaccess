@@ -4,6 +4,22 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## 0.3.2 - 2026-12-12
+
+`nexaccess-unix` 0.3.2 and `nexaccess-atspi-adapter` 0.3.1. `nexaccess-unix` itself is
+unchanged; it asks for the new adapter.
+
+### Changed
+- `nexaccess-atspi-adapter`: the relations of nodes are kept between updates that change no
+  relation, so a screen reader that asks for the relations of the focus after each key press no
+  longer has the whole tree walked each time. The links of a text are kept until the tree
+  changes, so listing the links of a long page no longer takes time that grows with the square
+  of their number.
+
+### Fixed
+- `nexaccess-atspi-adapter`: `GetLinkIndex` at a negative offset returns -1, as AT-SPI asks,
+  instead of an error.
+
 ## 0.3.1 - 2026-12-11
 
 `nexaccess-unix` 0.3.1, `nexaccess-atspi` and `nexaccess-atspi-proxies` 0.3.0,
