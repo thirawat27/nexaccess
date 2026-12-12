@@ -20,7 +20,7 @@ Compared with `accesskit_macos` 0.27.3, with the same Rust API:
 | Tables (`Table`, `Grid`, `TreeGrid`)  | rows of selectable lists only | rows, row and column count, cell at a column and row, cell spans, row and column headers |
 | Row position                          | no                            | `accessibilityIndex`                                                |
 | Expand and collapse                   | no                            | `isAccessibilityExpanded`, setting it sends `Expand` / `Collapse`   |
-| Tree items                            | no disclosure                 | disclosed state and disclosure level                                |
+| Tree items                            | first level only, no disclosure | every visible row, disclosed state and level, disclosed rows both ways |
 | Custom actions                        | no                            | in the VoiceOver actions menu (VO-Command-Space), sent as `CustomAction` |
 | Label relation                        | no                            | `accessibilityTitleUIElement` from `labelled_by`                    |
 | Invalid input                         | no                            | `AXInvalid` (`true`, `grammar`, `spelling`)                         |
