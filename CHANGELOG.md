@@ -11,6 +11,8 @@ First version, forked from `accesskit_macos` 0.27.3.
 - Tables: row and column counts, the cell at a column and row, the rows and columns each cell
   covers, row and column headers, and the index of each row. Indices and spans the program leaves
   out are worked out from the tree.
+- Table columns: AccessKit has no column nodes, so each column is an object of its own, with the
+  cells that cover it, its header and its frame.
 - Expand and collapse: the expanded state, and setting it from VoiceOver sends `Expand` or
   `Collapse`. Tree items report whether they are disclosed and their level.
 - Trees are outlines as NSOutlineView shows them: every visible row in one list, at every level,

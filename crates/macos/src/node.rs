@@ -4,7 +4,7 @@
 // the LICENSE-MIT file), at your option.
 
 // Modified for nexaccess-macos: tables, expand/collapse, custom actions, the title UI element,
-// AXInvalid, heading levels, outline rows and custom rotors. See NOTICE.md.
+// AXInvalid, heading levels, outline rows, custom rotors and table columns. See NOTICE.md.
 
 // Derived from Chromium's accessibility abstraction.
 // Copyright 2018 The Chromium Authors. All rights reserved.
@@ -33,7 +33,13 @@ use objc2_foundation::{
 };
 use std::rc::{Rc, Weak};
 
-use crate::{context::Context, filters::filter, outline, rotor, table, util::*};
+use crate::{
+    column::{self, PlatformColumn},
+    context::Context,
+    filters::filter,
+    outline, rotor, table,
+    util::*,
+};
 
 const SCROLL_TO_VISIBLE_ACTION: &str = "AXScrollToVisible";
 
@@ -1245,6 +1251,22 @@ declare_class!(
             self.table_headers(Role::ColumnHeader)
         }
 
+        #[method_id(accessibilityColumns)]
+        fn columns(&self) -> Option<Id<NSArray<PlatformColumn>>> {
+            self.resolve_with_context(|node, _, context| {
+                table::is_table(node.role()).then(|| column::columns(context, node))
+            })
+            .flatten()
+        }
+
+        #[method_id(accessibilityVisibleColumns)]
+        fn visible_columns(&self) -> Option<Id<NSArray<PlatformColumn>>> {
+            self.resolve_with_context(|node, _, context| {
+                table::is_table(node.role()).then(|| column::columns(context, node))
+            })
+            .flatten()
+        }
+
         #[method_id(accessibilityRowHeaderUIElements)]
         fn row_headers(&self) -> Option<Id<NSArray<PlatformNode>>> {
             self.table_headers(Role::RowHeader)
@@ -1593,6 +1615,8 @@ declare_class!(
                     || selector == sel!(accessibilityRowHeaderUIElements)
                     || selector == sel!(accessibilityVisibleCells)
                     || selector == sel!(accessibilityCellForColumn:row:)
+                    || selector == sel!(accessibilityColumns)
+                    || selector == sel!(accessibilityVisibleColumns)
                 {
                     return table::is_table(node.role());
                 }

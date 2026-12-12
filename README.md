@@ -17,7 +17,7 @@ Compared with `accesskit_macos` 0.27.3, with the same Rust API:
 
 | For VoiceOver                         | `accesskit_macos` 0.27.3      | nexaccess-macos                                                     |
 |---------------------------------------|-------------------------------|---------------------------------------------------------------------|
-| Tables (`Table`, `Grid`, `TreeGrid`)  | rows of selectable lists only | rows, row and column count, cell at a column and row, cell spans, row and column headers |
+| Tables (`Table`, `Grid`, `TreeGrid`)  | rows of selectable lists only | rows, columns, row and column count, cell at a column and row, cell spans, row and column headers |
 | Row position                          | no                            | `accessibilityIndex`                                                |
 | Expand and collapse                   | no                            | `isAccessibilityExpanded`, setting it sends `Expand` / `Collapse`   |
 | Tree items                            | first level only, no disclosure | every visible row, disclosed state and level, disclosed rows both ways |

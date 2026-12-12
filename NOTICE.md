@@ -32,10 +32,12 @@ modified for nexaccess-macos. In summary:
 - `src/table.rs` (new): table geometry, from explicit indices or worked out from the tree.
 - `src/outline.rs` (new): the visible rows of a tree, and which row discloses which.
 - `src/rotor.rs` (new): what each custom rotor lists, and the search from the VoiceOver cursor.
+- `src/column.rs` (new): column objects for tables, which AccessKit has no nodes for.
 - `src/node.rs`: tables (`accessibilityRowCount`, `accessibilityColumnCount`,
   `accessibilityCellForColumn:row:`, `accessibilityRowIndexRange`, `accessibilityColumnIndexRange`,
   `accessibilityColumnHeaderUIElements`, `accessibilityRowHeaderUIElements`,
-  `accessibilityVisibleCells`, `accessibilityIndex`, and `accessibilityRows` for tables);
+  `accessibilityVisibleCells`, `accessibilityIndex`, `accessibilityColumns`,
+  `accessibilityVisibleColumns`, and `accessibilityRows` for tables);
   expand and collapse (`isAccessibilityExpanded`, `setAccessibilityExpanded:`,
   `isAccessibilityDisclosed`, `setAccessibilityDisclosed:`, `accessibilityDisclosureLevel`);
   outlines (`accessibilityRows` and `accessibilitySelectedRows` with every visible row,
@@ -45,8 +47,8 @@ modified for nexaccess-macos. In summary:
   custom actions (`accessibilityCustomActions`, performed through the
   `nexaccessPerformCustomAction:` method); `accessibilityTitleUIElement`; the `AXInvalid`
   attribute; heading levels as values. `isAccessibilitySelectorAllowed:` answers for all of them.
-- `src/context.rs`: `Context::platform_nodes`, a helper.
-- `src/lib.rs`: the `table`, `outline` and `rotor` modules.
+- `src/context.rs`: `Context::platform_nodes`, a helper, and the column objects of tables.
+- `src/lib.rs`: the `column`, `table`, `outline` and `rotor` modules.
 - Tests: the `nexaccess_features` suite in `tests/integration`.
 
 ## Licence files

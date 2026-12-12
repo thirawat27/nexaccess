@@ -3,8 +3,9 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 
-// Modified for nexaccess-macos: `Context::platform_nodes`. See NOTICE.md.
+// Modified for nexaccess-macos: `Context::platform_nodes` and the columns of tables. See NOTICE.md.
 
+use crate::column::PlatformColumn;
 use crate::node::PlatformNode;
 use accesskit::{ActionHandler, ActionRequest};
 use accesskit_consumer::{FullNodeId, Tree};
@@ -38,6 +39,8 @@ pub(crate) struct Context {
     pub(crate) tree: RefCell<Tree>,
     pub(crate) action_handler: Rc<dyn ActionHandlerNoMut>,
     platform_nodes: RefCell<HashMap<FullNodeId, Id<PlatformNode>>>,
+    /// The columns of tables, by table and column index (nexaccess-macos).
+    pub(crate) columns: RefCell<HashMap<(FullNodeId, usize), Id<PlatformColumn>>>,
     pub(crate) mtm: MainThreadMarker,
 }
 
@@ -65,6 +68,7 @@ impl Context {
             tree: RefCell::new(tree),
             action_handler,
             platform_nodes: RefCell::new(HashMap::new()),
+            columns: RefCell::new(HashMap::new()),
             mtm,
         })
     }

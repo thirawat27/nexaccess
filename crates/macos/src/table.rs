@@ -162,3 +162,21 @@ pub(crate) fn headers<'a>(table: &NodeRef<'a>, role: Role) -> Vec<NodeRef<'a>> {
         .filter(|cell| cell.role() == role)
         .collect()
 }
+
+/// The cells that cover `column`, row by row. A cell that spans several columns is in each.
+pub(crate) fn cells_in_column<'a>(table: &NodeRef<'a>, column: usize) -> Vec<NodeRef<'a>> {
+    all_cells(table)
+        .into_iter()
+        .filter(|cell| {
+            cell_column_range(cell)
+                .is_some_and(|(start, len)| start <= column && column < start + len)
+        })
+        .collect()
+}
+
+/// The first column header that covers `column`.
+pub(crate) fn column_header<'a>(table: &NodeRef<'a>, column: usize) -> Option<NodeRef<'a>> {
+    cells_in_column(table, column)
+        .into_iter()
+        .find(|cell| cell.role() == Role::ColumnHeader)
+}

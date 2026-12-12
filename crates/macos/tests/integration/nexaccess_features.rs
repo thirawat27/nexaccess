@@ -41,6 +41,10 @@ pub const TESTS: &[Test] = tests![
     a_rotor_moves_to_the_next_and_previous_item,
     a_rotor_search_starts_where_the_cursor_is,
     rotors_find_links_landmarks_and_form_controls,
+    a_table_offers_one_column_per_column,
+    a_column_lists_its_cells_and_its_header,
+    columns_are_the_same_objects_each_time,
+    only_tables_answer_for_columns,
 ];
 
 const ROOT: NodeId = NodeId(0);
@@ -516,4 +520,68 @@ fn rotors_find_links_landmarks_and_form_controls() {
         search(&fixture, &controls, Some("more"), true, "").as_deref(),
         Some("name-input")
     );
+}
+
+fn columns(table: &NSObject) -> Vec<Id<NSObject>> {
+    let columns: Option<Id<NSArray<NSObject>>> =
+        unsafe { msg_send_id![table, accessibilityColumns] };
+    columns.map(|c| c.to_vec_retained()).unwrap_or_default()
+}
+
+fn a_table_offers_one_column_per_column() {
+    let fixture = Fixture::new();
+    let table = fixture.find("table");
+    let columns = columns(&table);
+    assert_eq!(columns.len(), 2);
+    for (expected, column) in columns.iter().enumerate() {
+        let role: Option<Id<NSString>> = unsafe { msg_send_id![&**column, accessibilityRole] };
+        assert_eq!(role.map(|r| r.to_string()).as_deref(), Some("AXColumn"));
+        let index: NSInteger = unsafe { msg_send![&**column, accessibilityIndex] };
+        assert_eq!(index, expected as NSInteger);
+        let parent: Option<Id<NSObject>> = unsafe { msg_send_id![&**column, accessibilityParent] };
+        assert_eq!(
+            parent.and_then(|p| identifier(&p)).as_deref(),
+            Some("table")
+        );
+    }
+    let visible: Option<Id<NSArray<NSObject>>> =
+        unsafe { msg_send_id![&*table, accessibilityVisibleColumns] };
+    assert_eq!(visible.map(|v| v.count()), Some(2));
+}
+
+fn a_column_lists_its_cells_and_its_header() {
+    let fixture = Fixture::new();
+    let columns = columns(&fixture.find("table"));
+    let cells =
+        |column: &NSObject| identifiers(unsafe { msg_send_id![column, accessibilityChildren] });
+    // The merged cell covers both columns, so it is in both.
+    assert_eq!(cells(&columns[0]), ["name-header", "ann", "merged"]);
+    assert_eq!(cells(&columns[1]), ["age-header", "ann-age", "merged"]);
+    let header: Option<Id<NSObject>> = unsafe { msg_send_id![&*columns[1], accessibilityHeader] };
+    assert_eq!(
+        header.and_then(|h| identifier(&h)).as_deref(),
+        Some("age-header")
+    );
+}
+
+fn columns_are_the_same_objects_each_time() {
+    let fixture = Fixture::new();
+    let table = fixture.find("table");
+    let first: Vec<_> = columns(&table).iter().map(Id::as_ptr).collect();
+    let second: Vec<_> = columns(&table).iter().map(Id::as_ptr).collect();
+    assert_eq!(first.len(), 2);
+    assert_eq!(first, second);
+}
+
+fn only_tables_answer_for_columns() {
+    let fixture = Fixture::new();
+    let allowed = |id: &str| -> bool {
+        let element = fixture.find(id);
+        unsafe {
+            msg_send![&*element, isAccessibilitySelectorAllowed: objc2::sel!(accessibilityColumns)]
+        }
+    };
+    assert!(allowed("table"));
+    assert!(!allowed("more"));
+    assert!(columns(&fixture.find("more")).is_empty());
 }

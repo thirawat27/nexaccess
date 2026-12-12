@@ -69,8 +69,6 @@ The first version was written and type-checked on Windows. None of it has run ye
 
 Roughly in order of how much they help VoiceOver users:
 
-- **Columns** (`accessibilityColumns`): AccessKit has no column nodes, so these need synthetic
-  platform objects, as Chromium makes.
 - **Selected cells** (`accessibilitySelectedCells`) and row selection in grids.
 - **More relations**: `described_by`, `details`, `error_message`, `flow_to` through the
   `AXLinkedUIElements` and `AXDetailsElements` attributes.
