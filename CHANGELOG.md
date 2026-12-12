@@ -13,6 +13,8 @@ First version, forked from `accesskit_macos` 0.27.3.
   out are worked out from the tree.
 - Expand and collapse: the expanded state, and setting it from VoiceOver sends `Expand` or
   `Collapse`. Tree items report whether they are disclosed and their level.
+- Trees are outlines as NSOutlineView shows them: every visible row in one list, at every level,
+  and each row knows the rows it discloses and the row that discloses it.
 - Custom actions in the VoiceOver actions menu, sent to the program as `CustomAction`.
 - `accessibilityTitleUIElement` for a node labelled by exactly one other node.
 - The `AXInvalid` attribute.

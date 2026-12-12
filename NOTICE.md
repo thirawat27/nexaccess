@@ -30,17 +30,20 @@ modified for nexaccess-macos. In summary:
   0.1.0. Same dependencies as upstream, plus the `NSAccessibilityCustomAction` feature of
   `objc2-app-kit`.
 - `src/table.rs` (new): table geometry, from explicit indices or worked out from the tree.
+- `src/outline.rs` (new): the visible rows of a tree, and which row discloses which.
 - `src/node.rs`: tables (`accessibilityRowCount`, `accessibilityColumnCount`,
   `accessibilityCellForColumn:row:`, `accessibilityRowIndexRange`, `accessibilityColumnIndexRange`,
   `accessibilityColumnHeaderUIElements`, `accessibilityRowHeaderUIElements`,
   `accessibilityVisibleCells`, `accessibilityIndex`, and `accessibilityRows` for tables);
   expand and collapse (`isAccessibilityExpanded`, `setAccessibilityExpanded:`,
   `isAccessibilityDisclosed`, `setAccessibilityDisclosed:`, `accessibilityDisclosureLevel`);
+  outlines (`accessibilityRows` and `accessibilitySelectedRows` with every visible row,
+  `accessibilityDisclosedRows`, `accessibilityDisclosedByRow`);
   custom actions (`accessibilityCustomActions`, performed through the
   `nexaccessPerformCustomAction:` method); `accessibilityTitleUIElement`; the `AXInvalid`
   attribute; heading levels as values. `isAccessibilitySelectorAllowed:` answers for all of them.
 - `src/context.rs`: `Context::platform_nodes`, a helper.
-- `src/lib.rs`: the `table` module.
+- `src/lib.rs`: the `table` and `outline` modules.
 - Tests: the `nexaccess_features` suite in `tests/integration`.
 
 ## Licence files

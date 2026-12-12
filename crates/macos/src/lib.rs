@@ -3,13 +3,14 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 
-// Modified for nexaccess-macos: the `table` module. See NOTICE.md.
+// Modified for nexaccess-macos: the `table` and `outline` modules. See NOTICE.md.
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
 mod context;
 mod filters;
 mod node;
+mod outline;
 mod table;
 mod util;
 

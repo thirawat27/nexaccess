@@ -31,6 +31,8 @@ pub const TESTS: &[Test] = tests![
     setting_expanded_asks_the_program_to_expand,
     custom_actions_are_offered_and_performed,
     a_heading_exposes_its_level_as_its_value,
+    an_outline_lists_every_visible_row,
+    outline_rows_know_what_they_disclose,
 ];
 
 const ROOT: NodeId = NodeId(0);
@@ -46,6 +48,10 @@ const ANN_AGE: NodeId = NodeId(31);
 const MERGED: NodeId = NodeId(40);
 const MORE: NodeId = NodeId(5);
 const HEADING: NodeId = NodeId(6);
+const FILES: NodeId = NodeId(50);
+const SRC: NodeId = NodeId(51);
+const MAIN_RS: NodeId = NodeId(52);
+const DOCS: NodeId = NodeId(53);
 
 fn node(role: Role, author_id: &str, label: Option<&str>, children: &[NodeId]) -> Node {
     let mut node = Node::new(role);
@@ -78,11 +84,24 @@ fn tree() -> TreeUpdate {
     let mut heading = node(Role::Heading, "heading", Some("Section"), &[]);
     heading.set_level(2);
 
+    // Files
+    //   src (expanded)
+    //     main.rs
+    //   docs (collapsed)
+    let mut src = node(Role::TreeItem, "src", Some("src"), &[MAIN_RS]);
+    src.set_level(1);
+    src.set_expanded(true);
+    let mut main_rs = node(Role::TreeItem, "main.rs", Some("main.rs"), &[]);
+    main_rs.set_level(2);
+    let mut docs = node(Role::TreeItem, "docs", Some("docs"), &[]);
+    docs.set_level(1);
+    docs.set_expanded(false);
+
     TreeUpdate {
         nodes: vec![
             (
                 ROOT,
-                node(Role::Window, "root", None, &[TABLE, MORE, HEADING]),
+                node(Role::Window, "root", None, &[TABLE, MORE, HEADING, FILES]),
             ),
             (
                 TABLE,
@@ -116,6 +135,13 @@ fn tree() -> TreeUpdate {
             (MERGED, merged),
             (MORE, more),
             (HEADING, heading),
+            (
+                FILES,
+                node(Role::Tree, "files", Some("Files"), &[SRC, DOCS]),
+            ),
+            (SRC, src),
+            (MAIN_RS, main_rs),
+            (DOCS, docs),
         ],
         tree: Some(TreeInfo::new(ROOT)),
         tree_id: TreeId::ROOT,
@@ -305,4 +331,30 @@ fn a_heading_exposes_its_level_as_its_value() {
     let value = value.expect("a value");
     let number: &NSNumber = unsafe { &*(Id::as_ptr(&value) as *const NSNumber) };
     assert_eq!(number.doubleValue(), 2.0);
+}
+
+fn an_outline_lists_every_visible_row() {
+    let fixture = Fixture::new();
+    let files = fixture.find("files");
+    // NSOutlineView gives every visible row, at every level, in the order they are shown.
+    let rows = identifiers(unsafe { msg_send_id![&*files, accessibilityRows] });
+    assert_eq!(rows, ["src", "main.rs", "docs"]);
+}
+
+fn outline_rows_know_what_they_disclose() {
+    let fixture = Fixture::new();
+    let disclosed = |id: &str| {
+        let row = fixture.find(id);
+        identifiers(unsafe { msg_send_id![&*row, accessibilityDisclosedRows] })
+    };
+    let disclosed_by = |id: &str| {
+        let row = fixture.find(id);
+        let parent: Option<Id<NSObject>> =
+            unsafe { msg_send_id![&*row, accessibilityDisclosedByRow] };
+        parent.and_then(|parent| identifier(&parent))
+    };
+    assert_eq!(disclosed("src"), ["main.rs"]);
+    assert!(disclosed("docs").is_empty());
+    assert_eq!(disclosed_by("main.rs").as_deref(), Some("src"));
+    assert_eq!(disclosed_by("src"), None);
 }

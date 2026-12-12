@@ -4,7 +4,7 @@
 // the LICENSE-MIT file), at your option.
 
 // Modified for nexaccess-macos: tables, expand/collapse, custom actions, the title UI element,
-// AXInvalid and heading levels. See NOTICE.md.
+// AXInvalid, heading levels and outline rows. See NOTICE.md.
 
 // Derived from Chromium's accessibility abstraction.
 // Copyright 2018 The Chromium Authors. All rights reserved.
@@ -33,7 +33,7 @@ use objc2_foundation::{
 };
 use std::rc::{Rc, Weak};
 
-use crate::{context::Context, filters::filter, table, util::*};
+use crate::{context::Context, filters::filter, outline, table, util::*};
 
 const SCROLL_TO_VISIBLE_ACTION: &str = "AXScrollToVisible";
 
@@ -1127,6 +1127,9 @@ declare_class!(
                 if table::is_table(node.role()) {
                     return Some(context.platform_nodes(table::rows(node)));
                 }
+                if outline::is_outline(node.role()) {
+                    return Some(context.platform_nodes(outline::rows(node)));
+                }
                 let wrapper = NodeWrapper(node);
                 if !wrapper.is_container_with_selectable_children() {
                     return None;
@@ -1143,6 +1146,13 @@ declare_class!(
         #[method_id(accessibilitySelectedRows)]
         fn selected_rows(&self) -> Option<Id<NSArray<PlatformNode>>> {
             self.resolve_with_context(|node, _, context| {
+                if outline::is_outline(node.role()) {
+                    return Some(context.platform_nodes(
+                        outline::rows(node)
+                            .into_iter()
+                            .filter(|row| row.is_selected() == Some(true)),
+                    ));
+                }
                 let wrapper = NodeWrapper(node);
                 if !wrapper.is_container_with_selectable_children() {
                     return None;
@@ -1327,6 +1337,26 @@ declare_class!(
                 .unwrap_or(0)
         }
 
+        #[method_id(accessibilityDisclosedRows)]
+        fn disclosed_rows(&self) -> Option<Id<NSArray<PlatformNode>>> {
+            self.resolve_with_context(|node, _, context| {
+                outline::is_outline_row(node.role())
+                    .then(|| context.platform_nodes(outline::disclosed_rows(node)))
+            })
+            .flatten()
+        }
+
+        #[method_id(accessibilityDisclosedByRow)]
+        fn disclosed_by_row(&self) -> Option<Id<PlatformNode>> {
+            self.resolve_with_context(|node, _, context| {
+                if !outline::is_outline_row(node.role()) {
+                    return None;
+                }
+                outline::disclosed_by(node).map(|row| context.get_or_create_platform_node(row.id()))
+            })
+            .flatten()
+        }
+
         // Custom actions (nexaccess-macos).
 
         #[method_id(accessibilityCustomActions)]
@@ -1484,8 +1514,17 @@ declare_class!(
                     let wrapper = NodeWrapper(node);
                     return wrapper.is_item_like();
                 }
-                if selector == sel!(accessibilityRows) && table::is_table(node.role()) {
+                if (selector == sel!(accessibilityRows) && table::is_table(node.role()))
+                    || ((selector == sel!(accessibilityRows)
+                        || selector == sel!(accessibilitySelectedRows))
+                        && outline::is_outline(node.role()))
+                {
                     return true;
+                }
+                if selector == sel!(accessibilityDisclosedRows)
+                    || selector == sel!(accessibilityDisclosedByRow)
+                {
+                    return outline::is_outline_row(node.role()) && outline::in_outline(node);
                 }
                 if selector == sel!(accessibilityRows)
                     || selector == sel!(accessibilitySelectedRows)
