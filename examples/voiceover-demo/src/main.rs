@@ -4,7 +4,7 @@
 // the LICENSE-MIT file), at your option.
 
 //! A window with nothing drawn in it, whose AccessKit tree has the things nexaccess-macos adds:
-//! headings, a table with a merged cell, an expandable button, a tree, custom actions and an
+//! headings, a landmark with a link, a table with a merged cell, an expandable button, a tree, custom actions and an
 //! invalid text field labelled by another node. Run it with
 //! `cargo run --manifest-path examples/voiceover-demo/Cargo.toml` and turn VoiceOver on
 //! (Command-F5). What to listen for is in CONTRIBUTING.md, "First session on a Mac".
@@ -26,6 +26,8 @@ use winit::{
 
 const WINDOW: NodeId = NodeId(0);
 const TITLE: NodeId = NodeId(1);
+const NAV: NodeId = NodeId(12);
+const LINK: NodeId = NodeId(13);
 const PEOPLE_HEADING: NodeId = NodeId(2);
 const TABLE: NodeId = NodeId(3);
 const HEADER_ROW: NodeId = NodeId(4);
@@ -144,6 +146,18 @@ impl State {
         title.set_level(1);
         title.set_bounds(title_bounds);
 
+        // A navigation landmark with one link, for the links and landmarks rotors.
+        let nav_bounds = row(LINE);
+        let mut nav = Node::new(Role::Navigation);
+        nav.set_label("Site");
+        nav.set_children(vec![LINK]);
+        nav.set_bounds(nav_bounds);
+        let mut link = Node::new(Role::Link);
+        link.set_label("Project page");
+        link.add_action(Action::Focus);
+        link.add_action(Action::Click);
+        link.set_bounds(nav_bounds);
+
         let people_bounds = row(LINE);
         let mut people = Node::new(Role::Heading);
         people.set_label("People");
@@ -215,7 +229,8 @@ impl State {
             Action::Expand
         });
         details.set_bounds(details_bounds);
-        let mut window_children = vec![TITLE, PEOPLE_HEADING, TABLE, CONTROLS_HEADING, DETAILS];
+        let mut window_children =
+            vec![TITLE, NAV, PEOPLE_HEADING, TABLE, CONTROLS_HEADING, DETAILS];
         if self.details_expanded {
             details.set_controls(vec![DETAILS_TEXT]);
             leaf(
@@ -315,6 +330,8 @@ impl State {
         nodes.extend([
             (WINDOW, window),
             (TITLE, title),
+            (NAV, nav),
+            (LINK, link),
             (PEOPLE_HEADING, people),
             (TABLE, table),
             (HEADER_ROW, header_row),

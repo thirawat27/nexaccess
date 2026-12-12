@@ -33,6 +33,7 @@ objc2-app-kit = { version = "0.2.0", features = [
     "NSAccessibility",
     "NSAccessibilityConstants",
     "NSAccessibilityCustomAction",
+    "NSAccessibilityCustomRotor",
     "NSAccessibilityElement",
     "NSAccessibilityProtocols",
     "NSColor",

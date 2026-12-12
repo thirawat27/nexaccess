@@ -25,6 +25,7 @@ Compared with `accesskit_macos` 0.27.3, with the same Rust API:
 | Label relation                        | no                            | `accessibilityTitleUIElement` from `labelled_by`                    |
 | Invalid input                         | no                            | `AXInvalid` (`true`, `grammar`, `spelling`)                         |
 | Heading level                         | no                            | the level is the heading's value, as in Safari and Chrome           |
+| Rotor (VO-U)                          | no                            | headings, links, landmarks and form controls of the window          |
 
 Where a program leaves out `row_index`, `column_index`, spans or counts, they are worked out from
 the tree (see [`table.rs`](crates/macos/src/table.rs)).

@@ -53,6 +53,8 @@ The first version was written and type-checked on Windows. None of it has run ye
    - [ ] Custom actions appear in the actions menu (VO-Command-Space) and run.
    - [ ] A heading says "heading level 2"; VO-Command-H moves between headings.
    - [ ] An invalid text field says "invalid data".
+   - [ ] The rotor (VO-U) has Headings, Links, Landmarks and Form Controls; choosing an item moves
+         the VoiceOver cursor there, and typing narrows the list.
    - [ ] Accessibility Inspector (Xcode > Open Developer Tool) shows the new attributes. Without
          Xcode, `examples/ax-dump` prints them: `swiftc examples/ax-dump/ax-dump.swift -o
          target/ax-dump && target/ax-dump <pid>`. Whatever runs it needs the Accessibility
@@ -67,8 +69,6 @@ The first version was written and type-checked on Windows. None of it has run ye
 
 Roughly in order of how much they help VoiceOver users:
 
-- **Custom rotors** (`accessibilityCustomRotors`): headings, links, landmarks and form controls in
-  the VoiceOver rotor. This is the macOS side of what `Collection` does in nexaccess.
 - **Columns** (`accessibilityColumns`): AccessKit has no column nodes, so these need synthetic
   platform objects, as Chromium makes.
 - **Selected cells** (`accessibilitySelectedCells`) and row selection in grids.

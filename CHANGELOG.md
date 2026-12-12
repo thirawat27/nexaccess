@@ -16,6 +16,9 @@ First version, forked from `accesskit_macos` 0.27.3.
 - Trees are outlines as NSOutlineView shows them: every visible row in one list, at every level,
   and each row knows the rows it discloses and the row that discloses it.
 - Custom actions in the VoiceOver actions menu, sent to the program as `CustomAction`.
+- Custom rotors for the headings, links, landmarks and form controls of a window, in the VoiceOver
+  rotor (VO-U). Moving to the next or previous item starts where the VoiceOver cursor is, and
+  typing in the rotor narrows the list.
 - `accessibilityTitleUIElement` for a node labelled by exactly one other node.
 - The `AXInvalid` attribute.
 - A heading's level is its value, so VoiceOver says "heading level 2".

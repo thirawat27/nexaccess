@@ -15,8 +15,12 @@ use accesskit::{
 use nexaccess_macos::Adapter;
 use objc2::rc::Id;
 use objc2::runtime::AnyObject;
-use objc2::{msg_send, msg_send_id};
-use objc2_app_kit::NSAccessibilityCustomAction;
+use objc2::{ClassType, msg_send, msg_send_id};
+use objc2_app_kit::{
+    NSAccessibilityCustomAction, NSAccessibilityCustomRotor, NSAccessibilityCustomRotorItemResult,
+    NSAccessibilityCustomRotorSearchDirection, NSAccessibilityCustomRotorSearchParameters,
+    NSAccessibilityCustomRotorType,
+};
 use objc2_foundation::{NSArray, NSInteger, NSNumber, NSObject, NSRange, NSString};
 
 use crate::harness::{Test, tests};
@@ -33,6 +37,10 @@ pub const TESTS: &[Test] = tests![
     a_heading_exposes_its_level_as_its_value,
     an_outline_lists_every_visible_row,
     outline_rows_know_what_they_disclose,
+    the_root_offers_rotors_for_what_the_window_has,
+    a_rotor_moves_to_the_next_and_previous_item,
+    a_rotor_search_starts_where_the_cursor_is,
+    rotors_find_links_landmarks_and_form_controls,
 ];
 
 const ROOT: NodeId = NodeId(0);
@@ -52,6 +60,10 @@ const FILES: NodeId = NodeId(50);
 const SRC: NodeId = NodeId(51);
 const MAIN_RS: NodeId = NodeId(52);
 const DOCS: NodeId = NodeId(53);
+const NAV: NodeId = NodeId(60);
+const LINK: NodeId = NodeId(61);
+const NAME_INPUT: NodeId = NodeId(62);
+const NOTES: NodeId = NodeId(63);
 
 fn node(role: Role, author_id: &str, label: Option<&str>, children: &[NodeId]) -> Node {
     let mut node = Node::new(role);
@@ -97,11 +109,19 @@ fn tree() -> TreeUpdate {
     docs.set_level(1);
     docs.set_expanded(false);
 
+    let mut notes = node(Role::Heading, "notes", Some("Notes"), &[]);
+    notes.set_level(3);
+
     TreeUpdate {
         nodes: vec![
             (
                 ROOT,
-                node(Role::Window, "root", None, &[TABLE, MORE, HEADING, FILES]),
+                node(
+                    Role::Window,
+                    "root",
+                    None,
+                    &[TABLE, MORE, HEADING, FILES, NAV, NAME_INPUT, NOTES],
+                ),
             ),
             (
                 TABLE,
@@ -142,6 +162,13 @@ fn tree() -> TreeUpdate {
             (SRC, src),
             (MAIN_RS, main_rs),
             (DOCS, docs),
+            (NAV, node(Role::Navigation, "nav", Some("Site"), &[LINK])),
+            (LINK, node(Role::Link, "link", Some("Docs"), &[])),
+            (
+                NAME_INPUT,
+                node(Role::TextInput, "name-input", Some("Name"), &[]),
+            ),
+            (NOTES, notes),
         ],
         tree: Some(TreeInfo::new(ROOT)),
         tree_id: TreeId::ROOT,
@@ -357,4 +384,136 @@ fn outline_rows_know_what_they_disclose() {
     assert!(disclosed("docs").is_empty());
     assert_eq!(disclosed_by("main.rs").as_deref(), Some("src"));
     assert_eq!(disclosed_by("src"), None);
+}
+
+fn rotors(element: &NSObject) -> Vec<Id<NSAccessibilityCustomRotor>> {
+    let rotors: Option<Id<NSArray<NSAccessibilityCustomRotor>>> =
+        unsafe { msg_send_id![element, accessibilityCustomRotors] };
+    rotors.map(|r| r.to_vec_retained()).unwrap_or_default()
+}
+
+fn rotor_of_type(
+    fixture: &Fixture,
+    wanted: NSAccessibilityCustomRotorType,
+) -> Id<NSAccessibilityCustomRotor> {
+    rotors(&fixture.find("root"))
+        .into_iter()
+        .find(|rotor| unsafe { rotor.r#type() } == wanted)
+        .expect("a rotor of that type")
+}
+
+/// Asks the rotor's own delegate, as VoiceOver does, for the item after (or before) `current`.
+fn search(
+    fixture: &Fixture,
+    rotor: &NSAccessibilityCustomRotor,
+    current: Option<&str>,
+    forward: bool,
+    filter: &str,
+) -> Option<String> {
+    let parameters = unsafe { NSAccessibilityCustomRotorSearchParameters::new() };
+    unsafe {
+        parameters.setSearchDirection(if forward {
+            NSAccessibilityCustomRotorSearchDirection::Next
+        } else {
+            NSAccessibilityCustomRotorSearchDirection::Previous
+        });
+        parameters.setFilterString(&NSString::from_str(filter));
+    }
+    if let Some(current) = current {
+        let element = fixture.find(current);
+        let item: Id<NSAccessibilityCustomRotorItemResult> = unsafe {
+            msg_send_id![
+                NSAccessibilityCustomRotorItemResult::alloc(),
+                initWithTargetElement: &*element
+            ]
+        };
+        unsafe { parameters.setCurrentItem(Some(&item)) };
+    }
+    let delegate = unsafe { rotor.itemSearchDelegate() }.expect("a search delegate");
+    let result: Option<Id<NSAccessibilityCustomRotorItemResult>> =
+        unsafe { msg_send_id![&*delegate, rotor: rotor, resultForSearchParameters: &*parameters] };
+    let target = result.and_then(|result| unsafe { result.targetElement() })?;
+    identifier(unsafe { &*(Id::as_ptr(&target) as *const NSObject) })
+}
+
+fn the_root_offers_rotors_for_what_the_window_has() {
+    let fixture = Fixture::new();
+    let root_rotors = rotors(&fixture.find("root"));
+    let types: Vec<NSInteger> = root_rotors
+        .iter()
+        .map(|r| unsafe { r.r#type() }.0)
+        .collect();
+    assert_eq!(
+        types,
+        [
+            NSAccessibilityCustomRotorType::Heading.0,
+            NSAccessibilityCustomRotorType::Link.0,
+            NSAccessibilityCustomRotorType::Landmark.0,
+            NSAccessibilityCustomRotorType::Custom.0,
+        ]
+    );
+    assert_eq!(
+        unsafe { root_rotors[3].label() }.to_string(),
+        "Form Controls"
+    );
+    // Only the root has them, so that VoiceOver finds them once, from anywhere in the window,
+    // even where a part of the window (here a landmark with a link) has items of its own.
+    assert!(rotors(&fixture.find("nav")).is_empty());
+}
+
+fn a_rotor_moves_to_the_next_and_previous_item() {
+    let fixture = Fixture::new();
+    let headings = rotor_of_type(&fixture, NSAccessibilityCustomRotorType::Heading);
+    let next = |current| search(&fixture, &headings, current, true, "");
+    let previous = |current| search(&fixture, &headings, current, false, "");
+    assert_eq!(next(None).as_deref(), Some("heading"));
+    assert_eq!(next(Some("heading")).as_deref(), Some("notes"));
+    assert_eq!(next(Some("notes")), None);
+    assert_eq!(previous(None).as_deref(), Some("notes"));
+    assert_eq!(previous(Some("heading")), None);
+}
+
+fn a_rotor_search_starts_where_the_cursor_is() {
+    let fixture = Fixture::new();
+    let headings = rotor_of_type(&fixture, NSAccessibilityCustomRotorType::Heading);
+    // From a button before the first heading, and from the tree between the two headings.
+    assert_eq!(
+        search(&fixture, &headings, Some("more"), true, "").as_deref(),
+        Some("heading")
+    );
+    assert_eq!(
+        search(&fixture, &headings, Some("files"), false, "").as_deref(),
+        Some("heading")
+    );
+    assert_eq!(
+        search(&fixture, &headings, Some("files"), true, "").as_deref(),
+        Some("notes")
+    );
+    // Typing in the rotor narrows it to the items whose label contains the text.
+    assert_eq!(
+        search(&fixture, &headings, None, true, "NOT").as_deref(),
+        Some("notes")
+    );
+}
+
+fn rotors_find_links_landmarks_and_form_controls() {
+    let fixture = Fixture::new();
+    let first = |wanted| search(&fixture, &rotor_of_type(&fixture, wanted), None, true, "");
+    assert_eq!(
+        first(NSAccessibilityCustomRotorType::Link).as_deref(),
+        Some("link")
+    );
+    assert_eq!(
+        first(NSAccessibilityCustomRotorType::Landmark).as_deref(),
+        Some("nav")
+    );
+    let controls = rotor_of_type(&fixture, NSAccessibilityCustomRotorType::Custom);
+    assert_eq!(
+        search(&fixture, &controls, None, true, "").as_deref(),
+        Some("more")
+    );
+    assert_eq!(
+        search(&fixture, &controls, Some("more"), true, "").as_deref(),
+        Some("name-input")
+    );
 }

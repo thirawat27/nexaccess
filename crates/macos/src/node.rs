@@ -4,7 +4,7 @@
 // the LICENSE-MIT file), at your option.
 
 // Modified for nexaccess-macos: tables, expand/collapse, custom actions, the title UI element,
-// AXInvalid, heading levels and outline rows. See NOTICE.md.
+// AXInvalid, heading levels, outline rows and custom rotors. See NOTICE.md.
 
 // Derived from Chromium's accessibility abstraction.
 // Copyright 2018 The Chromium Authors. All rights reserved.
@@ -22,7 +22,7 @@ use objc2::{
     ClassType, DeclaredClass, declare_class, msg_send_id,
     mutability::InteriorMutable,
     rc::Id,
-    runtime::{AnyObject, Sel},
+    runtime::{AnyObject, ProtocolObject, Sel},
     sel,
 };
 use objc2_app_kit::*;
@@ -33,7 +33,7 @@ use objc2_foundation::{
 };
 use std::rc::{Rc, Weak};
 
-use crate::{context::Context, filters::filter, outline, table, util::*};
+use crate::{context::Context, filters::filter, outline, rotor, table, util::*};
 
 const SCROLL_TO_VISIBLE_ACTION: &str = "AXScrollToVisible";
 
@@ -1415,6 +1415,61 @@ declare_class!(
             .unwrap_or(false)
         }
 
+        // Custom rotors (nexaccess-macos).
+
+        #[method_id(accessibilityCustomRotors)]
+        fn custom_rotors(&self) -> Id<NSArray<NSAccessibilityCustomRotor>> {
+            let kinds = self
+                .resolve(|node| {
+                    if !node.is_root() {
+                        return Vec::new();
+                    }
+                    rotor::RotorKind::ALL
+                        .into_iter()
+                        .filter(|kind| rotor::has_items(node, *kind))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let delegate = ProtocolObject::from_ref(self);
+            let rotors = kinds
+                .into_iter()
+                .map(|kind| unsafe {
+                    let alloc = NSAccessibilityCustomRotor::alloc();
+                    match kind {
+                        rotor::RotorKind::Headings => {
+                            NSAccessibilityCustomRotor::initWithRotorType_itemSearchDelegate(
+                                alloc,
+                                NSAccessibilityCustomRotorType::Heading,
+                                delegate,
+                            )
+                        }
+                        rotor::RotorKind::Links => {
+                            NSAccessibilityCustomRotor::initWithRotorType_itemSearchDelegate(
+                                alloc,
+                                NSAccessibilityCustomRotorType::Link,
+                                delegate,
+                            )
+                        }
+                        rotor::RotorKind::Landmarks => {
+                            NSAccessibilityCustomRotor::initWithRotorType_itemSearchDelegate(
+                                alloc,
+                                NSAccessibilityCustomRotorType::Landmark,
+                                delegate,
+                            )
+                        }
+                        rotor::RotorKind::FormControls => {
+                            NSAccessibilityCustomRotor::initWithLabel_itemSearchDelegate(
+                                alloc,
+                                &NSString::from_str(rotor::FORM_CONTROLS_LABEL),
+                                delegate,
+                            )
+                        }
+                    }
+                })
+                .collect::<Vec<_>>();
+            NSArray::from_vec(rotors)
+        }
+
         // Relations (nexaccess-macos).
 
         #[method_id(accessibilityTitleUIElement)]
@@ -1569,6 +1624,12 @@ declare_class!(
                     return node.supports_action(Action::CustomAction, &filter)
                         && !node.data().custom_actions().is_empty();
                 }
+                if selector == sel!(accessibilityCustomRotors) {
+                    return node.is_root()
+                        && rotor::RotorKind::ALL
+                            .into_iter()
+                            .any(|kind| rotor::has_items(node, kind));
+                }
                 if selector == sel!(accessibilityTitleUIElement) {
                     let mut labels = node
                         .labelled_by()
@@ -1629,6 +1690,20 @@ declare_class!(
             .unwrap_or(false)
         }
     }
+
+    unsafe impl NSObjectProtocol for PlatformNode {}
+
+    // The search delegate of the custom rotors of the root (nexaccess-macos).
+    unsafe impl NSAccessibilityCustomRotorItemSearchDelegate for PlatformNode {
+        #[method_id(rotor:resultForSearchParameters:)]
+        fn rotor_result(
+            &self,
+            ns_rotor: &NSAccessibilityCustomRotor,
+            parameters: &NSAccessibilityCustomRotorSearchParameters,
+        ) -> Option<Id<NSAccessibilityCustomRotorItemResult>> {
+            self.rotor_search(ns_rotor, parameters)
+        }
+    }
 );
 
 impl PlatformNode {
@@ -1654,6 +1729,51 @@ impl PlatformNode {
         F: FnOnce(&NodeRef) -> T,
     {
         self.resolve_with_context(|node, _, _| f(node))
+    }
+
+    fn rotor_search(
+        &self,
+        ns_rotor: &NSAccessibilityCustomRotor,
+        parameters: &NSAccessibilityCustomRotorSearchParameters,
+    ) -> Option<Id<NSAccessibilityCustomRotorItemResult>> {
+        let kind = unsafe {
+            let rotor_type = ns_rotor.r#type();
+            if rotor_type == NSAccessibilityCustomRotorType::Heading {
+                rotor::RotorKind::Headings
+            } else if rotor_type == NSAccessibilityCustomRotorType::Link {
+                rotor::RotorKind::Links
+            } else if rotor_type == NSAccessibilityCustomRotorType::Landmark {
+                rotor::RotorKind::Landmarks
+            } else if ns_rotor.label().to_string() == rotor::FORM_CONTROLS_LABEL {
+                rotor::RotorKind::FormControls
+            } else {
+                return None;
+            }
+        };
+        let current = unsafe { parameters.currentItem() }
+            .and_then(|item| unsafe { item.targetElement() })
+            .and_then(|target| {
+                let object: &NSObject = unsafe { &*(Id::as_ptr(&target) as *const NSObject) };
+                let node = downcast_ref::<PlatformNode>(object)?;
+                // A node of another window is not a place in this one.
+                Weak::ptr_eq(&node.ivars().context, &self.ivars().context)
+                    .then_some(node.ivars().node_id)
+            });
+        let forward = unsafe { parameters.searchDirection() }
+            == NSAccessibilityCustomRotorSearchDirection::Next;
+        let filter_text = unsafe { parameters.filterString() }.to_string();
+        let target = self.resolve_with_context(|_, tree, context| {
+            let root = tree.state().root();
+            rotor::search(&root, kind, current, forward, &filter_text)
+                .map(|id| context.get_or_create_platform_node(id))
+        })??;
+        let result: Id<NSAccessibilityCustomRotorItemResult> = unsafe {
+            msg_send_id![
+                NSAccessibilityCustomRotorItemResult::alloc(),
+                initWithTargetElement: &*target
+            ]
+        };
+        Some(result)
     }
 
     fn table_headers(&self, role: Role) -> Option<Id<NSArray<PlatformNode>>> {

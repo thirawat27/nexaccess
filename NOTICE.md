@@ -27,10 +27,11 @@ Every source file that differs from its upstream copy carries a comment saying t
 modified for nexaccess-macos. In summary:
 
 - Renamed the package `nexaccess-macos` (library `nexaccess_macos`). New version line, starting at
-  0.1.0. Same dependencies as upstream, plus the `NSAccessibilityCustomAction` feature of
-  `objc2-app-kit`.
+  0.1.0. Same dependencies as upstream, plus the `NSAccessibilityCustomAction` and
+  `NSAccessibilityCustomRotor` features of `objc2-app-kit`.
 - `src/table.rs` (new): table geometry, from explicit indices or worked out from the tree.
 - `src/outline.rs` (new): the visible rows of a tree, and which row discloses which.
+- `src/rotor.rs` (new): what each custom rotor lists, and the search from the VoiceOver cursor.
 - `src/node.rs`: tables (`accessibilityRowCount`, `accessibilityColumnCount`,
   `accessibilityCellForColumn:row:`, `accessibilityRowIndexRange`, `accessibilityColumnIndexRange`,
   `accessibilityColumnHeaderUIElements`, `accessibilityRowHeaderUIElements`,
@@ -39,11 +40,13 @@ modified for nexaccess-macos. In summary:
   `isAccessibilityDisclosed`, `setAccessibilityDisclosed:`, `accessibilityDisclosureLevel`);
   outlines (`accessibilityRows` and `accessibilitySelectedRows` with every visible row,
   `accessibilityDisclosedRows`, `accessibilityDisclosedByRow`);
+  custom rotors (`accessibilityCustomRotors` on the root, which is also their
+  `NSAccessibilityCustomRotorItemSearchDelegate`);
   custom actions (`accessibilityCustomActions`, performed through the
   `nexaccessPerformCustomAction:` method); `accessibilityTitleUIElement`; the `AXInvalid`
   attribute; heading levels as values. `isAccessibilitySelectorAllowed:` answers for all of them.
 - `src/context.rs`: `Context::platform_nodes`, a helper.
-- `src/lib.rs`: the `table` and `outline` modules.
+- `src/lib.rs`: the `table`, `outline` and `rotor` modules.
 - Tests: the `nexaccess_features` suite in `tests/integration`.
 
 ## Licence files
