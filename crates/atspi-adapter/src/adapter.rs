@@ -35,6 +35,8 @@ struct AdapterChangeHandler<'a> {
     removed_nodes: HashSet<FullNodeId>,
     checked_text_change: HashSet<FullNodeId>,
     selection_changed: HashSet<FullNodeId>,
+    /// Whether the relations that nodes declare to each other may not be the same any more.
+    relations_changed: bool,
 }
 
 impl<'a> AdapterChangeHandler<'a> {
@@ -45,6 +47,7 @@ impl<'a> AdapterChangeHandler<'a> {
             removed_nodes: HashSet::new(),
             checked_text_change: HashSet::new(),
             selection_changed: HashSet::new(),
+            relations_changed: false,
         }
     }
 
@@ -273,6 +276,7 @@ impl<'a> AdapterChangeHandler<'a> {
 
 impl TreeChangeHandler for AdapterChangeHandler<'_> {
     fn node_added(&mut self, node: &NodeRef) {
+        self.relations_changed = true;
         if filter(node) == FilterResult::Include {
             self.add_node(node);
         }
@@ -282,6 +286,8 @@ impl TreeChangeHandler for AdapterChangeHandler<'_> {
         self.emit_text_change_if_needed(old_node, new_node);
         let filter_old = filter(old_node);
         let filter_new = filter(new_node);
+        self.relations_changed |=
+            filter_new != filter_old || may_change_relations(old_node, new_node);
         if filter_new != filter_old {
             if filter_new == FilterResult::Include {
                 if filter_old == FilterResult::ExcludeSubtree {
@@ -316,6 +322,14 @@ impl TreeChangeHandler for AdapterChangeHandler<'_> {
     }
 
     fn focus_moved(&mut self, old_node: Option<&NodeRef>, new_node: Option<&NodeRef>) {
+        // A node with the focus is on the bus even if it is hidden, and so is what is in it.
+        self.relations_changed |= match (old_node, new_node) {
+            (Some(old_node), Some(new_node)) => {
+                filter_differs(old_node, new_node.tree_state)
+                    || filter_differs(new_node, old_node.tree_state)
+            }
+            _ => true,
+        };
         if let (None, Some(new_node)) = (old_node, new_node) {
             if let Some(root_window) = root_window(new_node.tree_state) {
                 self.adapter.window_activated(&NodeWrapper(&root_window));
@@ -336,10 +350,48 @@ impl TreeChangeHandler for AdapterChangeHandler<'_> {
     }
 
     fn node_removed(&mut self, node: &NodeRef) {
+        self.relations_changed = true;
         if filter(node) == FilterResult::Include {
             self.remove_node(node);
         }
     }
+}
+
+/// Whether a node that is in two states of the tree is on the bus in one but not the other.
+fn filter_differs(node: &NodeRef, other_state: &TreeState) -> bool {
+    other_state
+        .node_by_id(node.id())
+        .is_none_or(|other| filter(&other) != filter(node))
+}
+
+/// Whether the relations that `new_node` declares, or the nodes that are on the bus, may differ
+/// from those of `old_node`, other than through its own filter. What is in a node is on the bus
+/// or not depending on where the node is and whether it clips what is in it.
+fn may_change_relations(old_node: &NodeRef, new_node: &NodeRef) -> bool {
+    let (old, new) = (old_node.data(), new_node.data());
+    old.children() != new.children()
+        || old.controls() != new.controls()
+        || old.labelled_by() != new.labelled_by()
+        || old.described_by() != new.described_by()
+        || old.details() != new.details()
+        || old.flow_to() != new.flow_to()
+        || old.owns() != new.owns()
+        || old.radio_group() != new.radio_group()
+        || old.member_of() != new.member_of()
+        || old.popup_for() != new.popup_for()
+        || old.error_message() != new.error_message()
+        || old.invalid() != new.invalid()
+        || old.transform() != new.transform()
+        || old.clips_children() != new.clips_children()
+        || (old.bounds() != new.bounds() && (new.clips_children() || is_clipped(new_node)))
+}
+
+/// Whether the bounds of `node` decide what of it, or of the nodes beside it, is on the bus.
+/// Text runs and plain containers never are on it themselves.
+fn is_clipped(node: &NodeRef) -> bool {
+    !matches!(node.role(), Role::TextRun | Role::GenericContainer)
+        && std::iter::successors(node.parent(), |parent| parent.parent())
+            .any(|ancestor| ancestor.clips_children())
 }
 
 /// Append the descendants of `node` that are published on the bus, with their interfaces.
@@ -528,7 +580,7 @@ impl Adapter {
         let mut handler = AdapterChangeHandler::new(self);
         let mut tree = self.context.tree.write().unwrap();
         tree.update_and_process_changes(update, &mut handler);
-        self.context.clear_derived();
+        self.context.clear_derived(handler.relations_changed);
         drop(tree);
         handler.emit_selection_changed();
     }
@@ -537,7 +589,7 @@ impl Adapter {
         let mut handler = AdapterChangeHandler::new(self);
         let mut tree = self.context.tree.write().unwrap();
         tree.update_host_focus_state_and_process_changes(is_focused, &mut handler);
-        self.context.clear_derived();
+        self.context.clear_derived(true);
     }
 
     fn window_created(&self, adapter_index: usize, window: FullNodeId) {

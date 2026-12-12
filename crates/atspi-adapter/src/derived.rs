@@ -7,7 +7,7 @@
 //! because a screen reader asks for them one cell or one node at a time.
 
 use accesskit_consumer::{FullNodeId, NodeRef, TreeState};
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, ops::Range, sync::Arc};
 
 use crate::{
     context::Context,
@@ -15,9 +15,15 @@ use crate::{
     table::TableModel,
 };
 
+/// The links in a text, in order, with the characters each one covers.
+pub(crate) type Links = Vec<(FullNodeId, Range<usize>)>;
+
 #[derive(Default)]
 pub(crate) struct Derived {
     tables: HashMap<FullNodeId, Arc<TableModel>>,
+    links: HashMap<FullNodeId, Arc<Links>>,
+    /// Kept by updates that change no relation, because a screen reader asks for the relations
+    /// of the focus after nearly every update, and finding them takes a walk over the tree.
     reverse_relations: Option<Arc<ReverseRelations>>,
 }
 
@@ -33,6 +39,15 @@ impl Context {
         Arc::clone(model)
     }
 
+    pub(crate) fn links(&self, text: &NodeRef<'_>, find: impl FnOnce() -> Links) -> Arc<Links> {
+        let mut derived = self.derived.lock().unwrap();
+        let links = derived
+            .links
+            .entry(text.id())
+            .or_insert_with(|| Arc::new(find()));
+        Arc::clone(links)
+    }
+
     pub(crate) fn reverse_relations(&self, state: &TreeState) -> Arc<ReverseRelations> {
         let mut derived = self.derived.lock().unwrap();
         let relations = derived
@@ -41,7 +56,14 @@ impl Context {
         Arc::clone(relations)
     }
 
-    pub(crate) fn clear_derived(&self) {
-        *self.derived.lock().unwrap() = Derived::default();
+    /// Forget what the tree has changed; the relations too, unless `relations_changed` is
+    /// false.
+    pub(crate) fn clear_derived(&self, relations_changed: bool) {
+        let mut derived = self.derived.lock().unwrap();
+        let reverse_relations = derived.reverse_relations.take();
+        *derived = Derived::default();
+        if !relations_changed {
+            derived.reverse_relations = reverse_relations;
+        }
     }
 }

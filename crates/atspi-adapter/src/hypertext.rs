@@ -7,14 +7,19 @@
 //!
 //! The text of a link is part of the text it is in. Offsets count characters of the latter.
 
-use accesskit_consumer::{FullNodeId, FilterResult, NodeRef};
-use std::ops::Range;
+use accesskit_consumer::{FilterResult, FullNodeId, NodeRef};
+use std::{ops::Range, sync::Arc};
 
-use crate::{Error, PlatformNode, Result, filters::filter};
+use crate::{Error, PlatformNode, Result, context::Context, derived::Links, filters::filter};
 
-/// The links in the text of `node`, in order.
-fn links(node: &NodeRef<'_>) -> Vec<(FullNodeId, Range<usize>)> {
-    let mut links: Vec<(FullNodeId, Range<usize>)> = Vec::new();
+/// The links in the text of `node`, in order. A screen reader asks for them one at a time,
+/// and each time the whole text would be walked, so they are kept until the tree changes.
+fn links(node: &NodeRef<'_>, context: &Context) -> Arc<Links> {
+    context.links(node, || find_links(node))
+}
+
+fn find_links(node: &NodeRef<'_>) -> Links {
+    let mut links: Links = Vec::new();
     let mut offset = 0;
     node.document_range().traverse_text(|run, text| {
         let start = offset;
@@ -45,14 +50,14 @@ fn link_around(run: &NodeRef<'_>, text: &NodeRef<'_>) -> Option<FullNodeId> {
 }
 
 /// Where `link` is in the text around it.
-fn range_in_text(link: &NodeRef<'_>) -> Option<Range<usize>> {
+fn range_in_text(link: &NodeRef<'_>, context: &Context) -> Option<Range<usize>> {
     let mut ancestor = link.parent();
     while let Some(node) = ancestor {
         if node.supports_text_ranges() {
-            return links(&node)
-                .into_iter()
+            return links(&node, context)
+                .iter()
                 .find(|(id, _)| *id == link.id())
-                .map(|(_, range)| range);
+                .map(|(_, range)| range.clone());
         }
         ancestor = node.parent();
     }
@@ -64,13 +69,10 @@ fn to_i32(value: usize) -> Result<i32> {
 }
 
 impl PlatformNode {
-    fn with_links<T>(
-        &self,
-        f: impl FnOnce(Vec<(FullNodeId, Range<usize>)>) -> Result<T>,
-    ) -> Result<T> {
-        self.resolve(|node| {
+    fn with_links<T>(&self, f: impl FnOnce(&Links) -> Result<T>) -> Result<T> {
+        self.resolve_with_context(|node, _, context| {
             if node.supports_text_ranges() {
-                f(links(&node))
+                f(&links(&node, context))
             } else {
                 Err(Error::UnsupportedInterface)
             }
@@ -91,7 +93,9 @@ impl PlatformNode {
     /// The index of the link at a character, or -1.
     pub fn link_index(&self, offset: i32) -> Result<i32> {
         self.with_links(|links| {
-            let offset = usize::try_from(offset).map_err(|_| Error::IndexOutOfRange)?;
+            let Ok(offset) = usize::try_from(offset) else {
+                return Ok(-1);
+            };
             links
                 .iter()
                 .position(|(_, range)| range.contains(&offset))
@@ -101,11 +105,15 @@ impl PlatformNode {
 
     /// Where the link starts in the text around it; -1 if it is not in a text.
     pub fn hyperlink_start_index(&self) -> Result<i32> {
-        self.resolve(|node| range_in_text(&node).map_or(Ok(-1), |range| to_i32(range.start)))
+        self.resolve_with_context(|node, _, context| {
+            range_in_text(&node, context).map_or(Ok(-1), |range| to_i32(range.start))
+        })
     }
 
     /// Where the link ends in the text around it; -1 if it is not in a text.
     pub fn hyperlink_end_index(&self) -> Result<i32> {
-        self.resolve(|node| range_in_text(&node).map_or(Ok(-1), |range| to_i32(range.end)))
+        self.resolve_with_context(|node, _, context| {
+            range_in_text(&node, context).map_or(Ok(-1), |range| to_i32(range.end))
+        })
     }
 }

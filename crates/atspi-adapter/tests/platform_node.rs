@@ -1,7 +1,8 @@
 //! What nexaccess adds to upstream's adapter, seen through its public API.
 
 use accesskit::{
-    Action, ActionData, ActionHandler, ActionRequest, CustomAction, Invalid, Node, NodeId, Role,
+    Action, ActionData, ActionHandler, ActionRequest, CustomAction, Invalid, Node, NodeId, Rect,
+    Role,
     TextPosition, TextSelection, TreeId, TreeInfo, TreeUpdate,
 };
 use nexaccess_atspi_adapter::{
@@ -189,6 +190,95 @@ fn relations_go_both_ways() {
         HashMap::from([(RelationType::ErrorFor, vec![4])])
     );
     assert!(find(&adapter, 4).state().contains(State::InvalidEntry));
+}
+
+/// The relations of the other nodes are kept between updates; these are the updates after
+/// which they are not the same.
+#[test]
+fn relations_follow_focus_visibility_and_new_nodes() {
+    let mut input = Node::new(Role::TextInput);
+    input.set_labelled_by(vec![NodeId(1)]);
+    input.set_hidden();
+    let (mut adapter, _) = adapter(vec![
+        (0, node(Role::Window, &[1, 2])),
+        (1, labelled(Role::Label, "Name")),
+        (2, input.clone()),
+    ]);
+    let label_for = |adapter: &Adapter| {
+        find(adapter, 1)
+            .relation_set(local)
+            .unwrap()
+            .remove(&RelationType::LabelFor)
+            .unwrap_or_default()
+    };
+    let focus = |adapter: &mut Adapter, id| {
+        adapter.update(TreeUpdate {
+            nodes: vec![],
+            tree: None,
+            tree_id: TreeId::ROOT,
+            focus: NodeId(id),
+        })
+    };
+    // A hidden node is not on the bus, unless it has the focus.
+    assert_eq!(label_for(&adapter), Vec::<u64>::new());
+    focus(&mut adapter, 2);
+    assert_eq!(label_for(&adapter), [2]);
+    focus(&mut adapter, 0);
+    assert_eq!(label_for(&adapter), Vec::<u64>::new());
+
+    // An update that changes no relation keeps them.
+    adapter.update(update(vec![(1, labelled(Role::Label, "Full name"))], None));
+    assert_eq!(label_for(&adapter), Vec::<u64>::new());
+
+    // Showing it.
+    input.clear_hidden();
+    adapter.update(update(vec![(2, input.clone())], None));
+    assert_eq!(label_for(&adapter), [2]);
+
+    // A new node that declares a relation.
+    let mut other = Node::new(Role::CheckBox);
+    other.set_labelled_by(vec![NodeId(1)]);
+    adapter.update(update(
+        vec![(0, node(Role::Window, &[1, 2, 3])), (3, other)],
+        None,
+    ));
+    assert_eq!(label_for(&adapter), [2, 3]);
+
+    // And a removed one.
+    adapter.update(update(vec![(0, node(Role::Window, &[1, 3]))], None));
+    assert_eq!(label_for(&adapter), [3]);
+}
+
+/// In a container that clips, a node that is out of sight is on the bus only beside one that
+/// is in sight, so moving one node can take another off the bus.
+#[test]
+fn relations_follow_what_is_scrolled_out_of_sight() {
+    let at = |mut node: Node, y: f64| {
+        node.set_bounds(Rect::new(0., y, 100., y + 10.));
+        node
+    };
+    let mut list = node(Role::List, &[1, 2, 3]);
+    list.set_clips_children();
+    list.set_bounds(Rect::new(0., 0., 100., 50.));
+    let mut check_box = Node::new(Role::CheckBox);
+    check_box.set_labelled_by(vec![NodeId(1)]);
+    let (mut adapter, _) = adapter(vec![
+        (0, node(Role::Window, &[4])),
+        (4, list),
+        (1, at(labelled(Role::Label, "Name"), 0.)),
+        (2, at(Node::new(Role::Button), 20.)),
+        (3, at(check_box, 200.)),
+    ]);
+    let label_for = |adapter: &Adapter| {
+        find(adapter, 1)
+            .relation_set(local)
+            .unwrap()
+            .remove(&RelationType::LabelFor)
+            .unwrap_or_default()
+    };
+    assert_eq!(label_for(&adapter), [3]);
+    adapter.update(update(vec![(2, at(Node::new(Role::Button), 100.))], None));
+    assert_eq!(label_for(&adapter), Vec::<u64>::new());
 }
 
 #[test]
@@ -904,6 +994,8 @@ fn links_are_found_in_text() {
     assert_eq!(range(9), (-1, -1), "not in a text");
 
     assert_eq!(label.link_index(0).unwrap(), -1);
+    // AT-SPI asks for -1, not an error, where there is no link.
+    assert_eq!(label.link_index(-1).unwrap(), -1);
     assert_eq!(label.link_index(range(3).0).unwrap(), 0);
     assert_eq!(label.link_index(range(3).1).unwrap(), -1);
     assert_eq!(label.link_index(range(7).1 - 1).unwrap(), 1);
