@@ -41,8 +41,10 @@ The first version was written and type-checked on Windows. None of it has run ye
 1. **Build and run the tests.** `cargo test --workspace`. The integration tests need the main
    thread (`harness = false`) and run one at a time. Fix what fails; the most likely places are
    the `msg_send!` return types in `tests/integration/nexaccess_features.rs`.
-2. **Try it under VoiceOver** with a small program (an egui or winit example patched with the shim,
-   see the README). Turn VoiceOver on with Command-F5, and check:
+2. **Try it under VoiceOver** with `examples/voiceover-demo`, a winit program patched with the
+   shim as in the README, which has one of each of the things below
+   (`cargo run --manifest-path examples/voiceover-demo/Cargo.toml`). Turn VoiceOver on with
+   Command-F5, and check:
    - [ ] A table: VO-arrow keys move by cell; VoiceOver says the row and column, and the header
          when you move to another column. "Table, 3 rows, 2 columns".
    - [ ] A merged cell is read once and covers both columns.
@@ -51,7 +53,10 @@ The first version was written and type-checked on Windows. None of it has run ye
    - [ ] Custom actions appear in the actions menu (VO-Command-Space) and run.
    - [ ] A heading says "heading level 2"; VO-Command-H moves between headings.
    - [ ] An invalid text field says "invalid data".
-   - [ ] Accessibility Inspector (Xcode > Open Developer Tool) shows the new attributes.
+   - [ ] Accessibility Inspector (Xcode > Open Developer Tool) shows the new attributes. Without
+         Xcode, `examples/ax-dump` prints them: `swiftc examples/ax-dump/ax-dump.swift -o
+         target/ax-dump && target/ax-dump <pid>`. Whatever runs it needs the Accessibility
+         permission (System Settings > Privacy & Security > Accessibility).
 3. **Watch for double reading.** `accessibilityTitleUIElement` and `accessibilityTitle` both give
    the label; if VoiceOver reads it twice, drop the title when a title element is given.
 4. **Add the macOS CI** to the GitHub repository and let it run (`.github/workflows/ci.yml`).
