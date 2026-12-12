@@ -1,0 +1,20 @@
+# Changelog
+
+All notable changes to nexaccess-macos are recorded here. The changelog of the upstream release it
+was forked from is kept as `crates/macos/CHANGELOG-upstream.md`.
+
+## Unreleased (0.1.0)
+
+First version, forked from `accesskit_macos` 0.27.3.
+
+### Added
+- Tables: row and column counts, the cell at a column and row, the rows and columns each cell
+  covers, row and column headers, and the index of each row. Indices and spans the program leaves
+  out are worked out from the tree.
+- Expand and collapse: the expanded state, and setting it from VoiceOver sends `Expand` or
+  `Collapse`. Tree items report whether they are disclosed and their level.
+- Custom actions in the VoiceOver actions menu, sent to the program as `CustomAction`.
+- `accessibilityTitleUIElement` for a node labelled by exactly one other node.
+- The `AXInvalid` attribute.
+- A heading's level is its value, so VoiceOver says "heading level 2".
+- The `accesskit_macos` forwarding shim, for `[patch.crates-io]` under `accesskit_winit`.

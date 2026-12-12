@@ -1,0 +1,19 @@
+# Forwarding shim: lets crates that depend on `accesskit_macos` 0.27 (such as accesskit_winit) use
+# nexaccess-macos through `[patch.crates-io]`, straight from this git repository (see the README),
+# on every target: it is empty where AppKit does not exist. Not for publishing: the crates.io name
+# `accesskit_macos` belongs to the AccessKit project. See ../../README.md.
+[package]
+name = "accesskit_macos"
+version = "0.27.3"
+edition = "2024"
+rust-version = "1.87"
+license = "MIT OR Apache-2.0"
+description = "Forwarding shim that re-exports nexaccess-macos under the accesskit_macos name for [patch.crates-io]"
+repository = "https://github.com/thirawat27/nexaccess-macos"
+publish = false
+
+# Keep the shim out of any workspace it is copied into.
+[workspace]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+nexaccess-macos = { path = "../../crates/macos", version = "0.1.0" }

@@ -1,0 +1,50 @@
+# NOTICE
+
+nexaccess-macos started as a fork of an AccessKit package and is maintained independently. It is
+not affiliated with, sponsored by or endorsed by the AccessKit project or its authors. The upstream
+names below are used only to say where the code comes from.
+
+## What was forked
+
+| nexaccess-macos package | Forked from (crates.io)  | Upstream repository and commit                                                              | Upstream licence |
+|-------------------------|--------------------------|---------------------------------------------------------------------------------------------|------------------|
+| `nexaccess-macos`       | `accesskit_macos` 0.27.3 | https://github.com/AccessKit/accesskit `6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8` (`adapters/macos`) | MIT OR Apache-2.0, parts BSD-3-Clause (Chromium) |
+
+The sources were taken from the published crates.io package. Its changelog is kept as
+`crates/macos/CHANGELOG-upstream.md`. The shim package `accesskit_macos` 0.27.3 under `shim/` is
+new code that only re-exports `nexaccess-macos`; it is not meant to be published to crates.io
+(that name belongs to the AccessKit project) and is used locally through `[patch.crates-io]`.
+
+## Why
+
+`accesskit_macos` exposes the basics of NSAccessibility. VoiceOver can do much more with tables,
+expandable controls, custom actions and relations, and AccessKit programs already describe these;
+nexaccess-macos passes them on.
+
+## What changed (Apache-2.0 section 4(b) notice)
+
+Every source file that differs from its upstream copy carries a comment saying that it was
+modified for nexaccess-macos. In summary:
+
+- Renamed the package `nexaccess-macos` (library `nexaccess_macos`). New version line, starting at
+  0.1.0. Same dependencies as upstream, plus the `NSAccessibilityCustomAction` feature of
+  `objc2-app-kit`.
+- `src/table.rs` (new): table geometry, from explicit indices or worked out from the tree.
+- `src/node.rs`: tables (`accessibilityRowCount`, `accessibilityColumnCount`,
+  `accessibilityCellForColumn:row:`, `accessibilityRowIndexRange`, `accessibilityColumnIndexRange`,
+  `accessibilityColumnHeaderUIElements`, `accessibilityRowHeaderUIElements`,
+  `accessibilityVisibleCells`, `accessibilityIndex`, and `accessibilityRows` for tables);
+  expand and collapse (`isAccessibilityExpanded`, `setAccessibilityExpanded:`,
+  `isAccessibilityDisclosed`, `setAccessibilityDisclosed:`, `accessibilityDisclosureLevel`);
+  custom actions (`accessibilityCustomActions`, performed through the
+  `nexaccessPerformCustomAction:` method); `accessibilityTitleUIElement`; the `AXInvalid`
+  attribute; heading levels as values. `isAccessibilitySelectorAllowed:` answers for all of them.
+- `src/context.rs`: `Context::platform_nodes`, a helper.
+- `src/lib.rs`: the `table` module.
+- Tests: the `nexaccess_features` suite in `tests/integration`.
+
+## Licence files
+
+- `LICENSE-APACHE`, `LICENSE-MIT`: the licences of AccessKit, which cover all of the code.
+- `crates/macos/LICENSE.chromium`: the BSD-3-Clause licence of the Chromium-derived parts of
+  `src/node.rs`.

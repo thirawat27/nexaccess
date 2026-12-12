@@ -1,0 +1,9 @@
+[workspace]
+resolver = "2"
+members = ["crates/macos"]
+# The forwarding shim is a separate package with its own manifest; it must not join this workspace.
+exclude = ["shim"]
+
+[workspace.package]
+repository = "https://github.com/thirawat27/nexaccess-macos"
+rust-version = "1.87"

@@ -1,0 +1,51 @@
+[package]
+name = "nexaccess-macos"
+version = "0.1.0"
+authors = ["The AccessKit contributors", "Thirawat27"]
+license = "MIT OR Apache-2.0"
+description = "macOS (NSAccessibility) adapter for AccessKit programs, with more of NSAccessibility than accesskit_macos"
+categories = ["gui", "accessibility"]
+keywords = ["gui", "ui", "accessibility", "voiceover", "macos"]
+repository.workspace = true
+readme = "README.md"
+edition = "2024"
+rust-version.workspace = true
+
+[package.metadata.docs.rs]
+default-target = "aarch64-apple-darwin"
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
+
+[lib]
+name = "nexaccess_macos"
+
+[dependencies]
+accesskit = "0.25.2"
+accesskit_consumer = "0.39.3"
+hashbrown = { version = "0.17", default-features = false, features = ["default-hasher"] }
+objc2 = "0.5.1"
+objc2-foundation = { version = "0.2.0", features = [
+    "NSArray",
+    "NSDictionary",
+    "NSValue",
+    "NSThread",
+] }
+objc2-app-kit = { version = "0.2.0", features = [
+    "NSAccessibility",
+    "NSAccessibilityConstants",
+    "NSAccessibilityCustomAction",
+    "NSAccessibilityElement",
+    "NSAccessibilityProtocols",
+    "NSColor",
+    "NSResponder",
+    "NSText",
+    "NSView",
+    "NSWindow",
+] }
+
+[dev-dependencies]
+libtest-mimic = "0.8.2"
+
+# AppKit must be used from the main thread, where libtest doesn't run tests.
+[[test]]
+name = "integration"
+harness = false
