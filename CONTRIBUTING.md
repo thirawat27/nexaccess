@@ -66,7 +66,7 @@ Elsewhere you can only type-check it:
 2. **Try it under VoiceOver** with `examples/voiceover-demo`, a winit program patched with the
    shim as in the README, which has one of each of the things below
    (`cargo run --manifest-path examples/voiceover-demo/Cargo.toml`). Turn VoiceOver on with
-   Command-F5. What was heard on macOS 26 for 0.1.0:
+   Command-F5. What was heard on macOS 26 for 0.4.0:
    - [x] A table: VO-arrow keys move by cell, and VoiceOver says the column and row.
    - [ ] "Table, 3 rows, 2 columns", the header when moving to another column, and "spans 2
          columns" for the merged cell: Safari says these for a web table, VoiceOver doesn't for
@@ -113,10 +113,12 @@ Roughly in order of how much they help VoiceOver users:
    it, and update `CHANGELOG.md`, `NOTICE.md` (copy both to the packages) and the versions in the
    READMEs.
 2. Merge that to `main`.
-3. Tag it with the version of `nexaccess-unix` and push the tag: `git tag v0.3.0 && git push origin v0.3.0`.
-   For a release of `nexaccess-macos` alone, tag it `macos-v` and its version:
-   `git tag macos-v0.1.0 && git push origin macos-v0.1.0`. Its `CHANGELOG.md` and
-   `NOTICE.md` are those in `crates/macos`; the ones at the root are not copied into it.
+3. Tag it with the new version and push the tag: `git tag v0.4.0 && git push origin v0.4.0`. One
+   tag for the whole repository; it must be the version of `nexaccess-unix` or of
+   `nexaccess-macos`, whichever is released (the higher if both are). Give a package that is
+   released alone the next version of the project, so that tags never repeat.
+   The `CHANGELOG.md` and `NOTICE.md` of `nexaccess-macos` are those in `crates/macos`; the ones
+   at the root are not copied into it.
 
 The release workflow then runs CI and publishes to crates.io every package whose version is not
 there yet. It needs the repository secret `CARGO_REGISTRY_TOKEN`. Started by hand, it does all of

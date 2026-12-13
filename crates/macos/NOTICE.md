@@ -27,7 +27,7 @@ Every source file that differs from its upstream copy carries a comment saying t
 modified for nexaccess-macos. In summary:
 
 - Renamed the package `nexaccess-macos` (library `nexaccess_macos`). New version line, starting at
-  0.1.0. Same dependencies as upstream, plus the `NSAccessibilityCustomAction` and
+  0.4.0, the version of the nexaccess project it joined. Same dependencies as upstream, plus the `NSAccessibilityCustomAction` and
   `NSAccessibilityCustomRotor` features of `objc2-app-kit`.
 - `src/table.rs` (new): table geometry, from explicit indices or worked out from the tree.
 - `src/outline.rs` (new): the visible rows of a tree, and which row discloses which.

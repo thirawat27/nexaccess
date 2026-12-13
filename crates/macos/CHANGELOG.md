@@ -3,9 +3,10 @@
 All notable changes to nexaccess-macos are recorded here. The changelog of the upstream release it
 was forked from is kept as `crates/macos/CHANGELOG-upstream.md`.
 
-## 0.1.0 (2026-12-13)
+## 0.4.0 (2026-12-13)
 
-First version, forked from `accesskit_macos` 0.27.3.
+First version, forked from `accesskit_macos` 0.27.3. Its version follows that of the nexaccess
+project, released with the tag `v0.4.0`.
 
 ### Added
 - Tables: row and column counts, the cell at a column and row, the rows and columns each cell
@@ -29,7 +30,7 @@ First version, forked from `accesskit_macos` 0.27.3.
 - The `accesskit_macos` forwarding shim, for `[patch.crates-io]` under `accesskit_winit`.
 - The crate is empty on other systems, so a workspace or program that has it builds everywhere.
 - Lives in the [nexaccess](https://github.com/thirawat27/nexaccess) repository, next to the Linux
-  adapter, and is released with tags `macos-vX.Y.Z`.
+  adapter, and is released with the same `vX.Y.Z` tags.
 
 ### Fixed
 - Headings have the role `AXHeading`. Upstream gives them `Heading`, which VoiceOver doesn't know,

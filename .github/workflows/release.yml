@@ -1,12 +1,12 @@
 name: Release
 
-# Publishes to crates.io when a tag such as v0.3.0 or macos-v0.1.0 is pushed. A tag vX.Y.Z names
-# the version of nexaccess-unix, a tag macos-vX.Y.Z that of nexaccess-macos; every package whose
-# version is not on crates.io yet is published with it.
+# Publishes to crates.io when a tag such as v0.4.0 is pushed. The tag names the version of
+# nexaccess-unix or of nexaccess-macos; every package whose version is not on crates.io yet is
+# published with it.
 # Needs the repository secret CARGO_REGISTRY_TOKEN. Run by hand, it does everything but publish.
 on:
   push:
-    tags: ["v*", "macos-v*"]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -33,14 +33,15 @@ jobs:
       - name: The tag is on main and matches the version
         if: github.event_name == 'push'
         run: |
-          case "$GITHUB_REF_NAME" in
-            macos-v*) package=nexaccess-macos prefix=macos-v ;;
-            *) package=nexaccess-unix prefix=v ;;
-          esac
-          version=$(cargo pkgid -p "$package")
-          version=${version##*[@#]}
-          if [ "$GITHUB_REF_NAME" != "$prefix$version" ]; then
-            echo "::error::the tag is $GITHUB_REF_NAME, but $package is $version"; exit 1
+          found="" versions=""
+          for package in nexaccess-unix nexaccess-macos; do
+            version=$(cargo pkgid -p "$package")
+            version=${version##*[@#]}
+            versions="$versions $package $version,"
+            if [ "$GITHUB_REF_NAME" = "v$version" ]; then found=yes; fi
+          done
+          if [ -z "$found" ]; then
+            echo "::error::the tag is $GITHUB_REF_NAME, but the adapters are${versions%,}"; exit 1
           fi
           if ! git merge-base --is-ancestor HEAD origin/main; then
             echo "::error::$GITHUB_REF_NAME is not on main"; exit 1
