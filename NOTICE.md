@@ -47,7 +47,8 @@ modified for nexaccess-macos. In summary:
   custom actions (`accessibilityCustomActions`, performed through the
   `nexaccessPerformCustomAction:` method); `accessibilityTitleUIElement`; the `AXInvalid`
   attribute; heading levels as values; the `AXHeading` role for headings, where upstream has
-  `Heading`; role descriptions for landmarks. `isAccessibilitySelectorAllowed:` answers for all
+  `Heading`; role descriptions for landmarks; `accessibilityAttributeNames`, which lists the
+  attributes only `accessibilityAttributeValue:` answers for. `isAccessibilitySelectorAllowed:` answers for all
   of them.
 - `src/event.rs`: notifications when a node expands or collapses (`AXExpandedChanged`, and
   `AXRowExpanded`, `AXRowCollapsed` and `AXRowCountChanged` for outline rows).

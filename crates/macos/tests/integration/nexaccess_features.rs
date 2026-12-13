@@ -9,8 +9,8 @@
 use std::{cell::RefCell, ffi::c_void, rc::Rc};
 
 use accesskit::{
-    Action, ActionData, ActionHandler, ActionRequest, ActivationHandler, CustomAction, Node,
-    NodeId, Role, TreeId, TreeInfo, TreeUpdate,
+    Action, ActionData, ActionHandler, ActionRequest, ActivationHandler, CustomAction, Invalid,
+    Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate,
 };
 use nexaccess_macos::Adapter;
 use objc2::rc::Id;
@@ -21,7 +21,7 @@ use objc2_app_kit::{
     NSAccessibilityCustomRotorSearchDirection, NSAccessibilityCustomRotorSearchParameters,
     NSAccessibilityCustomRotorType,
 };
-use objc2_foundation::{NSArray, NSInteger, NSNumber, NSObject, NSRange, NSString};
+use objc2_foundation::{NSArray, NSInteger, NSNumber, NSObject, NSRange, NSString, ns_string};
 
 use crate::harness::{Test, tests};
 use crate::util::new_view;
@@ -37,6 +37,7 @@ pub const TESTS: &[Test] = tests![
     a_heading_exposes_its_level_as_its_value,
     a_heading_has_the_role_voiceover_knows,
     a_landmark_says_what_kind_it_is,
+    an_invalid_field_lists_and_answers_ax_invalid,
     an_outline_lists_every_visible_row,
     outline_rows_know_what_they_disclose,
     the_root_offers_rotors_for_what_the_window_has,
@@ -170,10 +171,11 @@ fn tree() -> TreeUpdate {
             (DOCS, docs),
             (NAV, node(Role::Navigation, "nav", Some("Site"), &[LINK])),
             (LINK, node(Role::Link, "link", Some("Docs"), &[])),
-            (
-                NAME_INPUT,
-                node(Role::TextInput, "name-input", Some("Name"), &[]),
-            ),
+            (NAME_INPUT, {
+                let mut input = node(Role::TextInput, "name-input", Some("Name"), &[]);
+                input.set_invalid(Invalid::True);
+                input
+            }),
             (NOTES, notes),
         ],
         tree: Some(TreeInfo::new(ROOT)),
@@ -611,4 +613,25 @@ fn a_landmark_says_what_kind_it_is() {
     };
     assert_eq!(description("nav"), "navigation");
     assert_ne!(description("more"), "navigation");
+}
+
+fn attribute_names(element: &NSObject) -> Vec<String> {
+    let names: Id<NSArray<NSString>> =
+        unsafe { msg_send_id![element, accessibilityAttributeNames] };
+    names
+        .to_vec_retained()
+        .iter()
+        .map(|name| name.to_string())
+        .collect()
+}
+
+fn an_invalid_field_lists_and_answers_ax_invalid() {
+    // Assistive technologies read the attribute names first; one missing there is never read.
+    let fixture = Fixture::new();
+    let input = fixture.find("name-input");
+    assert!(attribute_names(&input).contains(&"AXInvalid".to_string()));
+    let value: Option<Id<NSString>> =
+        unsafe { msg_send_id![&*input, accessibilityAttributeValue: ns_string!("AXInvalid")] };
+    assert_eq!(value.map(|v| v.to_string()).as_deref(), Some("true"));
+    assert!(!attribute_names(&fixture.find("more")).contains(&"AXInvalid".to_string()));
 }

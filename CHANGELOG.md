@@ -32,3 +32,6 @@ First version, forked from `accesskit_macos` 0.27.3.
 - Headings have the role `AXHeading`. Upstream gives them `Heading`, which VoiceOver doesn't know,
   so it said "Heading" and never the level.
 - Landmarks say what they are ("Site navigation"); VoiceOver called them all "group".
+- `AXInvalid`, `AXBrailleLabel`, `AXBrailleRoleDescription` and `AXDOMIdentifier` are listed in
+  the attribute names. Upstream answers for them but never lists them, so assistive technologies,
+  which read the names first, never asked.

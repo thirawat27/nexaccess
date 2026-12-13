@@ -1129,6 +1129,28 @@ declare_class!(
             .flatten()
         }
 
+        // The attributes above that only the legacy protocol knows. Assistive technologies read
+        // the names first, so an attribute missing from them is never asked for.
+        #[method_id(accessibilityAttributeNames)]
+        fn accessibility_attribute_names(&self) -> Id<NSArray<NSString>> {
+            let mut result = vec![];
+            self.resolve(|node| {
+                if node.has_braille_label() {
+                    result.push(ns_string!("AXBrailleLabel").copy());
+                }
+                if node.has_braille_role_description() {
+                    result.push(ns_string!("AXBrailleRoleDescription").copy());
+                }
+                if node.has_html_id() {
+                    result.push(ns_string!("AXDOMIdentifier").copy());
+                }
+                if node.data().invalid().is_some() {
+                    result.push(ns_string!("AXInvalid").copy());
+                }
+            });
+            NSArray::from_vec(result)
+        }
+
         #[method_id(accessibilityRows)]
         fn rows(&self) -> Option<Id<NSArray<PlatformNode>>> {
             self.resolve_with_context(|node, _, context| {
@@ -1676,7 +1698,9 @@ declare_class!(
                 if selector == sel!(isAccessibilityModal) {
                     return node.is_dialog();
                 }
-                if selector == sel!(accessibilityAttributeValue:) {
+                if selector == sel!(accessibilityAttributeValue:)
+                    || selector == sel!(accessibilityAttributeNames)
+                {
                     return node.has_braille_label()
                         || node.has_braille_role_description()
                         || node.has_html_id()
