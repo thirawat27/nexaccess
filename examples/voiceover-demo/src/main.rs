@@ -423,7 +423,7 @@ impl ApplicationHandler<AccessKitEvent> for App {
         }
         let attributes = Window::default_attributes()
             .with_title("nexaccess-macos demo")
-            .with_inner_size(winit::dpi::LogicalSize::new(WIDTH, 15.0 * LINE))
+            .with_inner_size(winit::dpi::LogicalSize::new(WIDTH, 17.0 * LINE))
             .with_visible(false);
         let window = event_loop.create_window(attributes).expect("create window");
         let adapter = Adapter::with_event_loop_proxy(event_loop, &window, self.proxy.clone());
