@@ -25,3 +25,8 @@ First version, forked from `accesskit_macos` 0.27.3.
 - The `AXInvalid` attribute.
 - A heading's level is its value, so VoiceOver says "heading level 2".
 - The `accesskit_macos` forwarding shim, for `[patch.crates-io]` under `accesskit_winit`.
+
+### Fixed
+- Headings have the role `AXHeading`. Upstream gives them `Heading`, which VoiceOver doesn't know,
+  so it said "Heading" and never the level.
+- Landmarks say what they are ("Site navigation"); VoiceOver called them all "group".

@@ -132,7 +132,7 @@ fn ns_role(node: &NodeRef) -> &'static NSAccessibilityRole {
             Role::Grid => NSAccessibilityTableRole,
             Role::Group => NSAccessibilityGroupRole,
             Role::Header => NSAccessibilityGroupRole,
-            Role::Heading => ns_string!("Heading"),
+            Role::Heading => ns_string!("AXHeading"),
             Role::Iframe => NSAccessibilityGroupRole,
             Role::IframePresentational => NSAccessibilityGroupRole,
             Role::ImeCandidate => NSAccessibilityUnknownRole,
@@ -532,6 +532,8 @@ declare_class!(
             self.resolve(|node| {
                 if let Some(role_description) = node.role_description() {
                     Some(NSString::from_str(role_description))
+                } else if let Some(landmark) = rotor::landmark_role_description(node) {
+                    Some(NSString::from_str(landmark))
                 } else {
                     unsafe { msg_send_id![super(self), accessibilityRoleDescription] }
                 }

@@ -35,6 +35,8 @@ pub const TESTS: &[Test] = tests![
     setting_expanded_asks_the_program_to_expand,
     custom_actions_are_offered_and_performed,
     a_heading_exposes_its_level_as_its_value,
+    a_heading_has_the_role_voiceover_knows,
+    a_landmark_says_what_kind_it_is,
     an_outline_lists_every_visible_row,
     outline_rows_know_what_they_disclose,
     the_root_offers_rotors_for_what_the_window_has,
@@ -584,4 +586,29 @@ fn only_tables_answer_for_columns() {
     assert!(allowed("table"));
     assert!(!allowed("more"));
     assert!(columns(&fixture.find("more")).is_empty());
+}
+
+fn string(element: &NSObject, read: impl Fn(&NSObject) -> Option<Id<NSString>>) -> String {
+    read(element).map(|s| s.to_string()).unwrap_or_default()
+}
+
+fn a_heading_has_the_role_voiceover_knows() {
+    // VoiceOver says "heading level N" only for AXHeading.
+    let fixture = Fixture::new();
+    let role = string(&fixture.find("heading"), |e| unsafe {
+        msg_send_id![e, accessibilityRole]
+    });
+    assert_eq!(role, "AXHeading");
+}
+
+fn a_landmark_says_what_kind_it_is() {
+    // AppKit has no description for the landmark subroles, so VoiceOver would say "group".
+    let fixture = Fixture::new();
+    let description = |id: &str| {
+        string(&fixture.find(id), |e| unsafe {
+            msg_send_id![e, accessibilityRoleDescription]
+        })
+    };
+    assert_eq!(description("nav"), "navigation");
+    assert_ne!(description("more"), "navigation");
 }

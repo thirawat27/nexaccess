@@ -59,6 +59,25 @@ fn is_landmark(node: &NodeRef) -> bool {
     }
 }
 
+/// What VoiceOver says a landmark is. AppKit has no role descriptions for the landmark subroles,
+/// so without these a landmark is a "group"; the words are those of Chromium and WebKit.
+pub(crate) fn landmark_role_description(node: &NodeRef) -> Option<&'static str> {
+    if !is_landmark(node) && !matches!(node.role(), Role::Header | Role::Footer) {
+        return None;
+    }
+    Some(match node.role() {
+        Role::Banner | Role::Header => "banner",
+        Role::Complementary => "complementary",
+        Role::ContentInfo | Role::Footer => "content information",
+        Role::Main => "main",
+        Role::Navigation => "navigation",
+        Role::Search => "search",
+        Role::Region => "region",
+        Role::Form => "form",
+        _ => return None,
+    })
+}
+
 fn is_form_control(role: Role) -> bool {
     matches!(
         role,
