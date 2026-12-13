@@ -34,36 +34,40 @@ rustup target add aarch64-apple-darwin
 cargo clippy --workspace --all-targets --target aarch64-apple-darwin -- -D warnings
 ```
 
-## First session on a Mac
+## Checking with VoiceOver
 
-The first version was written and type-checked on Windows. None of it has run yet. In order:
-
-1. **Build and run the tests.** `cargo test --workspace`. The integration tests need the main
-   thread (`harness = false`) and run one at a time. Fix what fails; the most likely places are
-   the `msg_send!` return types in `tests/integration/nexaccess_features.rs`.
+1. **Run the tests.** `cargo test --workspace`. The integration tests need the main thread
+   (`harness = false`) and run one at a time.
 2. **Try it under VoiceOver** with `examples/voiceover-demo`, a winit program patched with the
    shim as in the README, which has one of each of the things below
    (`cargo run --manifest-path examples/voiceover-demo/Cargo.toml`). Turn VoiceOver on with
-   Command-F5, and check:
-   - [ ] A table: VO-arrow keys move by cell; VoiceOver says the row and column, and the header
-         when you move to another column. "Table, 3 rows, 2 columns".
-   - [ ] A merged cell is read once and covers both columns.
-   - [ ] An expandable button says "collapsed"/"expanded"; VO-Space and VO-\ change it.
-   - [ ] A tree: VoiceOver says the level and whether a row is disclosed.
-   - [ ] Custom actions appear in the actions menu (VO-Command-Space) and run.
-   - [ ] A heading says "heading level 2"; VO-Command-H moves between headings.
-   - [ ] An invalid text field says "invalid data".
+   Command-F5. What was heard on macOS 26 for 0.1.0:
+   - [x] A table: VO-arrow keys move by cell, and VoiceOver says the column and row.
+   - [ ] "Table, 3 rows, 2 columns", the header when moving to another column, and "spans 2
+         columns" for the merged cell: Safari says these for a web table, VoiceOver doesn't for
+         ours although the attributes are there.
+   - [x] An expandable button says "collapsed"/"expanded"; VO-Space changes it.
+   - [ ] The new state is announced at once when the button is pressed (it is posted as
+         `AXExpandedChanged`, as Safari does, but VoiceOver says nothing until it comes back).
+   - [ ] A tree: VoiceOver says the level and whether a row is disclosed (not heard yet).
+   - [ ] Custom actions appear in the actions menu (VO-Command-Space) and run (not heard yet;
+         the actions are there, as `ax-dump` shows).
+   - [x] A heading says "heading level 2". VO-Command-H not tried yet.
+   - [x] The navigation landmark says "Site navigation".
+   - [ ] An invalid text field says "invalid data": VoiceOver reads `AXInvalid` only in web
+         content.
    - [ ] The rotor (VO-U) has Headings, Links, Landmarks and Form Controls; choosing an item moves
-         the VoiceOver cursor there, and typing narrows the list.
-   - [ ] Accessibility Inspector (Xcode > Open Developer Tool) shows the new attributes. Without
-         Xcode, `examples/ax-dump` prints them: `swiftc examples/ax-dump/ax-dump.swift -o
-         target/ax-dump && target/ax-dump <pid>`. Whatever runs it needs the Accessibility
-         permission (System Settings > Privacy & Security > Accessibility).
-3. **Watch for double reading.** `accessibilityTitleUIElement` and `accessibilityTitle` both give
-   the label; if VoiceOver reads it twice, drop the title when a title element is given.
-   Checked on macOS 26 with the demo's email field, which has both: VoiceOver reads the label
-   once, so the title stays.
-4. **Add the macOS CI** to the GitHub repository and let it run (`.github/workflows/ci.yml`).
+         the VoiceOver cursor there, and typing narrows the list (not heard yet; the rotors are
+         there).
+   - [x] The label of the email field, which has both `accessibilityTitle` and
+         `accessibilityTitleUIElement`, is read once.
+3. **Read the attributes.** Accessibility Inspector (Xcode > Open Developer Tool) shows them.
+   Without Xcode, `examples/ax-dump` prints the tree (`swiftc examples/ax-dump/ax-dump.swift -o
+   target/ax-dump && target/ax-dump <pid>`) and `examples/ax-check` checks what Voice Control,
+   Zoom and Hover Text need (see the README). Whatever runs them needs the Accessibility
+   permission (System Settings > Privacy & Security > Accessibility).
+4. **Compare with Safari** when VoiceOver says something unexpected: the same thing as HTML in
+   Safari shows what VoiceOver can say and which attributes and notifications it reads.
 
 ## What to do next
 
@@ -81,7 +85,8 @@ Roughly in order of how much they help VoiceOver users:
 ## Releasing
 
 1. Raise the version in `crates/macos/Cargo.toml` and in the shim's dependency, update
-   `CHANGELOG.md`, `NOTICE.md` and the versions in the README.
+   `CHANGELOG.md`, `NOTICE.md` and the versions in the README, and copy `CHANGELOG.md` and
+   `NOTICE.md` into `crates/macos`, which is what goes to crates.io.
 2. Merge that to `main`, tag it (`git tag v0.1.0 && git push origin v0.1.0`) and publish
    `nexaccess-macos` with `cargo publish -p nexaccess-macos`. The shim is never published.
 

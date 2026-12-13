@@ -7,9 +7,9 @@ nexaccess-macos is a fork of `accesskit_macos` 0.27.3 and the macOS sibling of
 [nexaccess](https://github.com/thirawat27/nexaccess) (Linux). It is not affiliated with or endorsed
 by the AccessKit project; bugs in nexaccess-macos belong in this repository, not upstream.
 
-> **Status: 0.1.0, not released yet.** The code builds and passes clippy for
-> `aarch64-apple-darwin`, but it was written on Windows: the integration tests and VoiceOver have
-> not been run yet. See [CONTRIBUTING.md](CONTRIBUTING.md#first-session-on-a-mac).
+> **Status: 0.1.0.** The tests pass on macOS 26 and the features were checked with VoiceOver and
+> the macOS accessibility API on a demo program. Some things VoiceOver does not say yet; they are
+> listed under [Known issues](#known-issues).
 
 ## What it adds
 
@@ -26,9 +26,48 @@ Compared with `accesskit_macos` 0.27.3, with the same Rust API:
 | Invalid input                         | no                            | `AXInvalid` (`true`, `grammar`, `spelling`)                         |
 | Heading level                         | no                            | the level is the heading's value, as in Safari and Chrome           |
 | Rotor (VO-U)                          | no                            | headings, links, landmarks and form controls of the window          |
+| Headings                              | VoiceOver says "Heading"      | "heading level 2" (`AXHeading` role)                                |
+| Landmarks                             | VoiceOver says "group"        | "navigation", "main", "search" and the others                       |
+| Expanding and collapsing told         | no                            | `AXExpandedChanged`; for outline rows, as NSOutlineView             |
+| Attributes listed                     | `AXInvalid` and braille attributes answered but not listed | listed, so assistive technologies find them |
+
+### Beyond VoiceOver
+
+The same information serves the other assistive technologies of macOS:
+
+- **Voice Control** ("Click Details", "Show numbers") needs a name, a frame and `AXPress` for
+  every control.
+- **Zoom** follows the keyboard focus, and **Hover Text** shows the text under the pointer; both
+  need frames and hit testing that finds the element under a point.
+- **Scripts and UI tests** (AppleScript, Hammerspoon, Swift through the AX API) can find and press
+  the controls of the program by name.
+
+[`examples/ax-check`](examples/ax-check/ax-check.swift) checks a running program for these: every
+element has a frame, hit testing at its centre finds it, every control has a name, and everything
+that can be pressed has `AXPress`. It found nothing to fix in the demo.
+
+```sh
+swiftc -O examples/ax-check/ax-check.swift -o target/ax-check && target/ax-check <pid>
+```
+
+The program running it needs the Accessibility permission (System Settings > Privacy & Security >
+Accessibility).
 
 Where a program leaves out `row_index`, `column_index`, spans or counts, they are worked out from
 the tree (see [`table.rs`](crates/macos/src/table.rs)).
+
+## Known issues
+
+Checked with VoiceOver on macOS 26:
+
+- An invalid text field is not announced as "invalid data". `AXInvalid` is there and listed, but
+  VoiceOver reads it only in web content, where Safari gives it through text markers.
+- Pressing an expandable button does not announce the new state at once; VoiceOver says
+  "expanded" or "collapsed" when it comes back to the button.
+- VoiceOver does not say the number of rows and columns of a table, nor that a cell spans two
+  columns, although the attributes are there. It reads tables of native programs that way.
+- The selected state of ListBox items is not reported (from upstream,
+  [AccessKit#520](https://github.com/AccessKit/accesskit/issues/520)).
 
 ## Packages
 

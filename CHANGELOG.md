@@ -3,7 +3,7 @@
 All notable changes to nexaccess-macos are recorded here. The changelog of the upstream release it
 was forked from is kept as `crates/macos/CHANGELOG-upstream.md`.
 
-## Unreleased (0.1.0)
+## 0.1.0 (2026-12-13)
 
 First version, forked from `accesskit_macos` 0.27.3.
 
