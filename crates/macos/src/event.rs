@@ -3,6 +3,8 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 
+// Modified for nexaccess-macos: notifications for expanding and collapsing. See NOTICE.md.
+
 use accesskit::{Live, Role};
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef, TreeChangeHandler};
 use hashbrown::HashSet;
@@ -15,6 +17,7 @@ use crate::{
     context::Context,
     filters::filter,
     node::{NodeWrapper, Value},
+    outline,
 };
 
 // This type is designed to be safe to create on a non-main thread
@@ -287,6 +290,12 @@ impl TreeChangeHandler for EventGenerator {
                     notification: unsafe { NSAccessibilityValueChangedNotification },
                 });
             }
+        }
+        for (node_id, notification) in outline::expanded_notifications(old_node, new_node) {
+            self.events.push(QueuedEvent::Generic {
+                node_id,
+                notification,
+            });
         }
         if old_wrapper.supports_text_ranges()
             && new_wrapper.supports_text_ranges()

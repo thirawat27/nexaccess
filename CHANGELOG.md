@@ -21,6 +21,8 @@ First version, forked from `accesskit_macos` 0.27.3.
 - Custom rotors for the headings, links, landmarks and form controls of a window, in the VoiceOver
   rotor (VO-U). Moving to the next or previous item starts where the VoiceOver cursor is, and
   typing in the rotor narrows the list.
+- Expanding and collapsing are told to assistive technologies: `AXExpandedChanged` as WebKit
+  posts it, and for outline rows the notifications of NSOutlineView.
 - `accessibilityTitleUIElement` for a node labelled by exactly one other node.
 - The `AXInvalid` attribute.
 - A heading's level is its value, so VoiceOver says "heading level 2".

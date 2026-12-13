@@ -49,6 +49,8 @@ modified for nexaccess-macos. In summary:
   attribute; heading levels as values; the `AXHeading` role for headings, where upstream has
   `Heading`; role descriptions for landmarks. `isAccessibilitySelectorAllowed:` answers for all
   of them.
+- `src/event.rs`: notifications when a node expands or collapses (`AXExpandedChanged`, and
+  `AXRowExpanded`, `AXRowCollapsed` and `AXRowCountChanged` for outline rows).
 - `src/context.rs`: `Context::platform_nodes`, a helper, and the column objects of tables.
 - `src/lib.rs`: the `column`, `table`, `outline` and `rotor` modules.
 - Tests: the `nexaccess_features` suite in `tests/integration`.
