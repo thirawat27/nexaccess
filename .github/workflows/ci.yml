@@ -64,8 +64,55 @@ jobs:
           dbus-run-session -- cargo test -p nexaccess-atspi-connection --test a11y_bus -- --ignored --test-threads=1
           dbus-run-session -- cargo test -p nexaccess-atspi-connection --all-features --test a11y_bus -- --ignored --test-threads=1
 
+      - name: Check the forwarding shims
+        run: |
+          cargo check --manifest-path shim/accesskit_unix/Cargo.toml
+          # Empty here, and the patch harmless, where AppKit does not exist.
+          cargo check --manifest-path shim/accesskit_macos/Cargo.toml
+
+      - name: Type-check nexaccess-macos for macOS from Linux
+        run: |
+          rustup target add aarch64-apple-darwin
+          cargo clippy -p nexaccess-macos --all-targets --target aarch64-apple-darwin
+
+  macos:
+    name: Test and clippy (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+          rustc -vV
+
+      - name: Cache cargo registry and target
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.event_name != 'pull_request' }}
+
+      # Only nexaccess-macos: the other packages keep the formatting of their upstream code.
+      - name: Format
+        run: cargo fmt --check -p nexaccess-macos
+
+      - name: Test
+        run: cargo test -p nexaccess-macos
+
+      - name: Clippy
+        run: cargo clippy -p nexaccess-macos --all-targets
+
       - name: Check the forwarding shim
-        run: cargo check --manifest-path shim/accesskit_unix/Cargo.toml
+        run: cargo check --manifest-path shim/accesskit_macos/Cargo.toml
+
+      - name: Minimum Rust version of nexaccess-macos
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          rustup toolchain install "$version" --profile minimal
+          cargo "+$version" check -p nexaccess-macos
 
   msrv:
     name: Minimum Rust version
@@ -141,6 +188,46 @@ jobs:
               echo "::error::$old is still in the dependency tree"; exit 1
             fi
           done
+
+      - name: Build it
+        working-directory: user-app
+        run: cargo check
+
+  patch-macos:
+    # What the README tells users to do on macOS: patch accesskit_macos under accesskit_winit
+    # with the shim, then check that it is used and that it builds.
+    name: Patch accesskit_winit with the macOS shim
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: nexaccess
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Make a program that uses accesskit_winit
+        run: |
+          cargo new --quiet --bin user-app
+          cd user-app
+          cargo add --quiet accesskit_winit
+          cat >> Cargo.toml <<'TOML'
+
+          [patch.crates-io]
+          accesskit_macos = { path = "../nexaccess/shim/accesskit_macos" }
+          TOML
+
+      - name: The patch is used
+        working-directory: user-app
+        run: |
+          cargo tree -i nexaccess-macos --edges normal
+          if cargo tree --prefix none --format '{p}' | grep -E '^accesskit_macos v[0-9.]+$'; then
+            echo "::error::accesskit_macos from crates.io is still in the dependency tree"; exit 1
+          fi
 
       - name: Build it
         working-directory: user-app

@@ -4,6 +4,12 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## nexaccess-macos 0.1.0 - 2026-12-13
+
+The macOS adapter, a fork of `accesskit_macos` 0.27.3, joins the repository; it is released with
+tags `macos-vX.Y.Z`. Its own changelog is [crates/macos/CHANGELOG.md](crates/macos/CHANGELOG.md).
+The other packages are unchanged.
+
 ## 0.3.2 - 2026-12-12
 
 `nexaccess-unix` 0.3.2 and `nexaccess-atspi-adapter` 0.3.1. `nexaccess-unix` itself is

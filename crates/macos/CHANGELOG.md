@@ -1,0 +1,40 @@
+# Changelog
+
+All notable changes to nexaccess-macos are recorded here. The changelog of the upstream release it
+was forked from is kept as `crates/macos/CHANGELOG-upstream.md`.
+
+## 0.1.0 (2026-12-13)
+
+First version, forked from `accesskit_macos` 0.27.3.
+
+### Added
+- Tables: row and column counts, the cell at a column and row, the rows and columns each cell
+  covers, row and column headers, and the index of each row. Indices and spans the program leaves
+  out are worked out from the tree.
+- Table columns: AccessKit has no column nodes, so each column is an object of its own, with the
+  cells that cover it, its header and its frame.
+- Expand and collapse: the expanded state, and setting it from VoiceOver sends `Expand` or
+  `Collapse`. Tree items report whether they are disclosed and their level.
+- Trees are outlines as NSOutlineView shows them: every visible row in one list, at every level,
+  and each row knows the rows it discloses and the row that discloses it.
+- Custom actions in the VoiceOver actions menu, sent to the program as `CustomAction`.
+- Custom rotors for the headings, links, landmarks and form controls of a window, in the VoiceOver
+  rotor (VO-U). Moving to the next or previous item starts where the VoiceOver cursor is, and
+  typing in the rotor narrows the list.
+- Expanding and collapsing are told to assistive technologies: `AXExpandedChanged` as WebKit
+  posts it, and for outline rows the notifications of NSOutlineView.
+- `accessibilityTitleUIElement` for a node labelled by exactly one other node.
+- The `AXInvalid` attribute.
+- A heading's level is its value, so VoiceOver says "heading level 2".
+- The `accesskit_macos` forwarding shim, for `[patch.crates-io]` under `accesskit_winit`.
+- The crate is empty on other systems, so a workspace or program that has it builds everywhere.
+- Lives in the [nexaccess](https://github.com/thirawat27/nexaccess) repository, next to the Linux
+  adapter, and is released with tags `macos-vX.Y.Z`.
+
+### Fixed
+- Headings have the role `AXHeading`. Upstream gives them `Heading`, which VoiceOver doesn't know,
+  so it said "Heading" and never the level.
+- Landmarks say what they are ("Site navigation"); VoiceOver called them all "group".
+- `AXInvalid`, `AXBrailleLabel`, `AXBrailleRoleDescription` and `AXDOMIdentifier` are listed in
+  the attribute names. Upstream answers for them but never lists them, so assistive technologies,
+  which read the names first, never asked.

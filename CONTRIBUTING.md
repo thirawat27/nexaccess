@@ -35,6 +35,78 @@ dbus-run-session -- cargo test -p nexaccess-unix --test a11y_bus -- --ignored
 dbus-run-session -- cargo test -p nexaccess-atspi-connection --test a11y_bus -- --ignored --test-threads=1
 ```
 
+## macOS (`nexaccess-macos`)
+
+The same rules, and:
+
+- The Rust API stays that of `accesskit_macos` 0.27.3, so that `shim/accesskit_macos` keeps working.
+- A file from upstream that you change for the first time gets the "Modified for nexaccess-macos"
+  comment; changes go in [crates/macos/NOTICE.md](crates/macos/NOTICE.md) and
+  [crates/macos/CHANGELOG.md](crates/macos/CHANGELOG.md).
+- A new NSAccessibility method needs a case in `isAccessibilitySelectorAllowed:` and a test in
+  `crates/macos/tests/integration/nexaccess_features.rs`.
+- `nexaccess-macos` is formatted with rustfmt, unlike the packages from atspi.
+
+On a Mac:
+
+```sh
+cargo test -p nexaccess-macos
+cargo clippy -p nexaccess-macos --all-targets -- -D warnings
+cargo fmt --check -p nexaccess-macos
+cargo check --manifest-path shim/accesskit_macos/Cargo.toml
+```
+
+Elsewhere you can only type-check it:
+`cargo clippy -p nexaccess-macos --all-targets --target aarch64-apple-darwin`.
+
+### Checking with VoiceOver
+
+1. **Run the tests.** `cargo test -p nexaccess-macos`. The integration tests need the main thread
+   (`harness = false`) and run one at a time.
+2. **Try it under VoiceOver** with `examples/voiceover-demo`, a winit program patched with the
+   shim as in the README, which has one of each of the things below
+   (`cargo run --manifest-path examples/voiceover-demo/Cargo.toml`). Turn VoiceOver on with
+   Command-F5. What was heard on macOS 26 for 0.1.0:
+   - [x] A table: VO-arrow keys move by cell, and VoiceOver says the column and row.
+   - [ ] "Table, 3 rows, 2 columns", the header when moving to another column, and "spans 2
+         columns" for the merged cell: Safari says these for a web table, VoiceOver doesn't for
+         ours although the attributes are there.
+   - [x] An expandable button says "collapsed"/"expanded"; VO-Space changes it.
+   - [ ] The new state is announced at once when the button is pressed (it is posted as
+         `AXExpandedChanged`, as Safari does, but VoiceOver says nothing until it comes back).
+   - [ ] A tree: VoiceOver says the level and whether a row is disclosed (not heard yet).
+   - [ ] Custom actions appear in the actions menu (VO-Command-Space) and run (not heard yet;
+         the actions are there, as `ax-dump` shows).
+   - [x] A heading says "heading level 2". VO-Command-H not tried yet.
+   - [x] The navigation landmark says "Site navigation".
+   - [ ] An invalid text field says "invalid data": VoiceOver reads `AXInvalid` only in web
+         content.
+   - [ ] The rotor (VO-U) has Headings, Links, Landmarks and Form Controls; choosing an item moves
+         the VoiceOver cursor there, and typing narrows the list (not heard yet; the rotors are
+         there).
+   - [x] The label of the email field, which has both `accessibilityTitle` and
+         `accessibilityTitleUIElement`, is read once.
+3. **Read the attributes.** Accessibility Inspector (Xcode > Open Developer Tool) shows them.
+   Without Xcode, `examples/ax-dump` prints the tree (`swiftc examples/ax-dump/ax-dump.swift -o
+   target/ax-dump && target/ax-dump <pid>`) and `examples/ax-check` checks what Voice Control,
+   Zoom and Hover Text need (see the README). Whatever runs them needs the Accessibility
+   permission (System Settings > Privacy & Security > Accessibility).
+4. **Compare with Safari** when VoiceOver says something unexpected: the same thing as HTML in
+   Safari shows what VoiceOver can say and which attributes and notifications it reads.
+
+### What to do next on macOS
+
+Roughly in order of how much they help VoiceOver users:
+
+- **Selected cells** (`accessibilitySelectedCells`) and row selection in grids.
+- **More relations**: `described_by`, `details`, `error_message`, `flow_to` through the
+  `AXLinkedUIElements` and `AXDetailsElements` attributes.
+- **Text editing**: insert and delete through `setAccessibilityValue:` and
+  `setAccessibilitySelectedText:`.
+- **Live regions**: `AXARIALive`, `AXARIAAtomic` and announcements for updates.
+- **objc2 0.6**: upstream uses objc2 0.5 and objc2-app-kit 0.2. Moving to 0.6 / 0.3 removes the
+  `downcast_ref` copy in `node.rs`, but touches every `declare_class!`; do it in its own change.
+
 ## Releasing
 
 1. Raise the version of each package that changed, in its `Cargo.toml` and where others depend on
@@ -42,6 +114,9 @@ dbus-run-session -- cargo test -p nexaccess-atspi-connection --test a11y_bus -- 
    READMEs.
 2. Merge that to `main`.
 3. Tag it with the version of `nexaccess-unix` and push the tag: `git tag v0.3.0 && git push origin v0.3.0`.
+   For a release of `nexaccess-macos` alone, tag it `macos-v` and its version:
+   `git tag macos-v0.1.0 && git push origin macos-v0.1.0`. Its `CHANGELOG.md` and
+   `NOTICE.md` are those in `crates/macos`; the ones at the root are not copied into it.
 
 The release workflow then runs CI and publishes to crates.io every package whose version is not
 there yet. It needs the repository secret `CARGO_REGISTRY_TOKEN`. Started by hand, it does all of

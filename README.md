@@ -1,14 +1,22 @@
 # nexaccess
 
-The Linux accessibility adapter for [AccessKit](https://accesskit.dev/) programs, with more of
-AT-SPI than the original, on [zbus](https://crates.io/crates/zbus) 6.
+Accessibility adapters for [AccessKit](https://accesskit.dev/) programs (egui, winit, Bevy and the
+others), with more than the originals:
+
+- **Linux**: `nexaccess-unix`, with more of AT-SPI than `accesskit_unix`, on
+  [zbus](https://crates.io/crates/zbus) 6, for Orca.
+- **macOS**: `nexaccess-macos`, with more of NSAccessibility than `accesskit_macos`, for VoiceOver,
+  Voice Control, Zoom and the other assistive technologies of macOS. See [macOS](#macos).
+
+Both have the Rust API of the AccessKit adapter they replace, so a program that uses
+`accesskit_winit` or eframe gets them with a `[patch.crates-io]` and no change to its code.
 
 nexaccess started as a fork of `accesskit_unix` and `atspi` and is now a project of its own, with
 its own features and releases. It is here to stay, also when the upstream crates move to zbus 6.
 It is not affiliated with or endorsed by the AccessKit project or the Odilia project (atspi); bugs
 in nexaccess belong in this repository, not upstream.
 
-## What it adds
+## What it adds on Linux
 
 Compared with `accesskit_unix` 0.24.2, with the same Rust API:
 
@@ -51,6 +59,7 @@ that uses `accesskit_winit` on Linux pulls them in. nexaccess began as the same 
 | `nexaccess-atspi-common`  | `atspi-common` 0.13.0           |
 | `nexaccess-atspi-connection` | `atspi-connection` 0.14.0    |
 | `nexaccess-atspi-proxies` | `atspi-proxies` 0.13.0          |
+| `nexaccess-macos`         | `accesskit_macos` 0.27.3        |
 
 `nexaccess-unix` has the public API and features of `accesskit_unix` 0.24.2, plus
 [`set_clipboard`](crates/unix/README.md#copy-cut-and-paste): `async-io`
@@ -96,10 +105,82 @@ cargo tree -i zbus_names    # same
 
 CI runs these steps on a fresh program that uses `accesskit_winit`, on every change.
 
+### On Linux and macOS at once
+
+Patch both from the same tag; each shim is empty on the other systems:
+
+```toml
+[patch.crates-io]
+accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "macos-v0.1.0" }
+accesskit_macos = { git = "https://github.com/thirawat27/nexaccess", tag = "macos-v0.1.0" }
+```
+
+## macOS
+
+`nexaccess-macos` is a fork of `accesskit_macos` 0.27.3 with the same Rust API. Use
+`nexaccess_macos::Adapter` (or `SubclassingAdapter`) where you would use the `accesskit_macos`
+ones, or patch it in under `accesskit_winit` and eframe:
+
+```toml
+[patch.crates-io]
+accesskit_macos = { git = "https://github.com/thirawat27/nexaccess", tag = "macos-v0.1.0" }
+```
+
+Cargo then builds the forwarding shim [`shim/accesskit_macos`](shim/accesskit_macos) (version
+0.27.3, re-exports `nexaccess-macos`) wherever `accesskit_macos` 0.27 was asked for. Check it with
+`cargo tree -i nexaccess-macos --target aarch64-apple-darwin`. Directly:
+
+```toml
+[target.'cfg(target_os = "macos")'.dependencies]
+nexaccess-macos = "0.1"
+```
+
+### What it adds on macOS
+
+| For VoiceOver                         | `accesskit_macos` 0.27.3      | nexaccess-macos                                                     |
+|---------------------------------------|-------------------------------|---------------------------------------------------------------------|
+| Tables (`Table`, `Grid`, `TreeGrid`)  | rows of selectable lists only | rows, columns, row and column count, cell at a column and row, cell spans, row and column headers |
+| Row position                          | no                            | `accessibilityIndex`                                                |
+| Expand and collapse                   | no                            | `isAccessibilityExpanded`, setting it sends `Expand` / `Collapse`, notifications when it changes |
+| Tree items                            | first level only, no disclosure | every visible row, disclosed state and level, disclosed rows both ways |
+| Custom actions                        | no                            | in the VoiceOver actions menu (VO-Command-Space), sent as `CustomAction` |
+| Label relation                        | no                            | `accessibilityTitleUIElement` from `labelled_by`                    |
+| Invalid input                         | answered, not listed          | `AXInvalid` (`true`, `grammar`, `spelling`), listed                 |
+| Headings                              | VoiceOver says "Heading"      | "heading level 2" (`AXHeading` role, level as value)                |
+| Landmarks                             | VoiceOver says "group"        | "navigation", "main", "search" and the others                       |
+| Rotor (VO-U)                          | no                            | headings, links, landmarks and form controls of the window          |
+
+Where a program leaves out `row_index`, `column_index`, spans or counts, they are worked out from
+the tree (see [`table.rs`](crates/macos/src/table.rs)). [crates/macos/NOTICE.md](crates/macos/NOTICE.md)
+lists every change from upstream.
+
+The same information serves the other assistive technologies of macOS: **Voice Control** ("Click
+Details", "Show numbers") needs a name, a frame and `AXPress` for every control; **Zoom** and
+**Hover Text** need frames and hit testing; **scripts and UI tests** (AppleScript, Hammerspoon,
+Swift through the AX API) find and press controls by name.
+[`examples/ax-check`](examples/ax-check/ax-check.swift) checks a running program for all of these
+(`swiftc -O examples/ax-check/ax-check.swift -o target/ax-check && target/ax-check <pid>`; the
+program running it needs the Accessibility permission). [`examples/voiceover-demo`](examples/voiceover-demo)
+is a winit program with one of everything, to try with VoiceOver.
+
+### Known issues on macOS
+
+Checked with VoiceOver on macOS 26:
+
+- An invalid text field is not announced as "invalid data". `AXInvalid` is there and listed, but
+  VoiceOver reads it only in web content, where Safari gives it through text markers.
+- Pressing an expandable button does not announce the new state at once; VoiceOver says
+  "expanded" or "collapsed" when it comes back to the button.
+- VoiceOver does not say the number of rows and columns of a table, nor that a cell spans two
+  columns, although the attributes are there.
+- The selected state of ListBox items is not reported (from upstream,
+  [AccessKit#520](https://github.com/AccessKit/accesskit/issues/520)).
+
 ## Platform support
 
-The adapter talks to AT-SPI over D-Bus, so it only does something on Linux and the BSDs, like
-upstream. The workspace builds on any target; CI tests it on Linux.
+`nexaccess-unix` talks to AT-SPI over D-Bus, so it only does something on Linux and the BSDs;
+`nexaccess-macos` only on macOS, and it is empty elsewhere. The workspace builds on any target;
+CI tests it on Linux and on macOS.
 
 ## Licence
 
@@ -109,6 +190,8 @@ copyright header.
 - `nexaccess-unix` and `nexaccess-atspi-adapter`: MIT OR Apache-2.0 (AccessKit), with parts of
   `nexaccess-atspi-adapter` derived from Chromium under a BSD-3-Clause licence
   ([`LICENSE.chromium`](crates/atspi-adapter/LICENSE.chromium)).
+- `nexaccess-macos`: MIT OR Apache-2.0 (AccessKit), with parts of `node.rs` derived from Chromium
+  under a BSD-3-Clause licence ([`LICENSE.chromium`](crates/macos/LICENSE.chromium)).
 - `nexaccess-atspi`, `nexaccess-atspi-common`, `nexaccess-atspi-connection`,
   `nexaccess-atspi-proxies`: Apache-2.0 OR MIT
   (atspi).

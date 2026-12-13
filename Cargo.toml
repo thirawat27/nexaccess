@@ -7,9 +7,10 @@ members = [
     "crates/atspi",
     "crates/atspi-adapter",
     "crates/unix",
+    "crates/macos",
 ]
 # The forwarding shim is a separate package with its own manifest; it must not join this workspace.
-exclude = ["shim"]
+exclude = ["shim", "examples"]
 
 [workspace.package]
 repository = "https://github.com/thirawat27/nexaccess"
