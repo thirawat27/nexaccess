@@ -89,7 +89,12 @@ impl State {
         let target = request.target_node;
         let mut describe = format!("{:?} on node {}", request.action, target.0);
         match (request.action, &request.data) {
-            (Action::Focus, _) => self.focus = target,
+            (Action::Focus, _) => {
+                // Not told in "Last action": VoiceOver moves the focus with its cursor, and the
+                // live region would then speak over everything VoiceOver says.
+                self.focus = target;
+                return true;
+            }
             (Action::Expand | Action::Collapse | Action::Click, _) => {
                 let expand = match request.action {
                     Action::Expand => Some(true),
@@ -106,6 +111,8 @@ impl State {
                     }
                 };
                 *flag = expand.unwrap_or(!*flag);
+                // The new state is what VoiceOver should say, not "Last action".
+                return true;
             }
             (Action::CustomAction, Some(ActionData::CustomAction(id))) => {
                 let name = CUSTOM_ACTIONS
