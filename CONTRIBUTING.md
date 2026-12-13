@@ -87,8 +87,16 @@ Roughly in order of how much they help VoiceOver users:
 1. Raise the version in `crates/macos/Cargo.toml` and in the shim's dependency, update
    `CHANGELOG.md`, `NOTICE.md` and the versions in the README, and copy `CHANGELOG.md` and
    `NOTICE.md` into `crates/macos`, which is what goes to crates.io.
-2. Merge that to `main`, tag it (`git tag v0.1.0 && git push origin v0.1.0`) and publish
-   `nexaccess-macos` with `cargo publish -p nexaccess-macos`. The shim is never published.
+2. Merge that to `main` and push a tag for it (`git tag v0.1.0 && git push origin v0.1.0`). The
+   release workflow (`.github/workflows/release.yml`) checks the tag against the version, runs the
+   checks, publishes `nexaccess-macos` to crates.io and makes the GitHub release from the
+   CHANGELOG. The shim is never published.
+
+   crates.io access: for the first release, put a crates.io API token in the repository secret
+   `CARGO_REGISTRY_TOKEN`. Once the crate exists, set up trusted publishing on crates.io (the
+   crate's Settings > Trusted Publishing: this repository, workflow `release.yml`, environment
+   `release`) and delete the secret; the workflow then needs no token. Protect the `release`
+   environment in the repository settings to have each release approved before it publishes.
 
 ## Licence of contributions
 
