@@ -3,8 +3,10 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 
-use accesskit::{Color, Point, Rect};
-use accesskit_consumer::{NodeRef, TextPosition, TextRange};
+// Modified for nexaccess-macos: views without a window, and text runs without text. See NOTICE.md.
+
+use accesskit::{Color, Point, Rect, Role};
+use accesskit_consumer::{FilterResult, NodeRef, TextPosition, TextRange};
 use objc2::encode::{Encoding, RefEncode};
 use objc2::{msg_send, rc::Id, runtime::AnyObject};
 use objc2_app_kit::*;
@@ -29,14 +31,43 @@ pub(crate) fn to_ns_range(range: &TextRange) -> NSRange {
 
 pub(crate) fn to_ns_range_for_character(pos: &TextPosition) -> NSRange {
     let mut range = pos.to_degenerate_range();
-    if !pos.is_document_end() {
-        range.set_end(pos.forward_to_character_end());
+    // The character may be after runs without text, where there is none to move over.
+    let mut start = *pos;
+    while !start.is_document_end() {
+        let next = start.biased_to_start();
+        if next == start {
+            range.set_end(start.forward_to_character_end());
+            break;
+        }
+        start = next;
     }
     to_ns_range(&range)
 }
 
-pub(crate) fn from_ns_point(view: &NSView, node: &NodeRef, point: NSPoint) -> Point {
-    let window = view.window().unwrap();
+/// The index of the line that `pos`, a position in the text of `node`, is on. A run without text
+/// counts as a line if it is alone on one, as it does in `NodeRef::line_range_from_index`.
+///
+/// `TextPosition::to_line_index` never returns if there are such runs.
+pub(crate) fn line_index(node: &NodeRef, pos: &TextPosition) -> usize {
+    let root_id = node.id();
+    let run = pos.inner_node();
+    let starts_line = |run: &NodeRef| run.data().previous_on_line().is_none();
+    let earlier = run
+        .preceding_filtered_siblings(move |node| {
+            if node.id() == root_id || node.role() == Role::TextRun {
+                FilterResult::Include
+            } else {
+                FilterResult::ExcludeNode
+            }
+        })
+        .filter(starts_line)
+        .count();
+    (earlier + usize::from(starts_line(run))).saturating_sub(1)
+}
+
+/// `None` if the view has no window, and so no place on the screen.
+pub(crate) fn from_ns_point(view: &NSView, node: &NodeRef, point: NSPoint) -> Option<Point> {
+    let window = view.window()?;
     let point = window.convertPointFromScreen(point);
     let point = view.convertPoint_fromView(point, None);
     // AccessKit coordinates are in physical (DPI-dependent) pixels, but
@@ -51,11 +82,14 @@ pub(crate) fn from_ns_point(view: &NSView, node: &NodeRef, point: NSPoint) -> Po
             (view_bounds.size.height - point.y) * factor
         },
     );
-    node.transform().inverse() * point
+    Some(node.transform().inverse() * point)
 }
 
+/// Empty if the view has no window, and so no place on the screen.
 pub(crate) fn to_ns_rect(view: &NSView, rect: Rect) -> NSRect {
-    let window = view.window().unwrap();
+    let Some(window) = view.window() else {
+        return NSRect::ZERO;
+    };
     // AccessKit coordinates are in physical (DPI-dependent)
     // pixels, but macOS expects logical (DPI-independent)
     // coordinates here.
@@ -76,7 +110,6 @@ pub(crate) fn to_ns_rect(view: &NSView, rect: Rect) -> NSRect {
         },
     };
     let rect = view.convertRect_toView(rect, None);
-    let window = view.window().unwrap();
     window.convertRectToScreen(rect)
 }
 

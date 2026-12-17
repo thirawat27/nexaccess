@@ -43,7 +43,8 @@ pub trait EventProperties {
 	fn sender(&self) -> UniqueName<'_>;
 	fn path(&self) -> ObjectPath<'_>;
 	fn object_ref(&self) -> ObjectRef<'_> {
-		ObjectRef::new(self.sender(), self.path())
+		// Not `ObjectRef::new`: a signal from the null path has a sender all the same.
+		ObjectRef::Borrowed { name: self.sender(), path: self.path() }
 	}
 }
 
@@ -238,4 +239,28 @@ pub trait MessageConversion<'a>: DBusProperties {
 
 	/// The body of the object.
 	fn body(&self) -> Self::Body<'_>;
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	struct NullPathEvent;
+
+	impl EventProperties for NullPathEvent {
+		fn sender(&self) -> UniqueName<'_> {
+			UniqueName::from_static_str_unchecked(":1.23")
+		}
+		fn path(&self) -> ObjectPath<'_> {
+			ObjectPath::from_static_str_unchecked("/org/a11y/atspi/null")
+		}
+	}
+
+	// This is where an event came from, and that has a name whatever the path is.
+	#[test]
+	fn object_ref_keeps_the_sender_on_the_null_path() {
+		let object_ref = NullPathEvent.object_ref();
+		assert_eq!(object_ref.name_as_str(), Some(":1.23"));
+		assert_eq!(object_ref.path_as_str(), "/org/a11y/atspi/null");
+	}
 }

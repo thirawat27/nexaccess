@@ -90,6 +90,11 @@ All packages
   deleting text. `node.rs`, `adapter.rs` and `context.rs` call them.
 - New files `hypertext.rs`, `multi_selection.rs` and `sentences.rs`: links in text, selecting all
   items, rows or columns, and text by sentence (with `unicode-segmentation`).
+- New file `paragraphs.rs`: text by paragraph, which no longer uses the search of
+  `accesskit_consumer` that does not end if it meets a text run without text.
+- `TextAttributesChanged` events, from AccessKit commit `c186b6f`; `text_attributes.rs` is that
+  of the commit, with the neighbours of a text run found through the public API of
+  `accesskit_consumer` 0.39. `phf` is no longer needed.
 - Children are compared through sets instead of one by one.
 
 `nexaccess-unix`

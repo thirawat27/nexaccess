@@ -3,6 +3,8 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 
+// Modified for nexaccess-macos: no hit test without a window. See NOTICE.md.
+
 use crate::{
     context::{ActionHandlerNoMut, ActionHandlerWrapper, Context},
     event::{EventGenerator, QueuedEvents, focus_event},
@@ -288,7 +290,9 @@ impl Adapter {
         let tree = context.tree.borrow();
         let state = tree.state();
         let root = state.root();
-        let point = from_ns_point(&view, &root, point);
+        let Some(point) = from_ns_point(&view, &root, point) else {
+            return null_mut();
+        };
         let node = root.node_at_point(point, &filter).unwrap_or(root);
         Id::autorelease_return(context.get_or_create_platform_node(node.id())) as *mut _
     }

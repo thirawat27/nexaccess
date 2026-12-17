@@ -92,6 +92,14 @@ async fn peers_come_and_go() {
 
 	// Somebody who never answers must not keep the others from becoming peers.
 	let _silent = Builder::address(bus.as_str()).build().await.unwrap();
+	// Nor must somebody with a socket that nobody looks after.
+	let stuck = directory.join("stuck");
+	let _unattended = UnixListener::bind(&stuck).unwrap();
+	let _stuck = Builder::address(bus.as_str())
+		.serve_at(ROOT, Application(format!("unix:path={}", stuck.display())))
+		.build()
+		.await
+		.unwrap();
 	let first = application(&bus, &directory, 1).await;
 	let second = application(&bus, &directory, 2).await;
 	let (first_name, second_name) = (bus_name(&first), bus_name(&second));

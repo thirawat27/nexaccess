@@ -31,8 +31,8 @@ use zbus::{
 
 use crate::AtspiResult;
 
-/// How long an application may take to say where its socket is. Without a limit, one that hangs
-/// would keep everybody else waiting too.
+/// How long an application may take to say where its socket is, and then to answer there. Without
+/// a limit, one that hangs would keep everybody else waiting too.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// Represents a peer with the name, path and connection for the P2P peer.
@@ -58,8 +58,8 @@ impl Peer {
 		let address = application.get_application_bus_address().await?;
 		let socket_address = Address::try_from(address.as_str())
 			.map_err(|_| AtspiError::ParseError("Invalid address string"))?;
-		let p2p_connection =
-			Box::pin(Builder::address(socket_address.clone()).p2p().build()).await?;
+		let connection = Builder::address(socket_address.clone()).p2p().build();
+		let p2p_connection = in_time(Box::pin(connection)).await?;
 		Ok(Self { unique_name, well_known_name, socket_address, p2p_connection })
 	}
 
@@ -145,6 +145,19 @@ impl Peer {
 	) -> AtspiResult<AccessibleProxy<'a>> {
 		accessible(&self.p2p_connection, None, path).await
 	}
+}
+
+/// The outcome of `connection`, or an error if it takes longer than [`PROBE_TIMEOUT`].
+async fn in_time(
+	connection: impl Future<Output = zbus::Result<zbus::Connection>>,
+) -> AtspiResult<zbus::Connection> {
+	// Needs no Tokio timer, which the caller's runtime may not have.
+	let runtime = zruntime::SharedRuntime::current()?;
+	let timeout = async {
+		runtime.sleep(PROBE_TIMEOUT).await;
+		Err(AtspiError::Owned("the application does not answer on its socket".into()))
+	};
+	futures_lite::future::or(async { Ok(connection.await?) }, timeout).await
 }
 
 /// The proxy of an object, by default the root, at `destination` unless `conn` leads nowhere else.

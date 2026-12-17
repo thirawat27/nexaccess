@@ -838,6 +838,17 @@ macro_rules! event_test_cases {
 			assert_eq!(specific_event.sender(), generic_event.sender(), "Senders do not match. hint: {hint}");
 			}
 
+			#[test]
+			fn match_rule_names_its_own_signal() {
+				use crate::events::traits::{DBusInterface, DBusMatchRule, DBusMember};
+				let expected = format!(
+					"type='signal',interface='{}',member='{}'",
+					<$ufet>::DBUS_INTERFACE,
+					<$ufet>::DBUS_MEMBER
+				);
+				assert_eq!(<$ufet>::MATCH_RULE_STRING, expected);
+			}
+
 			zbus_message_test_case!($ufet, $qt);
       event_has_matching_xml_definition!($ufet);
 			generic_event_test_case!($ufet);

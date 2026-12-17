@@ -4,6 +4,39 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## 0.4.1 - 2026-12-17
+
+`nexaccess-unix` 0.3.3, `nexaccess-atspi-adapter` 0.4.0, `nexaccess-atspi-common` 0.2.2,
+`nexaccess-atspi-connection` 0.2.1 and `nexaccess-macos` 0.4.1, whose changes are in
+[crates/macos/CHANGELOG.md](crates/macos/CHANGELOG.md). The other packages are unchanged.
+
+### Added
+- `nexaccess-atspi-adapter`, `nexaccess-unix`: `object:text-attributes-changed` is sent when text
+  gets another look, such as bold or a spelling mark, without being changed. From AccessKit
+  (c186b6f). `ObjectEvent` has the new variant `TextAttributesChanged`, so the version of the
+  adapter is 0.4.0.
+- `nexaccess-atspi-adapter`: the current item of a set (`aria_current`) has the state `ACTIVE`
+  (AccessKit #865).
+
+### Fixed
+- `nexaccess-atspi-adapter`: reading by paragraph or by sentence never returned, and the program
+  hung, if the text had a run without text before the position, such as that of a page break.
+- `nexaccess-atspi-adapter`: an item that says how large its set is has that as `setsize`; it was
+  ignored in favour of a count of the container (AccessKit #875).
+- `nexaccess-atspi-adapter`: the largest possible position, level, row or column index no longer
+  panics in a debug build (AccessKit #869).
+- `nexaccess-atspi-common`: reading an object reference with a null path or an empty name panicked;
+  it is now the null reference, or an error.
+- `nexaccess-atspi-common`: `ChildrenChanged` events are sent with `add` and `remove`, as AT-SPI
+  has it, not `insert` and `delete`; the match rule of the document `Reload` event names that
+  event; `object_ref()` of an event with a null path keeps the sender.
+- `nexaccess-atspi-connection`: an application that has a peer-to-peer socket but does not answer
+  on it no longer holds up the others; it is left out after a second (atspi #381).
+
+### Changed
+- The lock files have the newest compatible releases, among them zruntime 0.2.5 and tokio 1.54.2.
+  `nexaccess-atspi-adapter` no longer depends on `phf`.
+
 ## 0.4.0 - 2026-12-13
 
 ### Added

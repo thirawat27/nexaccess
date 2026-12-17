@@ -3,6 +3,23 @@
 All notable changes to nexaccess-macos are recorded here. The changelog of the upstream release it
 was forked from is kept as `crates/macos/CHANGELOG-upstream.md`.
 
+## 0.4.1 (2026-12-17)
+
+The tests run these on macOS, all but the announcements; none has been tried with VoiceOver yet.
+
+### Added
+- Text can be inserted at the selection (`setAccessibilitySelectedText:`), as dictation and text
+  expansion do, in text fields that offer `ReplaceSelectedText` (AccessKit #876).
+
+### Fixed
+- A partly checked checkbox has the value 2; it was read as checked (AccessKit #898).
+- A slider, spin button, progress bar, meter or scroll bar with both a number and a text has the
+  number as its value and the text as its value description; the number was lost (AccessKit #907).
+- A change of the value of a live region is announced, not only one of its label (AccessKit #910).
+- No panic when VoiceOver asks for a position while the view is in no window (AccessKit #889).
+- Text runs without text: asking for the line of a position could hang the program (AccessKit
+  #837, #864), and asking for the character at one could panic (AccessKit #836).
+
 ## 0.4.0 (2026-12-13)
 
 First version, forked from `accesskit_macos` 0.27.3. Its version follows that of the nexaccess

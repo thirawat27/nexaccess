@@ -101,8 +101,7 @@ Roughly in order of how much they help VoiceOver users:
 - **Selected cells** (`accessibilitySelectedCells`) and row selection in grids.
 - **More relations**: `described_by`, `details`, `error_message`, `flow_to` through the
   `AXLinkedUIElements` and `AXDetailsElements` attributes.
-- **Text editing**: insert and delete through `setAccessibilityValue:` and
-  `setAccessibilitySelectedText:`.
+- **Text editing**: insert and delete through `setAccessibilityValue:`.
 - **Live regions**: `AXARIALive`, `AXARIAAtomic` and announcements for updates.
 - **objc2 0.6**: upstream uses objc2 0.5 and objc2-app-kit 0.2. Moving to 0.6 / 0.3 removes the
   `downcast_ref` copy in `node.rs`, but touches every `declare_class!`; do it in its own change.

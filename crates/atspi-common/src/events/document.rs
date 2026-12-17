@@ -1,3 +1,5 @@
+// Modified for nexaccess in 2026 (the match rule of `ReloadEvent`; forked from atspi-common 0.13.0). See NOTICE.md.
+
 use crate::events::{DBusInterface, DBusMatchRule, DBusMember, RegistryEventString};
 use crate::object_ref::ObjectRefOwned;
 #[cfg(feature = "zbus")]
@@ -73,7 +75,7 @@ impl_member_interface_registry_string_and_match_rule_for_event!(
 	"Reload",
 	"org.a11y.atspi.Event.Document",
 	"document:reload",
-	"type='signal',interface='org.a11y.atspi.Event.Document',member='LoadStopped'"
+	"type='signal',interface='org.a11y.atspi.Event.Document',member='Reload'"
 );
 
 impl_member_interface_registry_string_and_match_rule_for_event!(

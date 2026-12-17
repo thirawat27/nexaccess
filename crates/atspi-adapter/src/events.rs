@@ -2,6 +2,8 @@
 // Licensed under the Apache License, Version 2.0 (found in
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
+//
+// Modified for nexaccess in 2026 (changes of text attributes; from accesskit c186b6f). See NOTICE.md.
 
 use accesskit_consumer::FullNodeId;
 use atspi_common::{Politeness, Role, State};
@@ -53,6 +55,7 @@ pub enum ObjectEvent {
     PropertyChanged(Property),
     SelectionChanged,
     StateChanged(State, bool),
+    TextAttributesChanged,
     TextInserted {
         start_index: i32,
         length: i32,

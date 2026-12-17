@@ -309,11 +309,17 @@ pub(crate) fn can_be_focused(node: &NodeRef) -> bool {
     filter(node) == FilterResult::Include && node.role() != Role::Window
 }
 
+fn can_replace_selected_text(node: &NodeRef) -> bool {
+    node.supports_text_ranges()
+        && !node.is_read_only()
+        && node.supports_action(Action::ReplaceSelectedText, &filter)
+}
+
 #[derive(PartialEq)]
 pub(crate) enum Value {
-    Bool(bool),
     Number(f64),
     String(String),
+    Toggled(Toggled),
 }
 
 pub(crate) struct NodeWrapper<'a>(pub(crate) &'a NodeRef<'a>);
@@ -353,12 +359,12 @@ impl NodeWrapper<'_> {
 
     pub(crate) fn value(&self) -> Option<Value> {
         if let Some(toggled) = self.0.toggled() {
-            return Some(Value::Bool(toggled != Toggled::False));
+            return Some(Value::Toggled(toggled));
         }
         if self.0.role() == Role::Tab {
             // On Mac, tabs are exposed as radio buttons, and are treated as checkable.
             // Also, `Node::is_selected` is mapped to checked via `accessibilityValue`.
-            return Some(Value::Bool(self.0.is_selected().unwrap_or(false)));
+            return Some(Value::Toggled(self.0.is_selected().unwrap_or(false).into()));
         }
         if label_is_exposed_in_value(self.0.role()) {
             if let Some(label) = self.0.label() {
@@ -371,13 +377,32 @@ impl NodeWrapper<'_> {
                 return Some(Value::Number(level as f64));
             }
         }
-        if let Some(value) = self.0.value() {
-            return Some(Value::String(value));
+        if self.value_description().is_none() {
+            if let Some(value) = self.0.value() {
+                return Some(Value::String(value));
+            }
         }
         if let Some(value) = self.0.numeric_value() {
             return Some(Value::Number(value));
         }
         None
+    }
+
+    /// What VoiceOver reads instead of the number that is the value of such a control, as in
+    /// Chromium and WebKit.
+    pub(crate) fn value_description(&self) -> Option<String> {
+        let has_range = matches!(
+            self.0.role(),
+            Role::Meter
+                | Role::ProgressIndicator
+                | Role::ScrollBar
+                | Role::Slider
+                | Role::SpinButton
+        );
+        if !has_range || self.0.numeric_value().is_none() {
+            return None;
+        }
+        self.0.value()
     }
 
     pub(crate) fn supports_text_ranges(&self) -> bool {
@@ -581,8 +606,13 @@ declare_class!(
             self.resolve(|node| {
                 let wrapper = NodeWrapper(node);
                 wrapper.value().map(|value| match value {
-                    Value::Bool(value) => {
-                        Id::into_super(Id::into_super(NSNumber::new_bool(value)))
+                    Value::Toggled(toggled) => {
+                        let value = match toggled {
+                            Toggled::False => 0,
+                            Toggled::True => 1,
+                            Toggled::Mixed => 2,
+                        };
+                        Id::into_super(Id::into_super(NSNumber::new_i32(value)))
                     }
                     Value::Number(value) => {
                         Id::into_super(Id::into_super(NSNumber::new_f64(value)))
@@ -591,6 +621,15 @@ declare_class!(
                         Id::into_super(NSString::from_str(&value))
                     }
                 })
+            })
+            .flatten()
+        }
+
+        #[method_id(accessibilityValueDescription)]
+        fn value_description(&self) -> Option<Id<NSString>> {
+            self.resolve(|node| {
+                let wrapper = NodeWrapper(node);
+                wrapper.value_description().map(|value| NSString::from_str(&value))
             })
             .flatten()
         }
@@ -814,7 +853,7 @@ declare_class!(
             self.resolve(|node| {
                 if node.supports_text_ranges() {
                     if let Some(pos) = node.text_selection_focus() {
-                        return pos.to_line_index() as _;
+                        return line_index(node, &pos) as _;
                     }
                 }
                 0
@@ -846,7 +885,9 @@ declare_class!(
                 };
 
                 if node.supports_text_ranges() {
-                    let point = from_ns_point(&view, node, point);
+                    let Some(point) = from_ns_point(&view, node, point) else {
+                        return NSRange::new(0, 0);
+                    };
                     let pos = node.text_position_at_point(point);
                     return to_ns_range_for_character(&pos);
                 }
@@ -1005,7 +1046,7 @@ declare_class!(
             self.resolve(|node| {
                 if node.supports_text_ranges() && index >= 0 {
                     if let Some(pos) = node.text_position_from_global_utf16_index(index as _) {
-                        return pos.to_line_index() as _;
+                        return line_index(node, &pos) as _;
                     }
                 }
                 0
@@ -1044,6 +1085,24 @@ declare_class!(
                 NSRange::new(0, 0)
             })
             .unwrap_or_else(|| NSRange::new(0, 0))
+        }
+
+        // Dictation and text expansion insert text this way.
+        #[method(setAccessibilitySelectedText:)]
+        fn set_selected_text(&self, text: &NSString) {
+            self.resolve_with_context(|node, tree, context| {
+                if !can_replace_selected_text(node) {
+                    return;
+                }
+                if let Some((target_node, target_tree)) = tree.state().locate_node(node.id()) {
+                    context.do_action(ActionRequest {
+                        action: Action::ReplaceSelectedText,
+                        target_tree,
+                        target_node,
+                        data: Some(ActionData::Value(text.to_string().into())),
+                    });
+                }
+            });
         }
 
         #[method(setAccessibilitySelectedTextRange:)]
@@ -1607,6 +1666,12 @@ declare_class!(
                     || selector == sel!(setAccessibilitySelectedTextRange:)
                 {
                     return node.supports_text_ranges();
+                }
+                if selector == sel!(setAccessibilitySelectedText:) {
+                    return can_replace_selected_text(node);
+                }
+                if selector == sel!(accessibilityValueDescription) {
+                    return NodeWrapper(node).value_description().is_some();
                 }
                 if selector == sel!(setAccessibilityValue:) {
                     return (node.supports_text_ranges() && !node.is_read_only()) || node.supports_action(Action::SetValue, &filter);

@@ -48,10 +48,14 @@ modified for nexaccess-macos. In summary:
   `nexaccessPerformCustomAction:` method); `accessibilityTitleUIElement`; the `AXInvalid`
   attribute; heading levels as values; the `AXHeading` role for headings, where upstream has
   `Heading`; role descriptions for landmarks; `accessibilityAttributeNames`, which lists the
-  attributes only `accessibilityAttributeValue:` answers for. `isAccessibilitySelectorAllowed:` answers for all
-  of them.
+  attributes only `accessibilityAttributeValue:` answers for; toggles as 0, 1 and 2
+  (`Value::Toggled`, from AccessKit commit `82f3f8e`); `accessibilityValueDescription`;
+  `setAccessibilitySelectedText:`. `isAccessibilitySelectorAllowed:` answers for all of them.
 - `src/event.rs`: notifications when a node expands or collapses (`AXExpandedChanged`, and
-  `AXRowExpanded`, `AXRowCollapsed` and `AXRowCountChanged` for outline rows).
+  `AXRowExpanded`, `AXRowCollapsed` and `AXRowCountChanged` for outline rows), and
+  announcements when the value of a live region changes.
+- `src/util.rs`, `src/adapter.rs`: a view without a window has no place on the screen, where
+  upstream panics; line numbers and the character at a position with text runs without text.
 - `src/context.rs`: `Context::platform_nodes`, a helper, and the column objects of tables.
 - `src/lib.rs`: the `column`, `table`, `outline` and `rotor` modules, and the crate is empty
   on systems other than macOS, where upstream doesn't build; its dependencies are macOS-only

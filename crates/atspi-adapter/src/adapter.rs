@@ -15,6 +15,7 @@ use crate::{
     context::{ActionHandlerNoMut, ActionHandlerWrapper, AppContext, Context},
     filters::filter,
     node::{NodeIdOrRoot, NodeWrapper, PlatformNode, PlatformRoot},
+    text_attributes::{changed_children_differ_from_neighbors, text_attributes_differ},
     util::WindowBounds,
 };
 use accesskit::{ActionHandler, Role, TreeUpdate};
@@ -34,6 +35,7 @@ struct AdapterChangeHandler<'a> {
     added_nodes: HashSet<FullNodeId>,
     removed_nodes: HashSet<FullNodeId>,
     checked_text_change: HashSet<FullNodeId>,
+    text_attributes_changed: HashSet<FullNodeId>,
     selection_changed: HashSet<FullNodeId>,
     /// Whether the relations that nodes declare to each other may not be the same any more.
     relations_changed: bool,
@@ -46,6 +48,7 @@ impl<'a> AdapterChangeHandler<'a> {
             added_nodes: HashSet::new(),
             removed_nodes: HashSet::new(),
             checked_text_change: HashSet::new(),
+            text_attributes_changed: HashSet::new(),
             selection_changed: HashSet::new(),
             relations_changed: false,
         }
@@ -196,6 +199,37 @@ impl<'a> AdapterChangeHandler<'a> {
         }
     }
 
+    fn emit_text_attributes_change_if_needed(&mut self, old_node: &NodeRef, new_node: &NodeRef) {
+        let (old_root, new_root) = if new_node.supports_text_ranges() {
+            (*old_node, *new_node)
+        } else if let Role::TextRun | Role::GenericContainer = new_node.role() {
+            match (
+                old_node.filtered_parent(&filter),
+                new_node.filtered_parent(&filter),
+            ) {
+                (Some(old_parent), Some(new_parent)) => (old_parent, new_parent),
+                _ => return,
+            }
+        } else {
+            return;
+        };
+        if !old_root.supports_text_ranges()
+            || !new_root.supports_text_ranges()
+            || self.text_attributes_changed.contains(&new_root.id())
+        {
+            return;
+        }
+        if text_attributes_differ(old_node, new_node)
+            || (old_node.data().children() != new_node.data().children()
+                && (changed_children_differ_from_neighbors(new_node, old_node, &new_root)
+                    || changed_children_differ_from_neighbors(old_node, new_node, &old_root)))
+        {
+            self.text_attributes_changed.insert(new_root.id());
+            self.adapter
+                .emit_object_event(new_root.id(), ObjectEvent::TextAttributesChanged);
+        }
+    }
+
     fn emit_text_selection_change(&self, old_node: Option<&NodeRef>, new_node: &NodeRef) {
         if !new_node.supports_text_ranges() {
             return;
@@ -284,6 +318,7 @@ impl TreeChangeHandler for AdapterChangeHandler<'_> {
 
     fn node_updated(&mut self, old_node: &NodeRef, new_node: &NodeRef) {
         self.emit_text_change_if_needed(old_node, new_node);
+        self.emit_text_attributes_change_if_needed(old_node, new_node);
         let filter_old = filter(old_node);
         let filter_new = filter(new_node);
         self.relations_changed |=

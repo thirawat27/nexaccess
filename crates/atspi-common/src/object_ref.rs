@@ -6,7 +6,7 @@ use std::hash::{Hash, Hasher};
 #[cfg(test)]
 use zbus_lockstep_macros::validate;
 use zbus::names::{BusName, UniqueName};
-use zbus::{ObjectPath, Structure, Type};
+use zbus::{ObjectPath, Str, Structure, Type};
 
 const NULL_PATH_STR: &str = "/org/a11y/atspi/null";
 const NULL_OBJECT_PATH: &ObjectPath<'static> =
@@ -67,7 +67,7 @@ impl<'o> ObjectRef<'o> {
 		let name: UniqueName<'static> = name.into();
 		let path: ObjectPath<'static> = path.into();
 
-		ObjectRefOwned(ObjectRef::Owned { name, path })
+		from_name_and_path(name, path).into()
 	}
 
 	/// Create a new, borrowed `ObjectRef`.
@@ -93,7 +93,7 @@ impl<'o> ObjectRef<'o> {
 		let name: UniqueName<'o> = name.into();
 		let path: ObjectPath<'o> = path.into();
 
-		ObjectRef::Borrowed { name, path }
+		from_name_and_path(name, path)
 	}
 
 	/// Create a new `ObjectRef`, from `BusName` and `ObjectPath`.
@@ -440,18 +440,7 @@ impl<'de: 'o, 'o> Deserialize<'de> for ObjectRef<'o> {
 					.next_element()?
 					.ok_or_else(|| serde::de::Error::invalid_length(1, &self))?;
 
-				if path == *NULL_OBJECT_PATH {
-					Ok(ObjectRef::Null)
-				} else {
-					assert!(
-						!name.is_empty(),
-						"A non-null ObjectRef requires a name and a path but got: (\"\", {path})"
-					);
-					Ok(ObjectRef::Borrowed {
-						name: UniqueName::try_from(name).map_err(serde::de::Error::custom)?,
-						path,
-					})
-				}
+				from_wire_name_and_path(Str::from(name), path).map_err(serde::de::Error::custom)
 			}
 		}
 
@@ -558,6 +547,7 @@ impl<'m: 'o, 'o> TryFrom<&'m zbus::message::Header<'_>> for ObjectRef<'o> {
 		let path = header.path().ok_or(crate::AtspiError::MissingPath)?;
 		let name = header.sender().ok_or(crate::AtspiError::MissingName)?;
 
+		// Not `new_borrowed`: a signal from the null path has a sender all the same.
 		Ok(ObjectRef::Borrowed { name: name.clone(), path: path.clone() })
 	}
 }
@@ -577,13 +567,38 @@ impl<'m> TryFrom<&'m zbus::message::Header<'_>> for ObjectRefOwned {
 	}
 }
 
+/// The null path makes an [`ObjectRef::Null`], whatever the name is.
+fn from_name_and_path<'a>(name: UniqueName<'a>, path: ObjectPath<'a>) -> ObjectRef<'a> {
+	if path == *NULL_OBJECT_PATH {
+		ObjectRef::Null
+	} else {
+		ObjectRef::Borrowed { name, path }
+	}
+}
+
+/// As [`from_name_and_path`], for a name that may be empty, as that of a null object is.
+fn from_wire_name_and_path<'a>(
+	name: Str<'a>,
+	path: ObjectPath<'a>,
+) -> Result<ObjectRef<'a>, zbus::Error> {
+	if path == *NULL_OBJECT_PATH {
+		return Ok(ObjectRef::Null);
+	}
+	if name.is_empty() {
+		return Err(zbus::Error::Failure(format!(
+			"A non-null ObjectRef requires a name and a path but got: (\"\", {path})"
+		)));
+	}
+	Ok(ObjectRef::Borrowed { name: UniqueName::try_from(name)?, path })
+}
+
 impl<'v> TryFrom<zbus::Variant<'v>> for ObjectRef<'v> {
 	type Error = zbus::Error;
 
 	fn try_from(value: zbus::Variant<'v>) -> Result<Self, Self::Error> {
-		// Relies on the generic `Value` to tuple conversion `(UniqueName, ObjectPath)`.
-		let (name, path): (UniqueName, ObjectPath) = value.try_into()?;
-		Ok(ObjectRef::new_borrowed(name, path))
+		// Not `(UniqueName, ObjectPath)`, as the name of a null object is empty.
+		let (name, path): (Str<'v>, ObjectPath<'v>) = value.try_into()?;
+		from_wire_name_and_path(name, path)
 	}
 }
 
@@ -591,26 +606,22 @@ impl<'v> TryFrom<zbus::Variant<'v>> for ObjectRefOwned {
 	type Error = zbus::Error;
 
 	fn try_from(value: zbus::Variant<'v>) -> Result<Self, Self::Error> {
-		// Relies on the generic `Value` to tuple conversion `(UniqueName, ObjectPath)`.
-		let (name, path): (UniqueName, ObjectPath) = value.try_into()?;
-		Ok(ObjectRef::new_borrowed(name, path).into())
+		ObjectRef::try_from(value).map(Into::into)
 	}
 }
 
 impl TryFrom<zbus::OwnedVariant> for ObjectRef<'static> {
 	type Error = zbus::Error;
 	fn try_from(value: zbus::OwnedVariant) -> Result<Self, Self::Error> {
-		let (name, path): (UniqueName<'static>, ObjectPath<'static>) = value.try_into()?;
-		Ok(ObjectRef::Owned { name, path })
+		let (name, path): (Str<'static>, ObjectPath<'static>) = value.try_into()?;
+		from_wire_name_and_path(name, path).map(ObjectRef::into_owned)
 	}
 }
 
 impl TryFrom<zbus::OwnedVariant> for ObjectRefOwned {
 	type Error = zbus::Error;
 	fn try_from(value: zbus::OwnedVariant) -> Result<Self, Self::Error> {
-		let (name, path): (UniqueName<'static>, ObjectPath<'static>) = value.try_into()?;
-		let obj = ObjectRef::Owned { name, path };
-		Ok(ObjectRefOwned(obj))
+		ObjectRef::try_from(value).map(Into::into)
 	}
 }
 
@@ -648,7 +659,7 @@ impl From<ObjectRefOwned> for zbus::Structure<'_> {
 mod tests {
 	use std::hash::{DefaultHasher, Hash, Hasher};
 
-	use super::ObjectRef;
+	use super::{ObjectRef, ObjectRefOwned};
 	use crate::object_ref::{NULL_OBJECT_PATH, NULL_PATH_STR};
 	use zbus::{names::UniqueName, ObjectPath};
 	use zbus::{wire::serialized::Context, wire::to_bytes, OwnedVariant as OwnedValue, Variant as Value, wire::LE};
@@ -858,17 +869,67 @@ mod tests {
 		assert!(matches!(obj, ObjectRef::Borrowed { .. }));
 	}
 
-	// Check that the Deserialize implementation correctly panics
 	#[test]
-	#[should_panic(
-		expected = r#"A non-null ObjectRef requires a name and a path but got: ("", /org/a11y/atspi/path/007)"#
-	)]
 	fn empty_name_valid_path_object_ref() {
 		let object_ref = ObjectRef::from_static_str_unchecked("", TEST_OBJECT_PATH);
 
 		let ctxt = Context::new(LE, 0);
 		let encoded = to_bytes(ctxt, &object_ref).unwrap();
 
-		let (_obj, _) = encoded.deserialize::<ObjectRef>().unwrap();
+		let err = encoded.deserialize::<ObjectRef>().unwrap_err();
+		assert!(
+			err.to_string().contains(
+				r#"A non-null ObjectRef requires a name and a path but got: ("", /org/a11y/atspi/path/007)"#
+			),
+			"{err}"
+		);
+	}
+
+	#[test]
+	fn constructors_map_the_null_path_to_null() {
+		let name = UniqueName::from_static_str_unchecked(":1.23");
+		assert!(ObjectRef::new_borrowed(name.clone(), NULL_OBJECT_PATH.clone()).is_null());
+		assert!(ObjectRef::new_owned(name, NULL_OBJECT_PATH.clone()).is_null());
+	}
+
+	// Property getters convert replies this way, not through `Deserialize`.
+	#[test]
+	fn values_map_the_null_path_to_null() {
+		let named = || Value::from((":1.23", NULL_OBJECT_PATH));
+		for value in [|| Value::from(ObjectRef::Null), named] {
+			let obj: ObjectRef = value().try_into().unwrap();
+			assert!(obj.is_null());
+			let obj: ObjectRefOwned = value().try_into().unwrap();
+			assert!(obj.is_null());
+
+			let owned = || OwnedValue::try_from(value()).unwrap();
+			let obj: ObjectRef = owned().try_into().unwrap();
+			assert!(obj.is_null());
+			let obj: ObjectRefOwned = owned().try_into().unwrap();
+			assert!(obj.is_null());
+		}
+	}
+
+	#[test]
+	fn values_reject_an_empty_name_on_another_path() {
+		let value = Value::from(("", ObjectPath::from_static_str_unchecked(TEST_OBJECT_PATH)));
+		assert!(ObjectRef::try_from(value).is_err());
+	}
+
+	#[cfg(feature = "zbus")]
+	#[test]
+	fn headers_keep_the_sender_on_the_null_path() {
+		let sender = UniqueName::from_static_str_unchecked(":1.23");
+		let msg = zbus::Message::signal(NULL_PATH_STR, "org.a11y.atspi.Cache", "AddAccessible")
+			.sender(&sender)
+			.build(&())
+			.unwrap();
+		let header = msg.header();
+
+		let object_ref = ObjectRef::try_from(&header).unwrap();
+		assert_eq!(object_ref.name_as_str(), Some(":1.23"));
+		let owned = ObjectRefOwned::try_from(&header).unwrap();
+		assert_eq!(owned.name_as_str(), Some(":1.23"));
+		assert_eq!(owned.path_as_str(), NULL_PATH_STR);
 	}
 }

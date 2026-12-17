@@ -1,7 +1,7 @@
 //! What nexaccess adds to upstream's adapter, seen through its public API.
 
 use accesskit::{
-    Action, ActionData, ActionHandler, ActionRequest, CustomAction, Invalid, Node, NodeId, Rect,
+    Action, ActionData, ActionHandler, ActionRequest, AriaCurrent, CustomAction, Invalid, Node, NodeId, Rect,
     Role,
     TextPosition, TextSelection, TreeId, TreeInfo, TreeUpdate,
 };
@@ -23,6 +23,7 @@ type Registered = HashMap<FullNodeId, InterfaceSet>;
 struct Log {
     registered: Arc<Mutex<Registered>>,
     children: Arc<Mutex<Vec<String>>>,
+    attribute_changes: Arc<Mutex<Vec<u64>>>,
     requests: Arc<Mutex<Vec<ActionRequest>>>,
 }
 
@@ -50,10 +51,13 @@ impl AdapterCallback for Log {
 
     fn emit_event(&self, _: &Adapter, event: Event) {
         if let Event::Object {
-            target: NodeIdOrRoot::Node(_),
+            target: NodeIdOrRoot::Node(target),
             event,
         } = event
         {
+            if let ObjectEvent::TextAttributesChanged = event {
+                self.attribute_changes.lock().unwrap().push(local(target));
+            }
             let mut children = self.children.lock().unwrap();
             match event {
                 ObjectEvent::ChildAdded(index, id) => {
@@ -1014,4 +1018,147 @@ fn what_may_be_copied_and_cut() {
     let input = find(&adapter, 1);
     assert_eq!(input.text_to_copy(0, 3).unwrap(), None);
     assert!(!input.can_edit_text().unwrap());
+}
+
+/// A text input with these runs, each on a line of its own.
+fn lines(runs: &[&str]) -> Vec<(u64, Node)> {
+    let ids: Vec<u64> = (2..).take(runs.len()).collect();
+    let mut nodes = vec![
+        (0, node(Role::Window, &[1])),
+        (1, node(Role::MultilineTextInput, &ids)),
+    ];
+    nodes.extend(ids.into_iter().zip(runs.iter().map(|text| run(text))));
+    nodes
+}
+
+/// Runs without text are what some editors have for a page break or a blank line.
+#[test]
+fn text_with_empty_runs_can_be_read() {
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        const RUNS: [&str; 4] = ["", "a", "b\n", "cd"];
+        let mut layouts: Vec<Vec<&str>> = vec![vec![]];
+        for _ in 0..4 {
+            let longer: Vec<_> = layouts
+                .iter()
+                .flat_map(|layout| RUNS.map(|run| [layout.as_slice(), &[run]].concat()))
+                .collect();
+            layouts.extend(longer);
+            layouts.dedup();
+        }
+        for layout in layouts.iter().filter(|layout| !layout.is_empty()) {
+            let (adapter, _) = adapter(lines(layout));
+            let input = find(&adapter, 1);
+            let length = layout.concat().chars().count() as i32;
+            for offset in 0..=length {
+                for granularity in [
+                    Granularity::Char,
+                    Granularity::Word,
+                    Granularity::Sentence,
+                    Granularity::Line,
+                    Granularity::Paragraph,
+                ] {
+                    let (text, start, end) = input.string_at_offset(offset, granularity).unwrap();
+                    assert!(start <= offset && offset <= end, "{layout:?} {offset}");
+                    assert_eq!(text.chars().count() as i32, end - start);
+                }
+                input.text_attribute_run(offset, true).unwrap();
+            }
+        }
+        done.send(()).unwrap();
+    });
+    finished
+        .recv_timeout(std::time::Duration::from_secs(60))
+        .expect("reading some text takes forever");
+}
+
+#[test]
+fn a_paragraph_goes_on_after_an_empty_run() {
+    let (adapter, _) = adapter(lines(&["Before.\n", "", "After ", "it.\n", ""]));
+    let input = find(&adapter, 1);
+    let paragraph = |offset| input.string_at_offset(offset, Granularity::Paragraph).unwrap();
+    assert_eq!(paragraph(3), ("Before.\n".into(), 0, 8));
+    assert_eq!(paragraph(8), ("After it.\n".into(), 8, 18));
+    assert_eq!(paragraph(15), ("After it.\n".into(), 8, 18));
+    assert_eq!(paragraph(18), (String::new(), 18, 18));
+}
+
+#[test]
+fn the_current_item_is_active() {
+    let mut link = Node::new(Role::Link);
+    let window = || (0, node(Role::Window, &[1]));
+    let (mut adapter, _) = adapter(vec![window(), (1, link.clone())]);
+    assert!(!find(&adapter, 1).state().contains(State::Active));
+    link.set_aria_current(AriaCurrent::Page);
+    adapter.update(update(vec![(1, link.clone())], None));
+    assert!(find(&adapter, 1).state().contains(State::Active));
+    link.set_aria_current(AriaCurrent::False);
+    adapter.update(update(vec![(1, link)], None));
+    assert!(!find(&adapter, 1).state().contains(State::Active));
+}
+
+/// In a tree without groups the sets of the levels differ in size, so each item has its own.
+#[test]
+fn an_items_own_set_size_counts() {
+    let mut tree = node(Role::Tree, &[2, 3]);
+    tree.set_size_of_set(2);
+    let mut own = Node::new(Role::TreeItem);
+    own.set_position_in_set(2);
+    own.set_size_of_set(3);
+    let mut huge = Node::new(Role::TreeItem);
+    huge.set_position_in_set(usize::MAX);
+    let (adapter, _) = adapter(vec![
+        (0, node(Role::Window, &[1])),
+        (1, tree),
+        (2, own),
+        (3, huge),
+    ]);
+    let attributes = find(&adapter, 2).attributes().unwrap();
+    assert_eq!((attributes["posinset"].as_str(), attributes["setsize"].as_str()), ("3", "3"));
+    let attributes = find(&adapter, 3).attributes().unwrap();
+    assert_eq!(attributes["setsize"], "2");
+    assert_eq!(attributes["posinset"], usize::MAX.to_string());
+    assert!(!find(&adapter, 1).attributes().unwrap().contains_key("setsize"));
+}
+
+#[test]
+fn a_change_of_text_attributes_is_told_once() {
+    let italic = |text| {
+        let mut run = run(text);
+        run.set_italic();
+        run
+    };
+    let input = |ids: &[u64]| (1, node(Role::MultilineTextInput, ids));
+    let changes = |log: &Log| std::mem::take(&mut *log.attribute_changes.lock().unwrap());
+    let (mut adapter, log) = adapter(vec![
+        (0, node(Role::Window, &[1])),
+        input(&[2]),
+        (2, run("a word b")),
+    ]);
+    // Typing is not one.
+    adapter.update(update(vec![(2, run("a word by"))], None));
+    adapter.update(update(vec![input(&[2, 3]), (3, run("e"))], None));
+    assert!(changes(&log).is_empty());
+    // Making a word italic splits the run.
+    let split = vec![input(&[2, 3, 4]), (2, run("a ")), (3, italic("word")), (4, run(" b"))];
+    adapter.update(update(split, None));
+    assert_eq!(changes(&log), [1]);
+    adapter.update(update(vec![(3, run("word"))], None));
+    assert_eq!(changes(&log), [1]);
+    adapter.update(update(vec![(3, italic("word"))], None));
+    assert_eq!(changes(&log), [1]);
+    // Undoing it all joins them again.
+    adapter.update(update(vec![input(&[2]), (2, run("a word b"))], None));
+    assert_eq!(changes(&log), [1]);
+    // A run in a container, replaced by another.
+    let link = |id| (5, node(Role::GenericContainer, &[id]));
+    adapter.update(update(vec![input(&[2, 5]), link(6), (6, run("c"))], None));
+    assert!(changes(&log).is_empty());
+    adapter.update(update(vec![link(7), (7, italic("c"))], None));
+    assert_eq!(changes(&log), [1]);
+    // The attributes of the text as a whole.
+    let mut french = node(Role::MultilineTextInput, &[2, 5]);
+    french.set_language("fr");
+    adapter.update(update(vec![(1, french)], None));
+    assert_eq!(changes(&log), [1]);
 }

@@ -68,7 +68,7 @@ pub(crate) fn add_attributes(node: &NodeRef<'_>, attributes: &mut HashMap<&'stat
     }
     if let Some(level) = node.level() {
         // Zero-based in AccessKit, one-based here, like the row and column below.
-        set("level", &(level + 1).to_string());
+        set("level", &level.saturating_add(1).to_string());
     }
     if let Some(class) = node.class_name() {
         set("class", class);
@@ -154,10 +154,10 @@ pub(crate) fn add_attributes(node: &NodeRef<'_>, attributes: &mut HashMap<&'stat
         }
     }
     if let Some(index) = data.row_index() {
-        set("rowindex", &(index + 1).to_string());
+        set("rowindex", &index.saturating_add(1).to_string());
     }
     if let Some(index) = data.column_index() {
-        set("colindex", &(index + 1).to_string());
+        set("colindex", &index.saturating_add(1).to_string());
     }
     if let Some(text) = node.row_index_text() {
         set("rowindextext", text);
@@ -194,6 +194,12 @@ pub(crate) fn add_states(node: &NodeRef<'_>, states: &mut StateSet) {
     }
     if node.role() == Role::DefaultButton {
         states.insert(State::IsDefault);
+    }
+    if node
+        .aria_current()
+        .is_some_and(|current| current != AriaCurrent::False)
+    {
+        states.insert(State::Active);
     }
 }
 

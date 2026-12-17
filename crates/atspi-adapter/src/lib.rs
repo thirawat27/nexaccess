@@ -20,6 +20,7 @@ mod multi_selection;
 mod node;
 mod node_actions;
 mod node_attributes;
+mod paragraphs;
 mod rect;
 mod relations;
 mod sentences;

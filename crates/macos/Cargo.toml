@@ -1,6 +1,6 @@
 [package]
 name = "nexaccess-macos"
-version = "0.4.0"
+version = "0.4.1"
 authors = ["The AccessKit contributors", "Thirawat27"]
 license = "MIT OR Apache-2.0"
 description = "macOS (NSAccessibility) adapter for AccessKit programs, with more of NSAccessibility than accesskit_macos"

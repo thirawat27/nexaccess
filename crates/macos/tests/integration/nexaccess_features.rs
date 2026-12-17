@@ -10,7 +10,7 @@ use std::{cell::RefCell, ffi::c_void, rc::Rc};
 
 use accesskit::{
     Action, ActionData, ActionHandler, ActionRequest, ActivationHandler, CustomAction, Invalid,
-    Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate,
+    Node, NodeId, Rect, Role, Toggled, TreeId, TreeInfo, TreeUpdate,
 };
 use nexaccess_macos::Adapter;
 use objc2::rc::Id;
@@ -21,7 +21,9 @@ use objc2_app_kit::{
     NSAccessibilityCustomRotorSearchDirection, NSAccessibilityCustomRotorSearchParameters,
     NSAccessibilityCustomRotorType,
 };
-use objc2_foundation::{NSArray, NSInteger, NSNumber, NSObject, NSRange, NSString, ns_string};
+use objc2_foundation::{
+    NSArray, NSInteger, NSNumber, NSObject, NSPoint, NSRange, NSRect, NSString, ns_string,
+};
 
 use crate::harness::{Test, tests};
 use crate::util::new_view;
@@ -48,6 +50,11 @@ pub const TESTS: &[Test] = tests![
     a_column_lists_its_cells_and_its_header,
     columns_are_the_same_objects_each_time,
     only_tables_answer_for_columns,
+    a_mixed_checkbox_is_not_a_checked_one,
+    a_slider_has_a_number_and_a_text,
+    text_is_inserted_at_the_selection,
+    lines_are_counted_past_runs_without_text,
+    a_view_without_a_window_has_no_place_on_the_screen,
 ];
 
 const ROOT: NodeId = NodeId(0);
@@ -211,6 +218,10 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with(FullTree)
+    }
+
+    fn with(mut tree: impl ActivationHandler) -> Self {
         let view = new_view();
         let actions = Recorder::default();
         let mut adapter = unsafe {
@@ -220,7 +231,7 @@ impl Fixture {
                 actions.clone(),
             )
         };
-        let children = adapter.view_children(&mut FullTree);
+        let children = adapter.view_children(&mut tree);
         let top = unsafe { &*children }.to_vec_retained();
         Self {
             _view: view,
@@ -634,4 +645,105 @@ fn an_invalid_field_lists_and_answers_ax_invalid() {
         unsafe { msg_send_id![&*input, accessibilityAttributeValue: ns_string!("AXInvalid")] };
     assert_eq!(value.map(|v| v.to_string()).as_deref(), Some("true"));
     assert!(!attribute_names(&fixture.find("more")).contains(&"AXInvalid".to_string()));
+}
+
+/// A window with controls that have values, and a text with a run that has no text.
+struct Controls;
+
+impl ActivationHandler for Controls {
+    fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
+        let toggled = |id, state| {
+            let mut node = node(Role::CheckBox, id, None, &[]);
+            node.set_toggled(state);
+            node
+        };
+        let mut slider = node(Role::Slider, "slider", None, &[]);
+        slider.set_numeric_value(0.8);
+        slider.set_value("80 percent");
+        let runs = [NodeId(11), NodeId(12), NodeId(13)];
+        let mut text = node(Role::MultilineTextInput, "text", None, &runs);
+        text.add_action(Action::ReplaceSelectedText);
+        text.set_bounds(Rect::new(0.0, 0.0, 100.0, 60.0));
+        let run = |text: &str| {
+            let mut run = Node::new(Role::TextRun);
+            run.set_value(text);
+            run.set_character_lengths(vec![1; text.len()]);
+            run
+        };
+        let top = [NodeId(1), NodeId(2), NodeId(3), NodeId(4), NodeId(5)];
+        Some(TreeUpdate {
+            nodes: vec![
+                (ROOT, node(Role::Window, "root", None, &top)),
+                (NodeId(1), toggled("off", Toggled::False)),
+                (NodeId(2), toggled("on", Toggled::True)),
+                (NodeId(3), toggled("mixed", Toggled::Mixed)),
+                (NodeId(4), slider),
+                (NodeId(5), text),
+                (NodeId(11), run("a\n")),
+                (NodeId(12), run("")),
+                (NodeId(13), run("b")),
+            ],
+            tree: Some(TreeInfo::new(ROOT)),
+            tree_id: TreeId::ROOT,
+            focus: ROOT,
+        })
+    }
+}
+
+fn number(element: &NSObject) -> f64 {
+    let value: Option<Id<AnyObject>> = unsafe { msg_send_id![element, accessibilityValue] };
+    let value = value.expect("a value");
+    let number: &NSNumber = unsafe { &*(Id::as_ptr(&value) as *const NSNumber) };
+    number.doubleValue()
+}
+
+fn a_mixed_checkbox_is_not_a_checked_one() {
+    let fixture = Fixture::with(Controls);
+    let values = ["off", "on", "mixed"].map(|id| number(&fixture.find(id)));
+    assert_eq!(values, [0.0, 1.0, 2.0]);
+}
+
+fn a_slider_has_a_number_and_a_text() {
+    let fixture = Fixture::with(Controls);
+    let slider = fixture.find("slider");
+    assert_eq!(number(&slider), 0.8);
+    let text = string(&slider, |e| unsafe {
+        msg_send_id![e, accessibilityValueDescription]
+    });
+    assert_eq!(text, "80 percent");
+}
+
+fn text_is_inserted_at_the_selection() {
+    let fixture = Fixture::with(Controls);
+    let text = fixture.find("text");
+    let _: () = unsafe { msg_send![&*text, setAccessibilitySelectedText: ns_string!("hello")] };
+    let requests = fixture.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].action, Action::ReplaceSelectedText);
+    assert_eq!(requests[0].data, Some(ActionData::Value("hello".into())));
+    // The slider has no text to replace.
+    let slider = fixture.find("slider");
+    let _: () = unsafe { msg_send![&*slider, setAccessibilitySelectedText: ns_string!("no")] };
+    assert_eq!(fixture.requests().len(), 1);
+}
+
+fn lines_are_counted_past_runs_without_text() {
+    let fixture = Fixture::with(Controls);
+    let text = fixture.find("text");
+    let line = |index: NSInteger| -> NSInteger {
+        unsafe { msg_send![&*text, accessibilityLineForIndex: index] }
+    };
+    assert_eq!([line(0), line(1), line(2)], [0, 0, 2]);
+    let range: NSRange = unsafe { msg_send![&*text, accessibilityRangeForLine: 2 as NSInteger] };
+    assert_eq!(range, NSRange::new(2, 1));
+}
+
+fn a_view_without_a_window_has_no_place_on_the_screen() {
+    let fixture = Fixture::with(Controls);
+    let text = fixture.find("text");
+    let frame: NSRect = unsafe { msg_send![&*text, accessibilityFrame] };
+    assert_eq!(frame, NSRect::ZERO);
+    let point = NSPoint::new(1.0, 1.0);
+    let range: NSRange = unsafe { msg_send![&*text, accessibilityRangeForPosition: point] };
+    assert_eq!(range, NSRange::new(0, 0));
 }

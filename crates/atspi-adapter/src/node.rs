@@ -33,7 +33,7 @@ use crate::{
     node_actions, node_attributes,
     relations::relations,
     table::{is_cell, is_table},
-    text_attributes::ATTRIBUTE_GETTERS,
+    text_attributes::{text_attribute, text_attributes},
     util::*,
 };
 
@@ -400,12 +400,19 @@ impl NodeWrapper<'_> {
     }
 
     fn position_in_set(&self) -> Option<String> {
-        self.0.position_in_set().map(|p| (p + 1).to_string())
+        self.0
+            .position_in_set()
+            .map(|p| p.saturating_add(1).to_string())
     }
 
     fn size_of_set(&self) -> Option<String> {
-        self.0
-            .size_of_set_from_container(&filter)
+        // In a tree without groups every level is a set of its own, so the items say how large it
+        // is. On any other node this is about what is in it.
+        let is_item = self.0.is_item_like() || self.0.role() == Role::Row;
+        is_item
+            .then(|| self.0.size_of_set())
+            .flatten()
+            .or_else(|| self.0.size_of_set_from_container(&filter))
             .map(|s| s.to_string())
     }
 
@@ -1509,10 +1516,7 @@ impl PlatformNode {
     pub fn text_attribute_value(&self, offset: i32, attribute_name: &str) -> Result<String> {
         self.resolve_for_text(|node| {
             let pos = text_position_from_offset(&node, offset).ok_or(Error::IndexOutOfRange)?;
-            Ok(ATTRIBUTE_GETTERS
-                .get(attribute_name)
-                .and_then(|getter| (*getter)(pos.inner_node()))
-                .unwrap_or_default())
+            Ok(text_attribute(pos.inner_node(), attribute_name).unwrap_or_default())
         })
     }
 
@@ -1524,15 +1528,7 @@ impl PlatformNode {
     }
 
     pub fn default_text_attributes(&self) -> Result<HashMap<&'static str, String>> {
-        self.resolve_for_text(|node| {
-            let mut result = HashMap::with_capacity(ATTRIBUTE_GETTERS.len());
-            for (name, getter) in ATTRIBUTE_GETTERS.entries() {
-                if let Some(value) = (*getter)(&node) {
-                    result.insert(*name, value);
-                }
-            }
-            Ok(result)
-        })
+        self.resolve_for_text(|node| Ok(text_attributes(&node, None)))
     }
 
     pub fn character_extents(&self, offset: i32, coord_type: CoordType) -> Result<AtspiRect> {
@@ -1685,18 +1681,7 @@ impl PlatformNode {
     ) -> Result<(HashMap<&'static str, String>, i32, i32)> {
         self.resolve_for_text(|node| {
             let pos = text_position_from_offset(&node, offset).ok_or(Error::IndexOutOfRange)?;
-            let mut result = HashMap::with_capacity(ATTRIBUTE_GETTERS.len());
-            for (name, getter) in ATTRIBUTE_GETTERS.entries() {
-                if let Some(value) = (*getter)(pos.inner_node()) {
-                    if !include_defaults
-                        && let Some(default) = (*getter)(&node)
-                        && value == default
-                    {
-                        continue;
-                    }
-                    result.insert(*name, value);
-                }
-            }
+            let result = text_attributes(pos.inner_node(), (!include_defaults).then_some(&node));
             let start = if pos.is_format_start() {
                 pos
             } else {

@@ -243,6 +243,22 @@ impl From<Property> for OwnedValue {
 }
 
 #[cfg(test)]
+mod test_children_changed {
+	use super::{ChildrenChangedEvent, EventBodyOwned};
+	use crate::Operation;
+
+	// The words of at-spi2-core; only text changes say "insert" and "delete".
+	#[test]
+	fn children_are_added_and_removed() {
+		for (operation, kind) in [(Operation::Insert, "add"), (Operation::Delete, "remove")] {
+			let event = ChildrenChangedEvent { operation, ..Default::default() };
+			assert_eq!(EventBodyOwned::from(&event).kind, kind);
+			assert_eq!(EventBodyOwned::from(event).kind, kind);
+		}
+	}
+}
+
+#[cfg(test)]
 mod test_property {
 	use crate::events::object::{Property, PropertyChangeEvent};
 	use crate::events::{EventBody, EventBodyOwned};
@@ -1013,7 +1029,7 @@ impl_event_properties!(ChildrenChangedEvent);
 impl From<ChildrenChangedEvent> for EventBodyOwned {
 	fn from(event: ChildrenChangedEvent) -> Self {
 		EventBodyOwned {
-			kind: event.operation.to_string(),
+			kind: children_changed_kind(&event.operation).into(),
 			detail1: event.index_in_parent,
 
 			// `OwnedValue` is constructed from the `crate::ObjectRef`
@@ -1027,10 +1043,18 @@ impl From<ChildrenChangedEvent> for EventBodyOwned {
 	}
 }
 
+/// The words of at-spi2-core here. `Operation` is written in those of text changes.
+fn children_changed_kind(operation: &crate::Operation) -> &'static str {
+	match operation {
+		crate::Operation::Insert => "add",
+		crate::Operation::Delete => "remove",
+	}
+}
+
 impl From<&ChildrenChangedEvent> for EventBodyOwned {
 	fn from(event: &ChildrenChangedEvent) -> Self {
 		EventBodyOwned {
-			kind: event.operation.to_string(),
+			kind: children_changed_kind(&event.operation).into(),
 			detail1: event.index_in_parent,
 			detail2: i32::default(),
 			// `OwnedValue` is constructed from the `crate::ObjectRef`

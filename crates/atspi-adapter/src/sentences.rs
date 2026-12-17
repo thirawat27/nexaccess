@@ -9,20 +9,15 @@
 use accesskit_consumer::{NodeRef, TextPosition, TextRange};
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::paragraphs::paragraph_around;
+
 /// The sentence at `position`, up to the start of the next one. A paragraph always ends one.
 pub(crate) fn sentence_around<'a>(
     node: &'a NodeRef<'_>,
     position: TextPosition<'a>,
 ) -> Option<TextRange<'a>> {
-    let paragraph_start = if position.is_paragraph_start() {
-        position
-    } else {
-        position.backward_to_paragraph_start()
-    };
-    let mut range = paragraph_start.to_degenerate_range();
-    range.set_end(paragraph_start.forward_to_paragraph_end());
-
-    let first = paragraph_start.to_global_usv_index();
+    let range = paragraph_around(node, position)?;
+    let first = range.start().to_global_usv_index();
     let wanted = position.to_global_usv_index();
     let (mut start, mut end) = (first, first);
     for sentence in range.text().split_sentence_bounds() {

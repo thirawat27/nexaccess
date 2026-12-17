@@ -3,7 +3,8 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 
-// Modified for nexaccess-macos: notifications for expanding and collapsing. See NOTICE.md.
+// Modified for nexaccess-macos: notifications for expanding and collapsing, and
+// announcements of values in live regions. See NOTICE.md.
 
 use accesskit::{Live, Role};
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef, TreeChangeHandler};
@@ -271,11 +272,13 @@ impl TreeChangeHandler for EventGenerator {
             });
         }
         let new_value = new_wrapper.value();
-        if old_wrapper.value() != new_value {
-            if !new_node.is_focused() && new_value.is_some_and(|v| matches!(v, Value::Bool(_))) {
-                // Bool value changed event for the focused node must come last
+        if old_wrapper.value() != new_value
+            || old_wrapper.value_description() != new_wrapper.value_description()
+        {
+            if !new_node.is_focused() && new_value.is_some_and(|v| matches!(v, Value::Toggled(_))) {
+                // Toggled value changed event for the focused node must come last
                 // in order for VoiceOver to announce it. Otherwise, if we raise
-                // bool value changed events for other nodes after this one, VoiceOver
+                // toggled value changed events for other nodes after this one, VoiceOver
                 // will announce them instead.
                 self.events.insert(
                     0,
@@ -306,16 +309,20 @@ impl TreeChangeHandler for EventGenerator {
                 notification: unsafe { NSAccessibilitySelectedTextChangedNotification },
             });
         }
-        if let Some(new_label) = new_wrapper.label() {
-            if new_node.live() != Live::Off
-                && (Some(&new_label) != old_wrapper.label().as_ref()
+        if new_node.live() != Live::Off {
+            let new_label = new_wrapper.label().filter(|label| {
+                Some(label) != old_wrapper.label().as_ref()
                     || new_node.live() != old_node.live()
-                    || old_filter_result != FilterResult::Include)
-            {
-                self.events.push(QueuedEvent::live_region_announcement(
-                    new_label,
-                    new_node.live(),
-                ));
+                    || old_filter_result != FilterResult::Include
+            });
+            let new_value = || {
+                new_node
+                    .value()
+                    .filter(|value| Some(value) != old_node.value().as_ref())
+            };
+            if let Some(text) = new_label.or_else(new_value) {
+                self.events
+                    .push(QueuedEvent::live_region_announcement(text, new_node.live()));
             }
         }
         if new_node.is_selected() != old_node.is_selected()
