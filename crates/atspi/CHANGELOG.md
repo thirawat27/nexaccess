@@ -4,6 +4,13 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## 0.5.0 - 2026-12-18
+
+`nexaccess-macos` 0.5.0, whose changes are in [crates/macos/CHANGELOG.md](crates/macos/CHANGELOG.md):
+it is built on objc2 0.6, objc2-foundation 0.3 and objc2-app-kit 0.3. The re-exported `NSArray`,
+`NSObject` and `NSPoint` are the objc2-foundation 0.3 types, so this is a breaking change. The
+other packages are unchanged.
+
 ## 0.3.6 - 2026-12-18
 
 `nexaccess-atspi-proxies` 0.4.1 and `nexaccess-unix` 0.3.6, which only takes the version of the
