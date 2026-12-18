@@ -36,12 +36,28 @@ pub enum KeySynthType {
 	Unlockmodifiers,
 }
 
+/// A key or button event as `NotifyListenersSync` and `NotifyListenersAsync` take it, `(uiiiisb)`:
+/// the registry (at-spi2-core 2.56) refuses unsigned `hw_code` and `modifiers` there, although its
+/// introspection data says `(uiuuisb)`. It sends `(uiuuisb)` to listeners: see [`ReceivedDeviceEvent`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct DeviceEvent<'a> {
 	pub event_type: EventType,
 	pub id: i32,
 	pub hw_code: i32,
 	pub modifiers: i32,
+	pub timestamp: i32,
+	pub event_string: &'a str,
+	pub is_text: bool,
+}
+
+/// A key or button event as the registry sends it to a `DeviceEventListener` in `NotifyEvent`,
+/// `(uiuuisb)`: take it as the argument of the `NotifyEvent` method of a keystroke listener.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct ReceivedDeviceEvent<'a> {
+	pub event_type: EventType,
+	pub id: i32,
+	pub hw_code: u32,
+	pub modifiers: u32,
 	pub timestamp: i32,
 	pub event_string: &'a str,
 	pub is_text: bool,
@@ -70,6 +86,25 @@ pub struct KeyDefinition<'a> {
 	pub unused: i32,
 }
 
+/// A keystroke listener as `GetKeystrokeListeners` returns it, `(souua(iisi)u(bbb))`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct KeystrokeListener {
+	/// The unique bus name of the client that registered the listener.
+	pub bus_name: String,
+	/// The object path the listener was registered with.
+	pub path: zbus::OwnedObjectPath,
+	/// The kind of listener; `0` for a keystroke listener.
+	pub listener_type: u32,
+	/// The event types, as bits: see [`DeviceEventControllerProxy::register_keystroke_listener_types`].
+	pub types: u32,
+	/// The keys, as `(keycode, keysym, keystring, unused)`; empty for all keys.
+	pub keys: Vec<(i32, i32, String, i32)>,
+	/// The modifier mask.
+	pub mask: u32,
+	/// How the events are delivered.
+	pub mode: EventListenerMode,
+}
+
 #[zbus::proxy(
 	interface = "org.a11y.atspi.DeviceEventController",
 	default_path = "/org/a11y/atspi/registry/deviceeventcontroller",
@@ -77,6 +112,9 @@ pub struct KeyDefinition<'a> {
 )]
 pub trait DeviceEventController {
 	/// `DeregisterDeviceEventListener` method
+	#[deprecated(
+		note = "the at-spi2-core registry no longer has this method and does not answer it; use keystroke listeners"
+	)]
 	fn deregister_device_event_listener(
 		&self,
 		listener: &zbus::ObjectPath<'_>,
@@ -91,6 +129,9 @@ pub trait DeviceEventController {
 		mask: u32,
 		type_: EventType,
 	) -> zbus::Result<()>;
+
+	/// `GetKeystrokeListeners` method: the keystroke listeners registered with the registry.
+	fn get_keystroke_listeners(&self) -> zbus::Result<Vec<KeystrokeListener>>;
 
 	/// `GenerateKeyboardEvent` method
 	fn generate_keyboard_event(
@@ -110,6 +151,9 @@ pub trait DeviceEventController {
 	fn notify_listeners_sync(&self, event: &DeviceEvent<'_>) -> zbus::Result<bool>;
 
 	/// `RegisterDeviceEventListener` method
+	#[deprecated(
+		note = "the at-spi2-core registry no longer has this method and does not answer it; use keystroke listeners"
+	)]
 	fn register_device_event_listener(
 		&self,
 		listener: &zbus::ObjectPath<'_>,
@@ -117,12 +161,27 @@ pub trait DeviceEventController {
 	) -> zbus::Result<bool>;
 
 	/// `RegisterKeystrokeListener` method
+	#[deprecated(
+		note = "sends the event types as a list, which the registry does not take; use `register_keystroke_listener_types`"
+	)]
 	fn register_keystroke_listener(
 		&self,
 		listener: &zbus::ObjectPath<'_>,
 		keys: &[KeyDefinition<'_>],
 		mask: u32,
 		type_: &[EventType],
+		mode: &EventListenerMode,
+	) -> zbus::Result<bool>;
+
+	/// `RegisterKeystrokeListener` method, as the registry declares it: `types` is a set of bits,
+	/// `1 << KeyPressed` and `1 << KeyReleased` (`3` for both).
+	#[zbus(name = "RegisterKeystrokeListener")]
+	fn register_keystroke_listener_types(
+		&self,
+		listener: &zbus::ObjectPath<'_>,
+		keys: &[KeyDefinition<'_>],
+		mask: u32,
+		types: u32,
 		mode: &EventListenerMode,
 	) -> zbus::Result<bool>;
 }

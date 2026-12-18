@@ -32,4 +32,5 @@ serde_plain = "1.0.1"
 tokio = { version = "1.38.2", default-features = false, features = ["macros", "rt-multi-thread"] }
 tokio-stream = "0.1.1"
 tokio-test = "0.4.2"
+zbus = { workspace = true, features = ["default-rt", "p2p", "service"] }
 tracing = "0.1.40"
