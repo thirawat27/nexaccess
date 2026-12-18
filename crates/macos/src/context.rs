@@ -10,7 +10,7 @@ use crate::node::PlatformNode;
 use accesskit::{ActionHandler, ActionRequest};
 use accesskit_consumer::{FullNodeId, Tree};
 use hashbrown::HashMap;
-use objc2::rc::{Id, WeakId};
+use objc2::rc::{Retained, Weak};
 use objc2_app_kit::*;
 use objc2_foundation::{MainThreadMarker, NSArray};
 use std::fmt::Debug;
@@ -35,12 +35,12 @@ impl<H: ActionHandler> ActionHandlerNoMut for ActionHandlerWrapper<H> {
 }
 
 pub(crate) struct Context {
-    pub(crate) view: WeakId<NSView>,
+    pub(crate) view: Weak<NSView>,
     pub(crate) tree: RefCell<Tree>,
     pub(crate) action_handler: Rc<dyn ActionHandlerNoMut>,
-    platform_nodes: RefCell<HashMap<FullNodeId, Id<PlatformNode>>>,
+    platform_nodes: RefCell<HashMap<FullNodeId, Retained<PlatformNode>>>,
     /// The columns of tables, by table and column index (nexaccess-macos).
-    pub(crate) columns: RefCell<HashMap<(FullNodeId, usize), Id<PlatformColumn>>>,
+    pub(crate) columns: RefCell<HashMap<(FullNodeId, usize), Retained<PlatformColumn>>>,
     pub(crate) mtm: MainThreadMarker,
 }
 
@@ -58,7 +58,7 @@ impl Debug for Context {
 
 impl Context {
     pub(crate) fn new(
-        view: WeakId<NSView>,
+        view: Weak<NSView>,
         tree: Tree,
         action_handler: Rc<dyn ActionHandlerNoMut>,
         mtm: MainThreadMarker,
@@ -73,7 +73,10 @@ impl Context {
         })
     }
 
-    pub(crate) fn get_or_create_platform_node(self: &Rc<Self>, id: FullNodeId) -> Id<PlatformNode> {
+    pub(crate) fn get_or_create_platform_node(
+        self: &Rc<Self>,
+        id: FullNodeId,
+    ) -> Retained<PlatformNode> {
         let mut platform_nodes = self.platform_nodes.borrow_mut();
         if let Some(result) = platform_nodes.get(&id) {
             return result.clone();
@@ -88,16 +91,16 @@ impl Context {
     pub(crate) fn platform_nodes<'a>(
         self: &Rc<Self>,
         nodes: impl IntoIterator<Item = accesskit_consumer::NodeRef<'a>>,
-    ) -> Id<NSArray<PlatformNode>> {
-        NSArray::from_vec(
-            nodes
+    ) -> Retained<NSArray<PlatformNode>> {
+        NSArray::from_retained_slice(
+            &nodes
                 .into_iter()
                 .map(|node| self.get_or_create_platform_node(node.id()))
-                .collect(),
+                .collect::<Vec<_>>(),
         )
     }
 
-    pub(crate) fn remove_platform_node(&self, id: FullNodeId) -> Option<Id<PlatformNode>> {
+    pub(crate) fn remove_platform_node(&self, id: FullNodeId) -> Option<Retained<PlatformNode>> {
         let mut platform_nodes = self.platform_nodes.borrow_mut();
         platform_nodes.remove(&id)
     }

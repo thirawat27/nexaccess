@@ -13,9 +13,9 @@ use accesskit::{
     Node, NodeId, Rect, Role, Toggled, TreeId, TreeInfo, TreeUpdate,
 };
 use nexaccess_macos::Adapter;
-use objc2::rc::Id;
+use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{ClassType, msg_send, msg_send_id};
+use objc2::{AnyThread, msg_send};
 use objc2_app_kit::{
     NSAccessibilityCustomAction, NSAccessibilityCustomRotor, NSAccessibilityCustomRotorItemResult,
     NSAccessibilityCustomRotorSearchDirection, NSAccessibilityCustomRotorSearchParameters,
@@ -210,10 +210,10 @@ impl ActionHandler for Recorder {
 
 struct Fixture {
     // Kept alive for as long as the platform nodes are used.
-    _view: Id<objc2_app_kit::NSView>,
+    _view: Retained<objc2_app_kit::NSView>,
     _adapter: Adapter,
     actions: Recorder,
-    top: Vec<Id<NSObject>>,
+    top: Vec<Retained<NSObject>>,
 }
 
 impl Fixture {
@@ -232,7 +232,7 @@ impl Fixture {
             )
         };
         let children = adapter.view_children(&mut tree);
-        let top = unsafe { &*children }.to_vec_retained();
+        let top = unsafe { &*children }.to_vec();
         Self {
             _view: view,
             _adapter: adapter,
@@ -242,8 +242,8 @@ impl Fixture {
     }
 
     /// The platform node whose `accessibilityIdentifier` is `id`.
-    fn find(&self, id: &str) -> Id<NSObject> {
-        fn search(elements: &[Id<NSObject>], id: &str) -> Option<Id<NSObject>> {
+    fn find(&self, id: &str) -> Retained<NSObject> {
+        fn search(elements: &[Retained<NSObject>], id: &str) -> Option<Retained<NSObject>> {
             for element in elements {
                 if identifier(element).as_deref() == Some(id) {
                     return Some(element.clone());
@@ -263,19 +263,19 @@ impl Fixture {
 }
 
 fn identifier(element: &NSObject) -> Option<String> {
-    let id: Option<Id<NSString>> = unsafe { msg_send_id![element, accessibilityIdentifier] };
+    let id: Option<Retained<NSString>> = unsafe { msg_send![element, accessibilityIdentifier] };
     id.map(|id| id.to_string())
 }
 
-fn children(element: &NSObject) -> Vec<Id<NSObject>> {
-    let children: Option<Id<NSArray<NSObject>>> =
-        unsafe { msg_send_id![element, accessibilityChildren] };
-    children.map(|c| c.to_vec_retained()).unwrap_or_default()
+fn children(element: &NSObject) -> Vec<Retained<NSObject>> {
+    let children: Option<Retained<NSArray<NSObject>>> =
+        unsafe { msg_send![element, accessibilityChildren] };
+    children.map(|c| c.to_vec()).unwrap_or_default()
 }
 
-fn identifiers(array: Option<Id<NSArray<NSObject>>>) -> Vec<String> {
+fn identifiers(array: Option<Retained<NSArray<NSObject>>>) -> Vec<String> {
     array
-        .map(|a| a.to_vec_retained())
+        .map(|a| a.to_vec())
         .unwrap_or_default()
         .iter()
         .filter_map(|element| identifier(element))
@@ -288,7 +288,7 @@ fn a_table_counts_its_rows_and_columns() {
     let rows: NSInteger = unsafe { msg_send![&*table, accessibilityRowCount] };
     let columns: NSInteger = unsafe { msg_send![&*table, accessibilityColumnCount] };
     assert_eq!((rows, columns), (3, 2));
-    let row_ids = identifiers(unsafe { msg_send_id![&*table, accessibilityRows] });
+    let row_ids = identifiers(unsafe { msg_send![&*table, accessibilityRows] });
     assert_eq!(row_ids, ["header-row", "row-ann", "row-merged"]);
 }
 
@@ -296,8 +296,8 @@ fn a_table_finds_the_cell_at_a_column_and_row() {
     let fixture = Fixture::new();
     let table = fixture.find("table");
     let cell_at = |column: NSInteger, row: NSInteger| {
-        let cell: Option<Id<NSObject>> =
-            unsafe { msg_send_id![&*table, accessibilityCellForColumn: column, row: row] };
+        let cell: Option<Retained<NSObject>> =
+            unsafe { msg_send![&*table, accessibilityCellForColumn: column, row: row] };
         cell.and_then(|cell| identifier(&cell))
     };
     assert_eq!(cell_at(0, 0).as_deref(), Some("name-header"));
@@ -327,9 +327,8 @@ fn cells_know_their_rows_and_columns() {
 fn a_table_lists_its_headers() {
     let fixture = Fixture::new();
     let table = fixture.find("table");
-    let columns =
-        identifiers(unsafe { msg_send_id![&*table, accessibilityColumnHeaderUIElements] });
-    let rows = identifiers(unsafe { msg_send_id![&*table, accessibilityRowHeaderUIElements] });
+    let columns = identifiers(unsafe { msg_send![&*table, accessibilityColumnHeaderUIElements] });
+    let rows = identifiers(unsafe { msg_send![&*table, accessibilityRowHeaderUIElements] });
     assert_eq!(columns, ["name-header", "age-header"]);
     assert_eq!(rows, ["ann"]);
 }
@@ -356,11 +355,11 @@ fn setting_expanded_asks_the_program_to_expand() {
 fn custom_actions_are_offered_and_performed() {
     let fixture = Fixture::new();
     let more = fixture.find("more");
-    let actions: Option<Id<NSArray<NSAccessibilityCustomAction>>> =
-        unsafe { msg_send_id![&*more, accessibilityCustomActions] };
-    let actions = actions.expect("custom actions").to_vec_retained();
+    let actions: Option<Retained<NSArray<NSAccessibilityCustomAction>>> =
+        unsafe { msg_send![&*more, accessibilityCustomActions] };
+    let actions = actions.expect("custom actions").to_vec();
     assert_eq!(actions.len(), 1);
-    assert_eq!(unsafe { actions[0].name() }.to_string(), "Delete");
+    assert_eq!(actions[0].name().to_string(), "Delete");
 
     let performed: bool = unsafe { msg_send![&*more, nexaccessPerformCustomAction: &*actions[0]] };
     assert!(performed);
@@ -373,9 +372,9 @@ fn custom_actions_are_offered_and_performed() {
 fn a_heading_exposes_its_level_as_its_value() {
     let fixture = Fixture::new();
     let heading = fixture.find("heading");
-    let value: Option<Id<AnyObject>> = unsafe { msg_send_id![&*heading, accessibilityValue] };
+    let value: Option<Retained<AnyObject>> = unsafe { msg_send![&*heading, accessibilityValue] };
     let value = value.expect("a value");
-    let number: &NSNumber = unsafe { &*(Id::as_ptr(&value) as *const NSNumber) };
+    let number: &NSNumber = unsafe { &*(Retained::as_ptr(&value) as *const NSNumber) };
     assert_eq!(number.doubleValue(), 2.0);
 }
 
@@ -383,7 +382,7 @@ fn an_outline_lists_every_visible_row() {
     let fixture = Fixture::new();
     let files = fixture.find("files");
     // NSOutlineView gives every visible row, at every level, in the order they are shown.
-    let rows = identifiers(unsafe { msg_send_id![&*files, accessibilityRows] });
+    let rows = identifiers(unsafe { msg_send![&*files, accessibilityRows] });
     assert_eq!(rows, ["src", "main.rs", "docs"]);
 }
 
@@ -391,12 +390,12 @@ fn outline_rows_know_what_they_disclose() {
     let fixture = Fixture::new();
     let disclosed = |id: &str| {
         let row = fixture.find(id);
-        identifiers(unsafe { msg_send_id![&*row, accessibilityDisclosedRows] })
+        identifiers(unsafe { msg_send![&*row, accessibilityDisclosedRows] })
     };
     let disclosed_by = |id: &str| {
         let row = fixture.find(id);
-        let parent: Option<Id<NSObject>> =
-            unsafe { msg_send_id![&*row, accessibilityDisclosedByRow] };
+        let parent: Option<Retained<NSObject>> =
+            unsafe { msg_send![&*row, accessibilityDisclosedByRow] };
         parent.and_then(|parent| identifier(&parent))
     };
     assert_eq!(disclosed("src"), ["main.rs"]);
@@ -405,19 +404,19 @@ fn outline_rows_know_what_they_disclose() {
     assert_eq!(disclosed_by("src"), None);
 }
 
-fn rotors(element: &NSObject) -> Vec<Id<NSAccessibilityCustomRotor>> {
-    let rotors: Option<Id<NSArray<NSAccessibilityCustomRotor>>> =
-        unsafe { msg_send_id![element, accessibilityCustomRotors] };
-    rotors.map(|r| r.to_vec_retained()).unwrap_or_default()
+fn rotors(element: &NSObject) -> Vec<Retained<NSAccessibilityCustomRotor>> {
+    let rotors: Option<Retained<NSArray<NSAccessibilityCustomRotor>>> =
+        unsafe { msg_send![element, accessibilityCustomRotors] };
+    rotors.map(|r| r.to_vec()).unwrap_or_default()
 }
 
 fn rotor_of_type(
     fixture: &Fixture,
     wanted: NSAccessibilityCustomRotorType,
-) -> Id<NSAccessibilityCustomRotor> {
+) -> Retained<NSAccessibilityCustomRotor> {
     rotors(&fixture.find("root"))
         .into_iter()
-        .find(|rotor| unsafe { rotor.r#type() } == wanted)
+        .find(|rotor| rotor.r#type() == wanted)
         .expect("a rotor of that type")
 }
 
@@ -429,39 +428,34 @@ fn search(
     forward: bool,
     filter: &str,
 ) -> Option<String> {
-    let parameters = unsafe { NSAccessibilityCustomRotorSearchParameters::new() };
-    unsafe {
-        parameters.setSearchDirection(if forward {
-            NSAccessibilityCustomRotorSearchDirection::Next
-        } else {
-            NSAccessibilityCustomRotorSearchDirection::Previous
-        });
-        parameters.setFilterString(&NSString::from_str(filter));
-    }
+    let parameters = NSAccessibilityCustomRotorSearchParameters::new();
+    parameters.setSearchDirection(if forward {
+        NSAccessibilityCustomRotorSearchDirection::Next
+    } else {
+        NSAccessibilityCustomRotorSearchDirection::Previous
+    });
+    parameters.setFilterString(&NSString::from_str(filter));
     if let Some(current) = current {
         let element = fixture.find(current);
-        let item: Id<NSAccessibilityCustomRotorItemResult> = unsafe {
-            msg_send_id![
+        let item: Retained<NSAccessibilityCustomRotorItemResult> = unsafe {
+            msg_send![
                 NSAccessibilityCustomRotorItemResult::alloc(),
                 initWithTargetElement: &*element
             ]
         };
-        unsafe { parameters.setCurrentItem(Some(&item)) };
+        parameters.setCurrentItem(Some(&item));
     }
-    let delegate = unsafe { rotor.itemSearchDelegate() }.expect("a search delegate");
-    let result: Option<Id<NSAccessibilityCustomRotorItemResult>> =
-        unsafe { msg_send_id![&*delegate, rotor: rotor, resultForSearchParameters: &*parameters] };
-    let target = result.and_then(|result| unsafe { result.targetElement() })?;
-    identifier(unsafe { &*(Id::as_ptr(&target) as *const NSObject) })
+    let delegate = rotor.itemSearchDelegate().expect("a search delegate");
+    let result: Option<Retained<NSAccessibilityCustomRotorItemResult>> =
+        unsafe { msg_send![&*delegate, rotor: rotor, resultForSearchParameters: &*parameters] };
+    let target = result.and_then(|result| result.targetElement())?;
+    identifier(unsafe { &*(Retained::as_ptr(&target) as *const NSObject) })
 }
 
 fn the_root_offers_rotors_for_what_the_window_has() {
     let fixture = Fixture::new();
     let root_rotors = rotors(&fixture.find("root"));
-    let types: Vec<NSInteger> = root_rotors
-        .iter()
-        .map(|r| unsafe { r.r#type() }.0)
-        .collect();
+    let types: Vec<NSInteger> = root_rotors.iter().map(|r| r.r#type().0).collect();
     assert_eq!(
         types,
         [
@@ -471,10 +465,7 @@ fn the_root_offers_rotors_for_what_the_window_has() {
             NSAccessibilityCustomRotorType::Custom.0,
         ]
     );
-    assert_eq!(
-        unsafe { root_rotors[3].label() }.to_string(),
-        "Form Controls"
-    );
+    assert_eq!(root_rotors[3].label().to_string(), "Form Controls");
     // Only the root has them, so that VoiceOver finds them once, from anywhere in the window,
     // even where a part of the window (here a landmark with a link) has items of its own.
     assert!(rotors(&fixture.find("nav")).is_empty());
@@ -537,10 +528,10 @@ fn rotors_find_links_landmarks_and_form_controls() {
     );
 }
 
-fn columns(table: &NSObject) -> Vec<Id<NSObject>> {
-    let columns: Option<Id<NSArray<NSObject>>> =
-        unsafe { msg_send_id![table, accessibilityColumns] };
-    columns.map(|c| c.to_vec_retained()).unwrap_or_default()
+fn columns(table: &NSObject) -> Vec<Retained<NSObject>> {
+    let columns: Option<Retained<NSArray<NSObject>>> =
+        unsafe { msg_send![table, accessibilityColumns] };
+    columns.map(|c| c.to_vec()).unwrap_or_default()
 }
 
 fn a_table_offers_one_column_per_column() {
@@ -549,18 +540,19 @@ fn a_table_offers_one_column_per_column() {
     let columns = columns(&table);
     assert_eq!(columns.len(), 2);
     for (expected, column) in columns.iter().enumerate() {
-        let role: Option<Id<NSString>> = unsafe { msg_send_id![&**column, accessibilityRole] };
+        let role: Option<Retained<NSString>> = unsafe { msg_send![&**column, accessibilityRole] };
         assert_eq!(role.map(|r| r.to_string()).as_deref(), Some("AXColumn"));
         let index: NSInteger = unsafe { msg_send![&**column, accessibilityIndex] };
         assert_eq!(index, expected as NSInteger);
-        let parent: Option<Id<NSObject>> = unsafe { msg_send_id![&**column, accessibilityParent] };
+        let parent: Option<Retained<NSObject>> =
+            unsafe { msg_send![&**column, accessibilityParent] };
         assert_eq!(
             parent.and_then(|p| identifier(&p)).as_deref(),
             Some("table")
         );
     }
-    let visible: Option<Id<NSArray<NSObject>>> =
-        unsafe { msg_send_id![&*table, accessibilityVisibleColumns] };
+    let visible: Option<Retained<NSArray<NSObject>>> =
+        unsafe { msg_send![&*table, accessibilityVisibleColumns] };
     assert_eq!(visible.map(|v| v.count()), Some(2));
 }
 
@@ -568,11 +560,12 @@ fn a_column_lists_its_cells_and_its_header() {
     let fixture = Fixture::new();
     let columns = columns(&fixture.find("table"));
     let cells =
-        |column: &NSObject| identifiers(unsafe { msg_send_id![column, accessibilityChildren] });
+        |column: &NSObject| identifiers(unsafe { msg_send![column, accessibilityChildren] });
     // The merged cell covers both columns, so it is in both.
     assert_eq!(cells(&columns[0]), ["name-header", "ann", "merged"]);
     assert_eq!(cells(&columns[1]), ["age-header", "ann-age", "merged"]);
-    let header: Option<Id<NSObject>> = unsafe { msg_send_id![&*columns[1], accessibilityHeader] };
+    let header: Option<Retained<NSObject>> =
+        unsafe { msg_send![&*columns[1], accessibilityHeader] };
     assert_eq!(
         header.and_then(|h| identifier(&h)).as_deref(),
         Some("age-header")
@@ -582,8 +575,8 @@ fn a_column_lists_its_cells_and_its_header() {
 fn columns_are_the_same_objects_each_time() {
     let fixture = Fixture::new();
     let table = fixture.find("table");
-    let first: Vec<_> = columns(&table).iter().map(Id::as_ptr).collect();
-    let second: Vec<_> = columns(&table).iter().map(Id::as_ptr).collect();
+    let first: Vec<_> = columns(&table).iter().map(Retained::as_ptr).collect();
+    let second: Vec<_> = columns(&table).iter().map(Retained::as_ptr).collect();
     assert_eq!(first.len(), 2);
     assert_eq!(first, second);
 }
@@ -601,7 +594,7 @@ fn only_tables_answer_for_columns() {
     assert!(columns(&fixture.find("more")).is_empty());
 }
 
-fn string(element: &NSObject, read: impl Fn(&NSObject) -> Option<Id<NSString>>) -> String {
+fn string(element: &NSObject, read: impl Fn(&NSObject) -> Option<Retained<NSString>>) -> String {
     read(element).map(|s| s.to_string()).unwrap_or_default()
 }
 
@@ -609,7 +602,7 @@ fn a_heading_has_the_role_voiceover_knows() {
     // VoiceOver says "heading level N" only for AXHeading.
     let fixture = Fixture::new();
     let role = string(&fixture.find("heading"), |e| unsafe {
-        msg_send_id![e, accessibilityRole]
+        msg_send![e, accessibilityRole]
     });
     assert_eq!(role, "AXHeading");
 }
@@ -619,7 +612,7 @@ fn a_landmark_says_what_kind_it_is() {
     let fixture = Fixture::new();
     let description = |id: &str| {
         string(&fixture.find(id), |e| unsafe {
-            msg_send_id![e, accessibilityRoleDescription]
+            msg_send![e, accessibilityRoleDescription]
         })
     };
     assert_eq!(description("nav"), "navigation");
@@ -627,13 +620,9 @@ fn a_landmark_says_what_kind_it_is() {
 }
 
 fn attribute_names(element: &NSObject) -> Vec<String> {
-    let names: Id<NSArray<NSString>> =
-        unsafe { msg_send_id![element, accessibilityAttributeNames] };
-    names
-        .to_vec_retained()
-        .iter()
-        .map(|name| name.to_string())
-        .collect()
+    let names: Retained<NSArray<NSString>> =
+        unsafe { msg_send![element, accessibilityAttributeNames] };
+    names.to_vec().iter().map(|name| name.to_string()).collect()
 }
 
 fn an_invalid_field_lists_and_answers_ax_invalid() {
@@ -641,8 +630,8 @@ fn an_invalid_field_lists_and_answers_ax_invalid() {
     let fixture = Fixture::new();
     let input = fixture.find("name-input");
     assert!(attribute_names(&input).contains(&"AXInvalid".to_string()));
-    let value: Option<Id<NSString>> =
-        unsafe { msg_send_id![&*input, accessibilityAttributeValue: ns_string!("AXInvalid")] };
+    let value: Option<Retained<NSString>> =
+        unsafe { msg_send![&*input, accessibilityAttributeValue: ns_string!("AXInvalid")] };
     assert_eq!(value.map(|v| v.to_string()).as_deref(), Some("true"));
     assert!(!attribute_names(&fixture.find("more")).contains(&"AXInvalid".to_string()));
 }
@@ -691,9 +680,9 @@ impl ActivationHandler for Controls {
 }
 
 fn number(element: &NSObject) -> f64 {
-    let value: Option<Id<AnyObject>> = unsafe { msg_send_id![element, accessibilityValue] };
+    let value: Option<Retained<AnyObject>> = unsafe { msg_send![element, accessibilityValue] };
     let value = value.expect("a value");
-    let number: &NSNumber = unsafe { &*(Id::as_ptr(&value) as *const NSNumber) };
+    let number: &NSNumber = unsafe { &*(Retained::as_ptr(&value) as *const NSNumber) };
     number.doubleValue()
 }
 
@@ -708,7 +697,7 @@ fn a_slider_has_a_number_and_a_text() {
     let slider = fixture.find("slider");
     assert_eq!(number(&slider), 0.8);
     let text = string(&slider, |e| unsafe {
-        msg_send_id![e, accessibilityValueDescription]
+        msg_send![e, accessibilityValueDescription]
     });
     assert_eq!(text, "80 percent");
 }

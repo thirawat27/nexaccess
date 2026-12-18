@@ -3,6 +3,14 @@
 All notable changes to nexaccess-macos are recorded here. The changelog of the upstream release it
 was forked from is kept as `crates/macos/CHANGELOG-upstream.md`.
 
+## Unreleased
+
+### Changed
+- Breaking: built on objc2 0.6, objc2-foundation 0.3 and objc2-app-kit 0.3 (from 0.5 and 0.2). The
+  re-exported `NSArray`, `NSObject` and `NSPoint` are now the objc2-foundation 0.3 types, so code
+  that passes them to or from objc2 0.5 code no longer compiles. The rest of the API is unchanged,
+  and accesskit_winit uses only `SubclassingAdapter`, whose API is unchanged.
+
 ## 0.4.1 (2026-12-17)
 
 The tests run these on macOS, all but the announcements; none has been tried with VoiceOver yet.

@@ -19,9 +19,8 @@ use accesskit::{
 };
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef, Tree};
 use objc2::{
-    ClassType, DeclaredClass, declare_class, msg_send_id,
-    mutability::InteriorMutable,
-    rc::Id,
+    AnyThread, DefinedClass, define_class, msg_send,
+    rc::Retained,
     runtime::{AnyObject, ProtocolObject, Sel},
     sel,
 };
@@ -422,84 +421,70 @@ impl NodeWrapper<'_> {
     }
 }
 
-// derived from objc2 0.6 `AnyObject::downcast_ref`
-// TODO: can be removed after updating objc2 to 0.6 which has `AnyObject::downcast_ref`
-fn downcast_ref<T: ClassType>(obj: &NSObject) -> Option<&T> {
-    obj.is_kind_of::<T>()
-        .then(|| unsafe { &*(obj as *const NSObject).cast::<T>() })
-}
-
+#[derive(Debug)]
 pub(crate) struct PlatformNodeIvars {
     context: Weak<Context>,
     node_id: FullNodeId,
 }
 
-declare_class!(
+define_class!(
+    #[unsafe(super(NSAccessibilityElement, NSObject))]
+    #[name = "AccessKitNode"]
+    #[ivars = PlatformNodeIvars]
     #[derive(Debug)]
     pub(crate) struct PlatformNode;
 
-    unsafe impl ClassType for PlatformNode {
-        #[inherits(NSObject)]
-        type Super = NSAccessibilityElement;
-        type Mutability = InteriorMutable;
-        const NAME: &'static str = "AccessKitNode";
-    }
-
-    impl DeclaredClass for PlatformNode {
-        type Ivars = PlatformNodeIvars;
-    }
-
-    unsafe impl PlatformNode {
-        #[method_id(accessibilityParent)]
-        fn parent(&self) -> Option<Id<AnyObject>> {
+    impl PlatformNode {
+        #[unsafe(method_id(accessibilityParent))]
+        fn parent(&self) -> Option<Retained<AnyObject>> {
             self.resolve_with_context(|node, _, context| {
                 if let Some(parent) = node.filtered_parent(&filter) {
-                    Some(Id::into_super(Id::into_super(Id::into_super(context.get_or_create_platform_node(parent.id())))))
+                    Some(Retained::into_super(Retained::into_super(Retained::into_super(context.get_or_create_platform_node(parent.id())))))
                 } else {
                     context
                         .view
                         .load()
-                        .and_then(|view| unsafe { NSAccessibility::accessibilityParent(&*view) })
+                        .and_then(|view| NSAccessibility::accessibilityParent(&*view))
                 }
             })
             .flatten()
         }
 
-        #[method_id(accessibilityWindow)]
-        fn window(&self) -> Option<Id<AnyObject>> {
+        #[unsafe(method_id(accessibilityWindow))]
+        fn window(&self) -> Option<Retained<AnyObject>> {
             self.resolve_with_context(|_, _, context| {
                 context
                     .view
                     .load()
-                    .and_then(|view| unsafe { NSAccessibility::accessibilityParent(&*view) })
+                    .and_then(|view| NSAccessibility::accessibilityParent(&*view))
             })
             .flatten()
         }
 
-        #[method_id(accessibilityTopLevelUIElement)]
-        fn top_level(&self) -> Option<Id<AnyObject>> {
+        #[unsafe(method_id(accessibilityTopLevelUIElement))]
+        fn top_level(&self) -> Option<Retained<AnyObject>> {
             self.resolve_with_context(|_, _, context| {
                 context
                     .view
                     .load()
-                    .and_then(|view| unsafe { NSAccessibility::accessibilityParent(&*view) })
+                    .and_then(|view| NSAccessibility::accessibilityParent(&*view))
             })
             .flatten()
         }
 
-        #[method_id(accessibilityChildren)]
-        fn children(&self) -> Option<Id<NSArray<PlatformNode>>> {
+        #[unsafe(method_id(accessibilityChildren))]
+        fn children(&self) -> Option<Retained<NSArray<PlatformNode>>> {
             self.children_internal()
         }
 
-        #[method_id(accessibilityChildrenInNavigationOrder)]
-        fn children_in_navigation_order(&self) -> Option<Id<NSArray<PlatformNode>>> {
+        #[unsafe(method_id(accessibilityChildrenInNavigationOrder))]
+        fn children_in_navigation_order(&self) -> Option<Retained<NSArray<PlatformNode>>> {
             // For now, we assume the children are in navigation order.
             self.children_internal()
         }
 
-        #[method_id(accessibilitySelectedChildren)]
-        fn selected_children(&self) -> Option<Id<NSArray<PlatformNode>>> {
+        #[unsafe(method_id(accessibilitySelectedChildren))]
+        fn selected_children(&self) -> Option<Retained<NSArray<PlatformNode>>> {
             self.resolve_with_context(|node, _, context| {
                 let wrapper = NodeWrapper(node);
                 if !wrapper.is_container_with_selectable_children() {
@@ -509,13 +494,13 @@ declare_class!(
                     .items(filter)
                     .filter(|item| item.is_selected() == Some(true))
                     .map(|child| context.get_or_create_platform_node(child.id()))
-                    .collect::<Vec<Id<PlatformNode>>>();
-                Some(NSArray::from_vec(platform_nodes))
+                    .collect::<Vec<Retained<PlatformNode>>>();
+                Some(NSArray::from_retained_slice(&platform_nodes))
             })
             .flatten()
         }
 
-        #[method(accessibilityFrame)]
+        #[unsafe(method(accessibilityFrame))]
         fn frame(&self) -> NSRect {
             self.resolve_with_context(|node, _, context| {
                 let view = match context.view.load() {
@@ -528,7 +513,7 @@ declare_class!(
                 node.bounding_box().map_or_else(
                     || {
                         if node.is_root() {
-                            unsafe { NSAccessibility::accessibilityFrame(&*view) }
+                            NSAccessibility::accessibilityFrame(&*view)
                         } else {
                             NSRect::ZERO
                         }
@@ -539,43 +524,43 @@ declare_class!(
             .unwrap_or(NSRect::ZERO)
         }
 
-        #[method_id(accessibilityRole)]
-        fn role(&self) -> Id<NSAccessibilityRole> {
+        #[unsafe(method_id(accessibilityRole))]
+        fn role(&self) -> Retained<NSAccessibilityRole> {
             self.resolve(ns_role)
                 .unwrap_or(unsafe { NSAccessibilityUnknownRole })
                 .copy()
         }
 
-        #[method_id(accessibilitySubrole)]
-        fn sub_role(&self) -> Option<Id<NSAccessibilitySubrole>> {
+        #[unsafe(method_id(accessibilitySubrole))]
+        fn sub_role(&self) -> Option<Retained<NSAccessibilitySubrole>> {
             self.resolve(|node| ns_sub_role(node).map(|sub_role| sub_role.copy()))
                 .flatten()
         }
 
-        #[method_id(accessibilityRoleDescription)]
-        fn role_description(&self) -> Option<Id<NSString>> {
+        #[unsafe(method_id(accessibilityRoleDescription))]
+        fn role_description(&self) -> Option<Retained<NSString>> {
             self.resolve(|node| {
                 if let Some(role_description) = node.role_description() {
                     Some(NSString::from_str(role_description))
                 } else if let Some(landmark) = rotor::landmark_role_description(node) {
                     Some(NSString::from_str(landmark))
                 } else {
-                    unsafe { msg_send_id![super(self), accessibilityRoleDescription] }
+                    unsafe { msg_send![super(self), accessibilityRoleDescription] }
                 }
             })
             .flatten()
         }
 
-        #[method_id(accessibilityIdentifier)]
-        fn identifier(&self) -> Option<Id<NSString>> {
+        #[unsafe(method_id(accessibilityIdentifier))]
+        fn identifier(&self) -> Option<Retained<NSString>> {
             self.resolve(|node| {
                 node.author_id().map(NSString::from_str)
             })
             .flatten()
         }
 
-        #[method_id(accessibilityTitle)]
-        fn title(&self) -> Option<Id<NSString>> {
+        #[unsafe(method_id(accessibilityTitle))]
+        fn title(&self) -> Option<Retained<NSString>> {
             self.resolve(|node| {
                 let wrapper = NodeWrapper(node);
                 wrapper.title().map(|title| NSString::from_str(&title))
@@ -583,8 +568,8 @@ declare_class!(
             .flatten()
         }
 
-        #[method_id(accessibilityHelp)]
-        fn description(&self) -> Option<Id<NSString>> {
+        #[unsafe(method_id(accessibilityHelp))]
+        fn description(&self) -> Option<Retained<NSString>> {
             self.resolve(|node| {
                 let wrapper = NodeWrapper(node);
                 wrapper.description().map(|description| NSString::from_str(&description))
@@ -592,8 +577,8 @@ declare_class!(
             .flatten()
         }
 
-        #[method_id(accessibilityPlaceholderValue)]
-        fn placeholder(&self) -> Option<Id<NSString>> {
+        #[unsafe(method_id(accessibilityPlaceholderValue))]
+        fn placeholder(&self) -> Option<Retained<NSString>> {
             self.resolve(|node| {
                 let wrapper = NodeWrapper(node);
                 wrapper.placeholder().map(NSString::from_str)
@@ -601,8 +586,8 @@ declare_class!(
             .flatten()
         }
 
-        #[method_id(accessibilityValue)]
-        fn value(&self) -> Option<Id<NSObject>> {
+        #[unsafe(method_id(accessibilityValue))]
+        fn value(&self) -> Option<Retained<NSObject>> {
             self.resolve(|node| {
                 let wrapper = NodeWrapper(node);
                 wrapper.value().map(|value| match value {
@@ -612,21 +597,21 @@ declare_class!(
                             Toggled::True => 1,
                             Toggled::Mixed => 2,
                         };
-                        Id::into_super(Id::into_super(NSNumber::new_i32(value)))
+                        Retained::into_super(Retained::into_super(NSNumber::new_i32(value)))
                     }
                     Value::Number(value) => {
-                        Id::into_super(Id::into_super(NSNumber::new_f64(value)))
+                        Retained::into_super(Retained::into_super(NSNumber::new_f64(value)))
                     }
                     Value::String(value) => {
-                        Id::into_super(NSString::from_str(&value))
+                        Retained::into_super(NSString::from_str(&value))
                     }
                 })
             })
             .flatten()
         }
 
-        #[method_id(accessibilityValueDescription)]
-        fn value_description(&self) -> Option<Id<NSString>> {
+        #[unsafe(method_id(accessibilityValueDescription))]
+        fn value_description(&self) -> Option<Retained<NSString>> {
             self.resolve(|node| {
                 let wrapper = NodeWrapper(node);
                 wrapper.value_description().map(|value| NSString::from_str(&value))
@@ -634,9 +619,9 @@ declare_class!(
             .flatten()
         }
 
-        #[method(setAccessibilityValue:)]
+        #[unsafe(method(setAccessibilityValue:))]
         fn set_value(&self, value: &NSObject) {
-            if let Some(string) = downcast_ref::<NSString>(value) {
+            if let Some(string) = value.downcast_ref::<NSString>() {
                 self.resolve_with_context(|node, tree, context| {
                     if let Some((target_node, target_tree)) = tree.state().locate_node(node.id()) {
                         context.do_action(ActionRequest {
@@ -647,7 +632,7 @@ declare_class!(
                         });
                     }
                 });
-            } else if let Some(number) = downcast_ref::<NSNumber>(value) {
+            } else if let Some(number) = value.downcast_ref::<NSNumber>() {
                 self.resolve_with_context(|node, tree, context| {
                     if let Some((target_node, target_tree)) = tree.state().locate_node(node.id()) {
                         context.do_action(ActionRequest {
@@ -661,34 +646,34 @@ declare_class!(
             }
         }
 
-        #[method_id(accessibilityMinValue)]
-        fn min_value(&self) -> Option<Id<NSNumber>> {
+        #[unsafe(method_id(accessibilityMinValue))]
+        fn min_value(&self) -> Option<Retained<NSNumber>> {
             self.resolve(|node| {
                 node.min_numeric_value().map(NSNumber::new_f64)
             })
             .flatten()
         }
 
-        #[method_id(accessibilityMaxValue)]
-        fn max_value(&self) -> Option<Id<NSNumber>> {
+        #[unsafe(method_id(accessibilityMaxValue))]
+        fn max_value(&self) -> Option<Retained<NSNumber>> {
             self.resolve(|node| {
                 node.max_numeric_value().map(NSNumber::new_f64)
             })
             .flatten()
         }
 
-        #[method_id(accessibilityURL)]
-        fn url(&self) -> Option<Id<NSURL>> {
+        #[unsafe(method_id(accessibilityURL))]
+        fn url(&self) -> Option<Retained<NSURL>> {
             self.resolve(|node| {
                 node.supports_url().then(|| node.url()).flatten().and_then(|url| {
                     let ns_string = NSString::from_str(url);
-                    unsafe { NSURL::URLWithString(&ns_string) }
+                    NSURL::URLWithString(&ns_string)
                 })
             })
             .flatten()
         }
 
-        #[method(accessibilityOrientation)]
+        #[unsafe(method(accessibilityOrientation))]
         fn orientation(&self) -> NSAccessibilityOrientation {
             self.resolve(|node| {
                 match node.orientation() {
@@ -700,24 +685,24 @@ declare_class!(
             .unwrap_or(NSAccessibilityOrientation::Unknown)
         }
 
-        #[method(isAccessibilityElement)]
+        #[unsafe(method(isAccessibilityElement))]
         fn is_accessibility_element(&self) -> bool {
             self.resolve(|node| filter(node) == FilterResult::Include)
                 .unwrap_or(false)
         }
 
-        #[method(isAccessibilityFocused)]
+        #[unsafe(method(isAccessibilityFocused))]
         fn is_focused(&self) -> bool {
             self.resolve(|node| node.is_focused() && can_be_focused(node))
                 .unwrap_or(false)
         }
 
-        #[method(isAccessibilityEnabled)]
+        #[unsafe(method(isAccessibilityEnabled))]
         fn is_enabled(&self) -> bool {
             self.resolve(|node| !node.is_disabled()).unwrap_or(false)
         }
 
-        #[method(setAccessibilityFocused:)]
+        #[unsafe(method(setAccessibilityFocused:))]
         fn set_focused(&self, focused: bool) {
             self.resolve_with_context(|node, tree, context| {
                 if focused {
@@ -747,7 +732,7 @@ declare_class!(
             });
         }
 
-        #[method(accessibilityPerformPress)]
+        #[unsafe(method(accessibilityPerformPress))]
         fn press(&self) -> bool {
             self.resolve_with_context(|node, tree, context| {
                 let clickable = node.is_clickable(&filter);
@@ -766,7 +751,7 @@ declare_class!(
             .unwrap_or(false)
         }
 
-        #[method(accessibilityPerformIncrement)]
+        #[unsafe(method(accessibilityPerformIncrement))]
         fn increment(&self) -> bool {
             self.resolve_with_context(|node, tree, context| {
                 let supports_increment = node.supports_increment(&filter);
@@ -785,7 +770,7 @@ declare_class!(
             .unwrap_or(false)
         }
 
-        #[method(accessibilityPerformDecrement)]
+        #[unsafe(method(accessibilityPerformDecrement))]
         fn decrement(&self) -> bool {
             self.resolve_with_context(|node, tree, context| {
                 let supports_decrement = node.supports_decrement(&filter);
@@ -804,12 +789,12 @@ declare_class!(
             .unwrap_or(false)
         }
 
-        #[method(accessibilityNotifiesWhenDestroyed)]
+        #[unsafe(method(accessibilityNotifiesWhenDestroyed))]
         fn notifies_when_destroyed(&self) -> bool {
             true
         }
 
-        #[method(accessibilityNumberOfCharacters)]
+        #[unsafe(method(accessibilityNumberOfCharacters))]
         fn number_of_characters(&self) -> NSInteger {
             self.resolve(|node| {
                 if node.supports_text_ranges() {
@@ -821,8 +806,8 @@ declare_class!(
             .unwrap_or(0)
         }
 
-        #[method_id(accessibilitySelectedText)]
-        fn selected_text(&self) -> Option<Id<NSString>> {
+        #[unsafe(method_id(accessibilitySelectedText))]
+        fn selected_text(&self) -> Option<Retained<NSString>> {
             self.resolve(|node| {
                 if node.supports_text_ranges() {
                     if let Some(range) = node.text_selection() {
@@ -835,7 +820,7 @@ declare_class!(
             .flatten()
         }
 
-        #[method(accessibilitySelectedTextRange)]
+        #[unsafe(method(accessibilitySelectedTextRange))]
         fn selected_text_range(&self) -> NSRange {
             self.resolve(|node| {
                 if node.supports_text_ranges() {
@@ -848,7 +833,7 @@ declare_class!(
             .unwrap_or_else(|| NSRange::new(0, 0))
         }
 
-        #[method(accessibilityInsertionPointLineNumber)]
+        #[unsafe(method(accessibilityInsertionPointLineNumber))]
         fn insertion_point_line_number(&self) -> NSInteger {
             self.resolve(|node| {
                 if node.supports_text_ranges() {
@@ -861,7 +846,7 @@ declare_class!(
             .unwrap_or(0)
         }
 
-        #[method(accessibilityRangeForLine:)]
+        #[unsafe(method(accessibilityRangeForLine:))]
         fn range_for_line(&self, line_index: NSInteger) -> NSRange {
             self.resolve(|node| {
                 if node.supports_text_ranges() && line_index >= 0 {
@@ -874,7 +859,7 @@ declare_class!(
             .unwrap_or_else(|| NSRange::new(0, 0))
         }
 
-        #[method(accessibilityRangeForPosition:)]
+        #[unsafe(method(accessibilityRangeForPosition:))]
         fn range_for_position(&self, point: NSPoint) -> NSRange {
             self.resolve_with_context(|node, _, context| {
                 let view = match context.view.load() {
@@ -896,8 +881,8 @@ declare_class!(
             .unwrap_or_else(|| NSRange::new(0, 0))
         }
 
-        #[method_id(accessibilityStringForRange:)]
-        fn string_for_range(&self, range: NSRange) -> Option<Id<NSString>> {
+        #[unsafe(method_id(accessibilityStringForRange:))]
+        fn string_for_range(&self, range: NSRange) -> Option<Retained<NSString>> {
             self.resolve(|node| {
                 if node.supports_text_ranges() {
                     if let Some(range) = from_ns_range(node, range) {
@@ -910,85 +895,85 @@ declare_class!(
             .flatten()
         }
 
-        #[method_id(accessibilityAttributedStringForRange:)]
-        fn attributed_string_for_range(&self, range: NSRange) -> Option<Id<NSAttributedString>> {
+        #[unsafe(method_id(accessibilityAttributedStringForRange:))]
+        fn attributed_string_for_range(&self, range: NSRange) -> Option<Retained<NSAttributedString>> {
             self.resolve(|node| {
                 if node.supports_text_ranges() {
                     if let Some(range) = from_ns_range(node, range) {
-                        let mut result = NSMutableAttributedString::new();
-                        unsafe { result.beginEditing() };
+                        let result = NSMutableAttributedString::new();
+                        result.beginEditing();
                         range.traverse_text::<_, ()>(|node, text| {
                             let ns_text = NSString::from_str(text);
-                            let mut attrs = NSMutableDictionary::new();
+                            let attrs = NSMutableDictionary::<NSString, AnyObject>::new();
                             if let Some(color) = node.background_color() {
-                                attrs.insert_id(
+                                attrs.insert(
                                     unsafe { NSAccessibilityBackgroundColorTextAttribute },
-                                    to_color_attribute(color)
+                                    &to_color_attribute(color)
                                 );
                             }
                             if let Some(color) = node.foreground_color() {
-                                attrs.insert_id(
+                                attrs.insert(
                                     unsafe { NSAccessibilityForegroundColorTextAttribute },
-                                    to_color_attribute(color)
+                                    &to_color_attribute(color)
                                 );
                             }
-                            let mut font_attrs = NSMutableDictionary::<NSAccessibilityFontAttributeKey, AnyObject>::new();
+                            let font_attrs = NSMutableDictionary::<NSAccessibilityFontAttributeKey, AnyObject>::new();
                             if let Some(family) = node.font_family() {
-                                font_attrs.insert_id(
+                                font_attrs.insert(
                                     unsafe { NSAccessibilityFontFamilyKey },
-                                    Id::into_super(Id::into_super(NSString::from_str(family)))
+                                    &NSString::from_str(family)
                                 );
                             }
                             if let Some(size) = node.font_size() {
-                                font_attrs.insert_id(
+                                font_attrs.insert(
                                     unsafe { NSAccessibilityFontSizeKey },
-                                    Id::into_super(Id::into_super(Id::into_super(NSNumber::new_f32(size))))
+                                    &NSNumber::new_f32(size)
                                 );
                             }
                             if let Some(weight) = node.font_weight() {
                                 if weight >= 700.0 {
-                                    font_attrs.insert_id(
+                                    font_attrs.insert(
                                         ns_string!("AXFontBold"),
-                                        Id::into_super(Id::into_super(Id::into_super(NSNumber::new_bool(true))))
+                                        &NSNumber::new_bool(true)
                                     );
                                 }
                             }
                             if node.is_italic() {
-                                font_attrs.insert_id(
+                                font_attrs.insert(
                                     ns_string!("AXFontItalic"),
-                                    Id::into_super(Id::into_super(Id::into_super(NSNumber::new_bool(true))))
+                                    &NSNumber::new_bool(true)
                                 );
                             }
                             if !font_attrs.is_empty() {
-                                attrs.insert_id(
+                                attrs.insert(
                                     unsafe { NSAccessibilityFontTextAttribute },
-                                    Id::into_super(Id::into_super(Id::into_super(font_attrs)))
+                                    &font_attrs
                                 );
                             }
                             if let Some(deco) = node.underline() {
-                                attrs.insert_id(
+                                attrs.insert(
                                     unsafe { NSAccessibilityUnderlineTextAttribute },
-                                    Id::into_super(Id::into_super(Id::into_super(NSNumber::new_bool(true))))
+                                    &NSNumber::new_bool(true)
                                 );
-                                attrs.insert_id(
+                                attrs.insert(
                                     unsafe { NSAccessibilityUnderlineColorTextAttribute },
-                                    to_color_attribute(deco.color)
+                                    &to_color_attribute(deco.color)
                                 );
                             }
                             if let Some(deco) = node.strikethrough() {
-                                attrs.insert_id(
+                                attrs.insert(
                                     unsafe { NSAccessibilityStrikethroughTextAttribute },
-                                    Id::into_super(Id::into_super(Id::into_super(NSNumber::new_bool(true))))
+                                    &NSNumber::new_bool(true)
                                 );
-                                attrs.insert_id(
+                                attrs.insert(
                                     unsafe { NSAccessibilityStrikethroughColorTextAttribute },
-                                    to_color_attribute(deco.color)
+                                    &to_color_attribute(deco.color)
                                 );
                             }
                             if let Some(language) = node.language() {
-                                attrs.insert_id(
+                                attrs.insert(
                                     unsafe { NSAccessibilityLanguageTextAttribute },
-                                    Id::into_super(Id::into_super(NSString::from_str(language)))
+                                    &NSString::from_str(language)
                                 );
                             }
                             if let Some(align) = node.text_align() {
@@ -998,17 +983,17 @@ declare_class!(
                                     TextAlign::Right => NSTextAlignment::Right,
                                     TextAlign::Justify => NSTextAlignment::Justified,
                                 };
-                                attrs.insert_id(
+                                attrs.insert(
                                     unsafe { NSAccessibilityTextAlignmentAttribute },
-                                    Id::into_super(Id::into_super(Id::into_super(NSNumber::new_isize(ns_align.0))))
+                                    &NSNumber::new_isize(ns_align.0)
                                 );
                             }
                             let part = unsafe { NSAttributedString::new_with_attributes(&ns_text, &attrs) };
-                            unsafe { result.appendAttributedString(&part) };
+                            result.appendAttributedString(&part);
                             None
                         });
-                        unsafe { result.endEditing() };
-                        return Some(Id::into_super(result));
+                        result.endEditing();
+                        return Some(Retained::into_super(result));
                     }
                 }
                 None
@@ -1016,7 +1001,7 @@ declare_class!(
             .flatten()
         }
 
-        #[method(accessibilityFrameForRange:)]
+        #[unsafe(method(accessibilityFrameForRange:))]
         fn frame_for_range(&self, range: NSRange) -> NSRect {
             self.resolve_with_context(|node, _, context| {
                 let view = match context.view.load() {
@@ -1041,7 +1026,7 @@ declare_class!(
             .unwrap_or(NSRect::ZERO)
         }
 
-        #[method(accessibilityLineForIndex:)]
+        #[unsafe(method(accessibilityLineForIndex:))]
         fn line_for_index(&self, index: NSInteger) -> NSInteger {
             self.resolve(|node| {
                 if node.supports_text_ranges() && index >= 0 {
@@ -1054,7 +1039,7 @@ declare_class!(
             .unwrap_or(0)
         }
 
-        #[method(accessibilityRangeForIndex:)]
+        #[unsafe(method(accessibilityRangeForIndex:))]
         fn range_for_index(&self, index: NSInteger) -> NSRange {
             self.resolve(|node| {
                 if node.supports_text_ranges() && index >= 0 {
@@ -1067,7 +1052,7 @@ declare_class!(
             .unwrap_or_else(|| NSRange::new(0, 0))
         }
 
-        #[method(accessibilityStyleRangeForIndex:)]
+        #[unsafe(method(accessibilityStyleRangeForIndex:))]
         fn style_range_for_index(&self, index: NSInteger) -> NSRange {
             self.resolve(|node| {
                 if node.supports_text_ranges() && index >= 0 {
@@ -1088,7 +1073,7 @@ declare_class!(
         }
 
         // Dictation and text expansion insert text this way.
-        #[method(setAccessibilitySelectedText:)]
+        #[unsafe(method(setAccessibilitySelectedText:))]
         fn set_selected_text(&self, text: &NSString) {
             self.resolve_with_context(|node, tree, context| {
                 if !can_replace_selected_text(node) {
@@ -1105,7 +1090,7 @@ declare_class!(
             });
         }
 
-        #[method(setAccessibilitySelectedTextRange:)]
+        #[unsafe(method(setAccessibilitySelectedTextRange:))]
         fn set_selected_text_range(&self, range: NSRange) {
             self.resolve_with_context(|node, tree, context| {
                 if node.supports_text_ranges() {
@@ -1123,13 +1108,13 @@ declare_class!(
             });
         }
 
-        #[method(isAccessibilityRequired)]
+        #[unsafe(method(isAccessibilityRequired))]
         fn is_required(&self) -> bool {
             self.resolve(|node| node.is_required())
                 .unwrap_or(false)
         }
 
-        #[method(isAccessibilitySelected)]
+        #[unsafe(method(isAccessibilitySelected))]
         fn is_selected(&self) -> bool {
             self.resolve(|node| {
                 let wrapper = NodeWrapper(node);
@@ -1140,7 +1125,7 @@ declare_class!(
             .unwrap_or(false)
         }
 
-        #[method(setAccessibilitySelected:)]
+        #[unsafe(method(setAccessibilitySelected:))]
         fn set_selected(&self, selected: bool) {
             self.resolve_with_context(|node, tree, context| {
                 let wrapper = NodeWrapper(node);
@@ -1164,8 +1149,8 @@ declare_class!(
             });
         }
 
-        #[method_id(accessibilityAttributeValue:)]
-        fn accessibility_attribute_value(&self, attr: &NSString) -> Option<Id<NSString>> {
+        #[unsafe(method_id(accessibilityAttributeValue:))]
+        fn accessibility_attribute_value(&self, attr: &NSString) -> Option<Retained<NSString>> {
             self.resolve(|node| {
                 if attr == ns_string!("AXBrailleLabel") && node.has_braille_label() {
                     return Some(NSString::from_str(node.braille_label().unwrap()))
@@ -1190,8 +1175,8 @@ declare_class!(
 
         // The attributes above that only the legacy protocol knows. Assistive technologies read
         // the names first, so an attribute missing from them is never asked for.
-        #[method_id(accessibilityAttributeNames)]
-        fn accessibility_attribute_names(&self) -> Id<NSArray<NSString>> {
+        #[unsafe(method_id(accessibilityAttributeNames))]
+        fn accessibility_attribute_names(&self) -> Retained<NSArray<NSString>> {
             let mut result = vec![];
             self.resolve(|node| {
                 if node.has_braille_label() {
@@ -1207,11 +1192,11 @@ declare_class!(
                     result.push(ns_string!("AXInvalid").copy());
                 }
             });
-            NSArray::from_vec(result)
+            NSArray::from_retained_slice(&result)
         }
 
-        #[method_id(accessibilityRows)]
-        fn rows(&self) -> Option<Id<NSArray<PlatformNode>>> {
+        #[unsafe(method_id(accessibilityRows))]
+        fn rows(&self) -> Option<Retained<NSArray<PlatformNode>>> {
             self.resolve_with_context(|node, _, context| {
                 if table::is_table(node.role()) {
                     return Some(context.platform_nodes(table::rows(node)));
@@ -1226,14 +1211,14 @@ declare_class!(
                 let platform_nodes = node
                     .items(filter)
                     .map(|child| context.get_or_create_platform_node(child.id()))
-                    .collect::<Vec<Id<PlatformNode>>>();
-                Some(NSArray::from_vec(platform_nodes))
+                    .collect::<Vec<Retained<PlatformNode>>>();
+                Some(NSArray::from_retained_slice(&platform_nodes))
             })
             .flatten()
         }
 
-        #[method_id(accessibilitySelectedRows)]
-        fn selected_rows(&self) -> Option<Id<NSArray<PlatformNode>>> {
+        #[unsafe(method_id(accessibilitySelectedRows))]
+        fn selected_rows(&self) -> Option<Retained<NSArray<PlatformNode>>> {
             self.resolve_with_context(|node, _, context| {
                 if outline::is_outline(node.role()) {
                     return Some(context.platform_nodes(
@@ -1250,13 +1235,13 @@ declare_class!(
                     .items(filter)
                     .filter(|item| item.is_selected() == Some(true))
                     .map(|child| context.get_or_create_platform_node(child.id()))
-                    .collect::<Vec<Id<PlatformNode>>>();
-                Some(NSArray::from_vec(platform_nodes))
+                    .collect::<Vec<Retained<PlatformNode>>>();
+                Some(NSArray::from_retained_slice(&platform_nodes))
             })
             .flatten()
         }
 
-        #[method(accessibilityPerformPick)]
+        #[unsafe(method(accessibilityPerformPick))]
         fn pick(&self) -> bool {
             self.resolve_with_context(|node, tree, context| {
                 let wrapper = NodeWrapper(node);
@@ -1278,10 +1263,10 @@ declare_class!(
             .unwrap_or(false)
         }
 
-        #[method_id(accessibilityLinkedUIElements)]
-        fn linked_ui_elements(&self) -> Option<Id<NSArray<PlatformNode>>> {
+        #[unsafe(method_id(accessibilityLinkedUIElements))]
+        fn linked_ui_elements(&self) -> Option<Retained<NSArray<PlatformNode>>> {
             self.resolve_with_context(|node, _, context| {
-                let platform_nodes: Vec<Id<PlatformNode>> = node
+                let platform_nodes: Vec<Retained<PlatformNode>> = node
                     .controls()
                     .filter(|controlled| filter(controlled) == FilterResult::Include)
                     .map(|controlled| context.get_or_create_platform_node(controlled.id()))
@@ -1289,14 +1274,14 @@ declare_class!(
                 if platform_nodes.is_empty() {
                     None
                 } else {
-                    Some(NSArray::from_vec(platform_nodes))
+                    Some(NSArray::from_retained_slice(&platform_nodes))
                 }
             })
             .flatten()
         }
 
-        #[method_id(accessibilityTabs)]
-        fn tabs(&self) -> Option<Id<NSArray<PlatformNode>>> {
+        #[unsafe(method_id(accessibilityTabs))]
+        fn tabs(&self) -> Option<Retained<NSArray<PlatformNode>>> {
             self.resolve_with_context(|node, _, context| {
                 if node.role() != Role::TabList {
                     return None;
@@ -1305,15 +1290,15 @@ declare_class!(
                     .filtered_children(filter)
                     .filter(|child| child.role() == Role::Tab)
                     .map(|tab| context.get_or_create_platform_node(tab.id()))
-                    .collect::<Vec<Id<PlatformNode>>>();
-                Some(NSArray::from_vec(platform_nodes))
+                    .collect::<Vec<Retained<PlatformNode>>>();
+                Some(NSArray::from_retained_slice(&platform_nodes))
             })
             .flatten()
         }
 
         // Tables (nexaccess-macos).
 
-        #[method(accessibilityRowCount)]
+        #[unsafe(method(accessibilityRowCount))]
         fn row_count(&self) -> NSInteger {
             self.resolve(|node| {
                 if table::is_table(node.role()) { table::row_count(node) as NSInteger } else { 0 }
@@ -1321,7 +1306,7 @@ declare_class!(
             .unwrap_or(0)
         }
 
-        #[method(accessibilityColumnCount)]
+        #[unsafe(method(accessibilityColumnCount))]
         fn column_count(&self) -> NSInteger {
             self.resolve(|node| {
                 if table::is_table(node.role()) { table::column_count(node) as NSInteger } else { 0 }
@@ -1329,34 +1314,34 @@ declare_class!(
             .unwrap_or(0)
         }
 
-        #[method_id(accessibilityColumnHeaderUIElements)]
-        fn column_headers(&self) -> Option<Id<NSArray<PlatformNode>>> {
+        #[unsafe(method_id(accessibilityColumnHeaderUIElements))]
+        fn column_headers(&self) -> Option<Retained<NSArray<PlatformNode>>> {
             self.table_headers(Role::ColumnHeader)
         }
 
-        #[method_id(accessibilityColumns)]
-        fn columns(&self) -> Option<Id<NSArray<PlatformColumn>>> {
+        #[unsafe(method_id(accessibilityColumns))]
+        fn columns(&self) -> Option<Retained<NSArray<PlatformColumn>>> {
             self.resolve_with_context(|node, _, context| {
                 table::is_table(node.role()).then(|| column::columns(context, node))
             })
             .flatten()
         }
 
-        #[method_id(accessibilityVisibleColumns)]
-        fn visible_columns(&self) -> Option<Id<NSArray<PlatformColumn>>> {
+        #[unsafe(method_id(accessibilityVisibleColumns))]
+        fn visible_columns(&self) -> Option<Retained<NSArray<PlatformColumn>>> {
             self.resolve_with_context(|node, _, context| {
                 table::is_table(node.role()).then(|| column::columns(context, node))
             })
             .flatten()
         }
 
-        #[method_id(accessibilityRowHeaderUIElements)]
-        fn row_headers(&self) -> Option<Id<NSArray<PlatformNode>>> {
+        #[unsafe(method_id(accessibilityRowHeaderUIElements))]
+        fn row_headers(&self) -> Option<Retained<NSArray<PlatformNode>>> {
             self.table_headers(Role::RowHeader)
         }
 
-        #[method_id(accessibilityVisibleCells)]
-        fn visible_cells(&self) -> Option<Id<NSArray<PlatformNode>>> {
+        #[unsafe(method_id(accessibilityVisibleCells))]
+        fn visible_cells(&self) -> Option<Retained<NSArray<PlatformNode>>> {
             self.resolve_with_context(|node, _, context| {
                 table::is_table(node.role())
                     .then(|| context.platform_nodes(table::all_cells(node)))
@@ -1364,8 +1349,8 @@ declare_class!(
             .flatten()
         }
 
-        #[method_id(accessibilityCellForColumn:row:)]
-        fn cell_for_column_row(&self, column: NSInteger, row: NSInteger) -> Option<Id<PlatformNode>> {
+        #[unsafe(method_id(accessibilityCellForColumn:row:))]
+        fn cell_for_column_row(&self, column: NSInteger, row: NSInteger) -> Option<Retained<PlatformNode>> {
             self.resolve_with_context(|node, _, context| {
                 if !table::is_table(node.role()) || column < 0 || row < 0 {
                     return None;
@@ -1376,7 +1361,7 @@ declare_class!(
             .flatten()
         }
 
-        #[method(accessibilityRowIndexRange)]
+        #[unsafe(method(accessibilityRowIndexRange))]
         fn row_index_range(&self) -> NSRange {
             self.resolve(|node| {
                 table::is_cell(node.role())
@@ -1388,7 +1373,7 @@ declare_class!(
             .unwrap_or_else(|| NSRange::new(0, 0))
         }
 
-        #[method(accessibilityColumnIndexRange)]
+        #[unsafe(method(accessibilityColumnIndexRange))]
         fn column_index_range(&self) -> NSRange {
             self.resolve(|node| {
                 table::is_cell(node.role())
@@ -1400,7 +1385,7 @@ declare_class!(
             .unwrap_or_else(|| NSRange::new(0, 0))
         }
 
-        #[method(accessibilityIndex)]
+        #[unsafe(method(accessibilityIndex))]
         fn index(&self) -> NSInteger {
             self.resolve(|node| {
                 table::is_row(node.role())
@@ -1413,37 +1398,37 @@ declare_class!(
 
         // Expanding and collapsing (nexaccess-macos).
 
-        #[method(isAccessibilityExpanded)]
+        #[unsafe(method(isAccessibilityExpanded))]
         fn is_expanded(&self) -> bool {
             self.resolve(|node| node.data().is_expanded() == Some(true))
                 .unwrap_or(false)
         }
 
-        #[method(setAccessibilityExpanded:)]
+        #[unsafe(method(setAccessibilityExpanded:))]
         fn set_expanded(&self, expanded: bool) {
             self.do_expand_collapse(expanded);
         }
 
-        #[method(isAccessibilityDisclosed)]
+        #[unsafe(method(isAccessibilityDisclosed))]
         fn is_disclosed(&self) -> bool {
             self.resolve(|node| node.data().is_expanded() == Some(true))
                 .unwrap_or(false)
         }
 
-        #[method(setAccessibilityDisclosed:)]
+        #[unsafe(method(setAccessibilityDisclosed:))]
         fn set_disclosed(&self, disclosed: bool) {
             self.do_expand_collapse(disclosed);
         }
 
-        #[method(accessibilityDisclosureLevel)]
+        #[unsafe(method(accessibilityDisclosureLevel))]
         fn disclosure_level(&self) -> NSInteger {
             // AccessKit levels start at 1, NSAccessibility disclosure levels at 0.
             self.resolve(|node| node.level().map_or(0, |level| level.saturating_sub(1) as NSInteger))
                 .unwrap_or(0)
         }
 
-        #[method_id(accessibilityDisclosedRows)]
-        fn disclosed_rows(&self) -> Option<Id<NSArray<PlatformNode>>> {
+        #[unsafe(method_id(accessibilityDisclosedRows))]
+        fn disclosed_rows(&self) -> Option<Retained<NSArray<PlatformNode>>> {
             self.resolve_with_context(|node, _, context| {
                 outline::is_outline_row(node.role())
                     .then(|| context.platform_nodes(outline::disclosed_rows(node)))
@@ -1451,8 +1436,8 @@ declare_class!(
             .flatten()
         }
 
-        #[method_id(accessibilityDisclosedByRow)]
-        fn disclosed_by_row(&self) -> Option<Id<PlatformNode>> {
+        #[unsafe(method_id(accessibilityDisclosedByRow))]
+        fn disclosed_by_row(&self) -> Option<Retained<PlatformNode>> {
             self.resolve_with_context(|node, _, context| {
                 if !outline::is_outline_row(node.role()) {
                     return None;
@@ -1464,8 +1449,8 @@ declare_class!(
 
         // Custom actions (nexaccess-macos).
 
-        #[method_id(accessibilityCustomActions)]
-        fn custom_actions(&self) -> Option<Id<NSArray<NSAccessibilityCustomAction>>> {
+        #[unsafe(method_id(accessibilityCustomActions))]
+        fn custom_actions(&self) -> Option<Retained<NSArray<NSAccessibilityCustomAction>>> {
             self.resolve(|node| {
                 if !node.supports_action(Action::CustomAction, &filter) {
                     return None;
@@ -1480,19 +1465,19 @@ declare_class!(
                         NSAccessibilityCustomAction::initWithName_target_selector(
                             NSAccessibilityCustomAction::alloc(),
                             &NSString::from_str(&action.description),
-                            self,
+                            ProtocolObject::from_ref(self),
                             sel!(nexaccessPerformCustomAction:),
                         )
                     })
                     .collect::<Vec<_>>();
-                Some(NSArray::from_vec(ns_actions))
+                Some(NSArray::from_retained_slice(&ns_actions))
             })
             .flatten()
         }
 
-        #[method(nexaccessPerformCustomAction:)]
+        #[unsafe(method(nexaccessPerformCustomAction:))]
         fn perform_custom_action(&self, ns_action: &NSAccessibilityCustomAction) -> bool {
-            let name = unsafe { ns_action.name() }.to_string();
+            let name = ns_action.name().to_string();
             self.resolve_with_context(|node, tree, context| {
                 if !node.supports_action(Action::CustomAction, &filter) {
                     return false;
@@ -1522,8 +1507,8 @@ declare_class!(
 
         // Custom rotors (nexaccess-macos).
 
-        #[method_id(accessibilityCustomRotors)]
-        fn custom_rotors(&self) -> Id<NSArray<NSAccessibilityCustomRotor>> {
+        #[unsafe(method_id(accessibilityCustomRotors))]
+        fn custom_rotors(&self) -> Retained<NSArray<NSAccessibilityCustomRotor>> {
             let kinds = self
                 .resolve(|node| {
                     if !node.is_root() {
@@ -1538,7 +1523,7 @@ declare_class!(
             let delegate = ProtocolObject::from_ref(self);
             let rotors = kinds
                 .into_iter()
-                .map(|kind| unsafe {
+                .map(|kind| {
                     let alloc = NSAccessibilityCustomRotor::alloc();
                     match kind {
                         rotor::RotorKind::Headings => {
@@ -1572,13 +1557,13 @@ declare_class!(
                     }
                 })
                 .collect::<Vec<_>>();
-            NSArray::from_vec(rotors)
+            NSArray::from_retained_slice(&rotors)
         }
 
         // Relations (nexaccess-macos).
 
-        #[method_id(accessibilityTitleUIElement)]
-        fn title_ui_element(&self) -> Option<Id<AnyObject>> {
+        #[unsafe(method_id(accessibilityTitleUIElement))]
+        fn title_ui_element(&self) -> Option<Retained<AnyObject>> {
             self.resolve_with_context(|node, _, context| {
                 let mut labels = node
                     .labelled_by()
@@ -1589,14 +1574,14 @@ declare_class!(
                     // element is the title.
                     return None;
                 }
-                Some(Id::into_super(Id::into_super(Id::into_super(
+                Some(Retained::into_super(Retained::into_super(Retained::into_super(
                     context.get_or_create_platform_node(label.id()),
                 ))))
             })
             .flatten()
         }
 
-        #[method(isAccessibilityModal)]
+        #[unsafe(method(isAccessibilityModal))]
         fn is_modal(&self) -> bool {
             self.resolve(|node| node.is_modal())
                 .unwrap_or(false)
@@ -1609,18 +1594,18 @@ declare_class!(
         // of the legacy methods below only needs to cover actions not already
         // handled by the newer methods.
 
-        #[method_id(accessibilityActionNames)]
-        fn action_names(&self) -> Id<NSArray<NSString>> {
+        #[unsafe(method_id(accessibilityActionNames))]
+        fn action_names(&self) -> Retained<NSArray<NSString>> {
             let mut result = vec![];
             self.resolve(|node| {
                 if node.supports_action(Action::ScrollIntoView, &filter) {
                     result.push(ns_string!(SCROLL_TO_VISIBLE_ACTION).copy());
                 }
             });
-            NSArray::from_vec(result)
+            NSArray::from_retained_slice(&result)
         }
 
-        #[method(accessibilityPerformAction:)]
+        #[unsafe(method(accessibilityPerformAction:))]
         fn perform_action(&self, action: &NSString) {
             self.resolve_with_context(|node, tree, context| {
                 if action == ns_string!(SCROLL_TO_VISIBLE_ACTION) {
@@ -1636,7 +1621,7 @@ declare_class!(
             });
         }
 
-        #[method(isAccessibilitySelectorAllowed:)]
+        #[unsafe(method(isAccessibilitySelectorAllowed:))]
         fn is_selector_allowed(&self, selector: Sel) -> bool {
             self.resolve(|node| {
                 if selector == sel!(setAccessibilityFocused:) {
@@ -1810,22 +1795,22 @@ declare_class!(
 
     // The search delegate of the custom rotors of the root (nexaccess-macos).
     unsafe impl NSAccessibilityCustomRotorItemSearchDelegate for PlatformNode {
-        #[method_id(rotor:resultForSearchParameters:)]
+        #[unsafe(method_id(rotor:resultForSearchParameters:))]
         fn rotor_result(
             &self,
             ns_rotor: &NSAccessibilityCustomRotor,
             parameters: &NSAccessibilityCustomRotorSearchParameters,
-        ) -> Option<Id<NSAccessibilityCustomRotorItemResult>> {
+        ) -> Option<Retained<NSAccessibilityCustomRotorItemResult>> {
             self.rotor_search(ns_rotor, parameters)
         }
     }
 );
 
 impl PlatformNode {
-    pub(crate) fn new(context: Weak<Context>, node_id: FullNodeId) -> Id<Self> {
+    pub(crate) fn new(context: Weak<Context>, node_id: FullNodeId) -> Retained<Self> {
         let this = Self::alloc().set_ivars(PlatformNodeIvars { context, node_id });
 
-        unsafe { msg_send_id![super(this), init] }
+        unsafe { msg_send![super(this), init] }
     }
 
     fn resolve_with_context<F, T>(&self, f: F) -> Option<T>
@@ -1850,8 +1835,8 @@ impl PlatformNode {
         &self,
         ns_rotor: &NSAccessibilityCustomRotor,
         parameters: &NSAccessibilityCustomRotorSearchParameters,
-    ) -> Option<Id<NSAccessibilityCustomRotorItemResult>> {
-        let kind = unsafe {
+    ) -> Option<Retained<NSAccessibilityCustomRotorItemResult>> {
+        let kind = {
             let rotor_type = ns_rotor.r#type();
             if rotor_type == NSAccessibilityCustomRotorType::Heading {
                 rotor::RotorKind::Headings
@@ -1865,25 +1850,26 @@ impl PlatformNode {
                 return None;
             }
         };
-        let current = unsafe { parameters.currentItem() }
-            .and_then(|item| unsafe { item.targetElement() })
+        let current = parameters
+            .currentItem()
+            .and_then(|item| item.targetElement())
             .and_then(|target| {
-                let object: &NSObject = unsafe { &*(Id::as_ptr(&target) as *const NSObject) };
-                let node = downcast_ref::<PlatformNode>(object)?;
+                let object: &NSObject = unsafe { &*(Retained::as_ptr(&target) as *const NSObject) };
+                let node = object.downcast_ref::<PlatformNode>()?;
                 // A node of another window is not a place in this one.
                 Weak::ptr_eq(&node.ivars().context, &self.ivars().context)
                     .then_some(node.ivars().node_id)
             });
-        let forward = unsafe { parameters.searchDirection() }
-            == NSAccessibilityCustomRotorSearchDirection::Next;
-        let filter_text = unsafe { parameters.filterString() }.to_string();
+        let forward =
+            parameters.searchDirection() == NSAccessibilityCustomRotorSearchDirection::Next;
+        let filter_text = parameters.filterString().to_string();
         let target = self.resolve_with_context(|_, tree, context| {
             let root = tree.state().root();
             rotor::search(&root, kind, current, forward, &filter_text)
                 .map(|id| context.get_or_create_platform_node(id))
         })??;
-        let result: Id<NSAccessibilityCustomRotorItemResult> = unsafe {
-            msg_send_id![
+        let result: Retained<NSAccessibilityCustomRotorItemResult> = unsafe {
+            msg_send![
                 NSAccessibilityCustomRotorItemResult::alloc(),
                 initWithTargetElement: &*target
             ]
@@ -1891,7 +1877,7 @@ impl PlatformNode {
         Some(result)
     }
 
-    fn table_headers(&self, role: Role) -> Option<Id<NSArray<PlatformNode>>> {
+    fn table_headers(&self, role: Role) -> Option<Retained<NSArray<PlatformNode>>> {
         self.resolve_with_context(|node, _, context| {
             table::is_table(node.role()).then(|| context.platform_nodes(table::headers(node, role)))
         })
@@ -1919,13 +1905,13 @@ impl PlatformNode {
         });
     }
 
-    fn children_internal(&self) -> Option<Id<NSArray<PlatformNode>>> {
+    fn children_internal(&self) -> Option<Retained<NSArray<PlatformNode>>> {
         self.resolve_with_context(|node, _, context| {
             let platform_nodes = node
                 .filtered_children(filter)
                 .map(|child| context.get_or_create_platform_node(child.id()))
-                .collect::<Vec<Id<PlatformNode>>>();
-            NSArray::from_vec(platform_nodes)
+                .collect::<Vec<Retained<PlatformNode>>>();
+            NSArray::from_retained_slice(&platform_nodes)
         })
     }
 }
