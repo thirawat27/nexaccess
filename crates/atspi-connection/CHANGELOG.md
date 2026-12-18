@@ -4,6 +4,33 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## 0.3.4 - 2026-12-18
+
+`nexaccess-unix` 0.3.4, `nexaccess-atspi-adapter` 0.4.1 and `nexaccess-atspi-connection` 0.2.2.
+The other packages are unchanged. Speed only: the public API is the same.
+
+### Changed
+- `nexaccess-unix`: needs `nexaccess-atspi-adapter` 0.4.1, so that it has the changes below.
+- `nexaccess-atspi-adapter`: a screen reader that goes through a long list one child at a time,
+  asking for each child and its place, no longer takes time that grows with the square of its
+  length: for 20 000 items, 1.7 ms instead of 20 s. The children of a node are kept until the
+  tree changes, and finding them no longer walks up through every ancestor for each child.
+  Adding to a list of 20 000 takes about 3 ms instead of 12 ms (`bench_updates`); the new
+  `bench_queries` example measures the queries.
+- `nexaccess-atspi-connection`: the applications that are there when a connection is made are
+  reached at the same time, so ones that do not answer hold it up for one second in all, not
+  one second each.
+- `nexaccess-atspi-adapter`: in a deep document, finding every heading through `Collection`
+  takes 3.5 ms instead of 42 ms (26 001 nodes, the new `bench_collection` example), and making
+  the adapter 30 ms instead of 210 ms. Whether a node is kept is now worked out once on the way
+  down instead of again for each ancestor, also for a node's parent and its actions.
+  `is_child_selected`, `select_child` and `deselect_child` use the children that are kept, so
+  asking for every item of a list of 20 000 takes 5 ms instead of 20 s.
+- `nexaccess-atspi-connection`: an application that appears while others do not answer becomes
+  a peer at once, not after them (5.7 ms instead of 3 s behind three); one that leaves while
+  it is being reached does not become a peer. Looking up a unique name asks the bus for the
+  owners of all well-known names at the same time: 21 ms instead of 144 ms with 1 000 names.
+
 ## 0.4.1 - 2026-12-17
 
 `nexaccess-unix` 0.3.3, `nexaccess-atspi-adapter` 0.4.0, `nexaccess-atspi-common` 0.2.2,

@@ -4,9 +4,13 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
-## Unreleased
+## 0.3.4 - 2026-12-18
+
+`nexaccess-unix` 0.3.4, `nexaccess-atspi-adapter` 0.4.1 and `nexaccess-atspi-connection` 0.2.2.
+The other packages are unchanged. Speed only: the public API is the same.
 
 ### Changed
+- `nexaccess-unix`: needs `nexaccess-atspi-adapter` 0.4.1, so that it has the changes below.
 - `nexaccess-atspi-adapter`: a screen reader that goes through a long list one child at a time,
   asking for each child and its place, no longer takes time that grows with the square of its
   length: for 20 000 items, 1.7 ms instead of 20 s. The children of a node are kept until the

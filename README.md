@@ -83,7 +83,7 @@ You don't change your code. Add these lines to the `Cargo.toml` of your workspac
 
 ```toml
 [patch.crates-io]
-accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "v0.4.1" }
+accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "v0.3.4" }
 ```
 
 Cargo then builds a forwarding shim, [`shim/accesskit_unix`](shim/accesskit_unix), wherever
@@ -111,8 +111,8 @@ Patch both from the same tag; each shim is empty on the other systems:
 
 ```toml
 [patch.crates-io]
-accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "v0.4.1" }
-accesskit_macos = { git = "https://github.com/thirawat27/nexaccess", tag = "v0.4.1" }
+accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "v0.3.4" }
+accesskit_macos = { git = "https://github.com/thirawat27/nexaccess", tag = "v0.3.4" }
 ```
 
 ## macOS
@@ -123,7 +123,7 @@ ones, or patch it in under `accesskit_winit` and eframe:
 
 ```toml
 [patch.crates-io]
-accesskit_macos = { git = "https://github.com/thirawat27/nexaccess", tag = "v0.4.1" }
+accesskit_macos = { git = "https://github.com/thirawat27/nexaccess", tag = "v0.3.4" }
 ```
 
 Cargo then builds the forwarding shim [`shim/accesskit_macos`](shim/accesskit_macos) (version
