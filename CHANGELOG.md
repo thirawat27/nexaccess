@@ -4,9 +4,11 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
-## Unreleased
+## 0.3.6 - 2026-12-18
 
-Checked against the at-spi2-core 2.56 registry. Nothing in the API is removed or changed.
+`nexaccess-atspi-proxies` 0.4.1 and `nexaccess-unix` 0.3.6, which only takes the version of the
+release. The other packages are unchanged. Checked against the at-spi2-core 2.56 registry; nothing
+in the API is removed or changed.
 
 ### Fixed
 - `nexaccess-atspi-proxies`: `register_keystroke_listener` sends the event types as a list (`au`),

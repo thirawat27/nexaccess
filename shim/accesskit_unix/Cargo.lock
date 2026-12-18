@@ -313,7 +313,7 @@ dependencies = [
 
 [[package]]
 name = "nexaccess-atspi-proxies"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "nexaccess-atspi-common",
  "serde",
@@ -322,7 +322,7 @@ dependencies = [
 
 [[package]]
 name = "nexaccess-unix"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "accesskit",
  "async-channel",

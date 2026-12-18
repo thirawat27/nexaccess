@@ -4,6 +4,29 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## 0.3.6 - 2026-12-18
+
+`nexaccess-atspi-proxies` 0.4.1 and `nexaccess-unix` 0.3.6, which only takes the version of the
+release. The other packages are unchanged. Checked against the at-spi2-core 2.56 registry; nothing
+in the API is removed or changed.
+
+### Fixed
+- `nexaccess-atspi-proxies`: `register_keystroke_listener` sends the event types as a list (`au`),
+  which the registry refuses; the new `register_keystroke_listener_types` sends them as the set of
+  bits it takes (`u`), and the old method is deprecated.
+- `nexaccess-atspi-proxies`: a keystroke listener could not take the events the registry sends it,
+  `(uiuuisb)`, with `DeviceEvent`, `(uiiiisb)`. The new `ReceivedDeviceEvent` has that shape.
+  `DeviceEvent` stays as it is, since `NotifyListenersSync` and `NotifyListenersAsync` take only
+  signed `hw_code` and `modifiers`, whatever the registry's introspection data says.
+
+### Added
+- `nexaccess-atspi-proxies`: `get_keystroke_listeners`, with `KeystrokeListener`.
+
+### Deprecated
+- `nexaccess-atspi-proxies`: `register_device_event_listener` and
+  `deregister_device_event_listener`. The registry no longer has these methods and does not answer
+  them, so a call waits until the bus gives up.
+
 ## 0.3.5 - 2026-12-18
 
 `nexaccess-atspi-common` 0.3.0, `nexaccess-atspi-proxies` 0.4.0, `nexaccess-atspi-connection`

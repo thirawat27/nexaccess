@@ -67,6 +67,9 @@ All packages
   and their Rust names are `n_actions`, `get_n_links` and so on, as in atspi-proxies 0.14.0.
 - `HyperlinkProxy::n_anchors` is an `i32`, which is what libatspi and applications send.
 - `SocketProxy::embedded` sends the path as a string, as `Socket.xml` says.
+- `DeviceEventController` follows the at-spi2-core 2.56 registry: `register_keystroke_listener_types`
+  sends the event types as bits, `get_keystroke_listeners` is added, the keystroke listener's
+  events are `ReceivedDeviceEvent`, and the device event listener methods are deprecated.
 
 `nexaccess-atspi`
 - The same features as `atspi` 0.30.0; the connection is `nexaccess-atspi-connection`.
