@@ -224,14 +224,22 @@ impl Peers {
 		let registry = accessible(conn, RegistryProxy::DESTINATION.clone(), None).await?;
 		let mut names = well_known_names(&dbus).await?;
 		let peers = PeerList::default();
+		let mut applications: Vec<OwnedUniqueName> = Vec::new();
 		for application in registry.get_children().await? {
 			let Some(name) = application.name() else {
 				continue;
 			};
 			let name = OwnedUniqueName::from(name.to_owned());
-			let well_known_name = names.remove(&name);
-			add(&peers, name, well_known_name, &probe).await;
+			if !applications.contains(&name) {
+				applications.push(name);
+			}
 		}
+		// All at once: one that does not answer then costs the others nothing.
+		let probes = applications.into_iter().map(|name| {
+			let well_known_name = names.remove(&name);
+			add(&peers, name, well_known_name, &probe)
+		});
+		all(probes.collect()).await;
 
 		let listener = Listener::spawn(listen(changes, peers.clone(), probe));
 		Ok(Self { peers, _listener: Arc::new(listener) })
@@ -274,6 +282,29 @@ async fn add(
 		#[cfg(not(feature = "tracing"))]
 		Err(_) => {}
 	}
+}
+
+/// Runs all of `futures` at the same time, until each has finished.
+async fn all<F: Future<Output = ()>>(futures: Vec<F>) {
+	let mut futures: Vec<_> = futures.into_iter().map(|future| Some(Box::pin(future))).collect();
+	futures_lite::future::poll_fn(|cx| {
+		let mut pending = false;
+		for slot in &mut futures {
+			if let Some(future) = slot {
+				if future.as_mut().poll(cx).is_ready() {
+					*slot = None;
+				} else {
+					pending = true;
+				}
+			}
+		}
+		if pending {
+			std::task::Poll::Pending
+		} else {
+			std::task::Poll::Ready(())
+		}
+	})
+	.await;
 }
 
 /// Follows who is on the bus, until the connection ends.
