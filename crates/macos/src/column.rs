@@ -13,8 +13,8 @@
 use accesskit::Rect;
 use accesskit_consumer::{FullNodeId, NodeRef};
 use objc2::{
-    ClassType, DeclaredClass, declare_class, msg_send_id, mutability::InteriorMutable, rc::Id,
-    runtime::AnyObject, runtime::Sel, sel,
+    AnyThread, DefinedClass, define_class, msg_send, rc::Retained, runtime::AnyObject,
+    runtime::Sel, sel,
 };
 use objc2_app_kit::*;
 use objc2_foundation::{NSArray, NSCopying, NSInteger, NSObject, NSRect};
@@ -22,64 +22,57 @@ use std::rc::{Rc, Weak};
 
 use crate::{context::Context, node::PlatformNode, table, util::to_ns_rect};
 
+#[derive(Debug)]
 pub(crate) struct PlatformColumnIvars {
     context: Weak<Context>,
     table: FullNodeId,
     index: usize,
 }
 
-declare_class!(
+define_class!(
+    #[unsafe(super(NSAccessibilityElement, NSObject))]
+    #[name = "NexaccessColumn"]
+    #[ivars = PlatformColumnIvars]
     #[derive(Debug)]
     pub(crate) struct PlatformColumn;
 
-    unsafe impl ClassType for PlatformColumn {
-        #[inherits(NSObject)]
-        type Super = NSAccessibilityElement;
-        type Mutability = InteriorMutable;
-        const NAME: &'static str = "NexaccessColumn";
-    }
-
-    impl DeclaredClass for PlatformColumn {
-        type Ivars = PlatformColumnIvars;
-    }
-
-    unsafe impl PlatformColumn {
-        #[method_id(accessibilityRole)]
-        fn role(&self) -> Id<NSAccessibilityRole> {
+    impl PlatformColumn {
+        #[unsafe(method_id(accessibilityRole))]
+        fn role(&self) -> Retained<NSAccessibilityRole> {
             unsafe { NSAccessibilityColumnRole }.copy()
         }
 
-        #[method(isAccessibilityElement)]
+        #[unsafe(method(isAccessibilityElement))]
         fn is_accessibility_element(&self) -> bool {
             self.resolve(|_, _| ()).is_some()
         }
 
-        #[method(accessibilityIndex)]
+        #[unsafe(method(accessibilityIndex))]
         fn index(&self) -> NSInteger {
             self.ivars().index as NSInteger
         }
 
-        #[method_id(accessibilityParent)]
-        fn parent(&self) -> Option<Id<AnyObject>> {
+        #[unsafe(method_id(accessibilityParent))]
+        fn parent(&self) -> Option<Retained<AnyObject>> {
             self.resolve(|table, context| {
-                Id::into_super(Id::into_super(Id::into_super(
+                Retained::into_super(Retained::into_super(Retained::into_super(
                     context.get_or_create_platform_node(table.id()),
                 )))
             })
         }
 
-        #[method_id(accessibilityChildren)]
-        fn children(&self) -> Option<Id<NSArray<PlatformNode>>> {
+        #[unsafe(method_id(accessibilityChildren))]
+        fn children(&self) -> Option<Retained<NSArray<PlatformNode>>> {
             self.resolve(|table, context| {
                 context.platform_nodes(table::cells_in_column(table, self.ivars().index))
             })
         }
 
-        #[method_id(accessibilityHeader)]
-        fn header(&self) -> Option<Id<AnyObject>> {
+        #[unsafe(method_id(accessibilityHeader))]
+        fn header(&self) -> Option<Retained<AnyObject>> {
             self.resolve(|table, context| {
                 table::column_header(table, self.ivars().index).map(|header| {
-                    Id::into_super(Id::into_super(Id::into_super(
+                    Retained::into_super(Retained::into_super(Retained::into_super(
                         context.get_or_create_platform_node(header.id()),
                     )))
                 })
@@ -87,7 +80,7 @@ declare_class!(
             .flatten()
         }
 
-        #[method(accessibilityFrame)]
+        #[unsafe(method(accessibilityFrame))]
         fn frame(&self) -> NSRect {
             self.resolve(|table, context| {
                 let view = context.view.load()?;
@@ -110,19 +103,19 @@ declare_class!(
             .unwrap_or(NSRect::ZERO)
         }
 
-        #[method_id(accessibilityWindow)]
-        fn window(&self) -> Option<Id<AnyObject>> {
+        #[unsafe(method_id(accessibilityWindow))]
+        fn window(&self) -> Option<Retained<AnyObject>> {
             self.table_platform_node()
-                .and_then(|table| unsafe { msg_send_id![&*table, accessibilityWindow] })
+                .and_then(|table| unsafe { msg_send![&*table, accessibilityWindow] })
         }
 
-        #[method_id(accessibilityTopLevelUIElement)]
-        fn top_level(&self) -> Option<Id<AnyObject>> {
+        #[unsafe(method_id(accessibilityTopLevelUIElement))]
+        fn top_level(&self) -> Option<Retained<AnyObject>> {
             self.table_platform_node()
-                .and_then(|table| unsafe { msg_send_id![&*table, accessibilityTopLevelUIElement] })
+                .and_then(|table| unsafe { msg_send![&*table, accessibilityTopLevelUIElement] })
         }
 
-        #[method(isAccessibilitySelectorAllowed:)]
+        #[unsafe(method(isAccessibilitySelectorAllowed:))]
         fn is_selector_allowed(&self, selector: Sel) -> bool {
             selector == sel!(accessibilityRole)
                 || selector == sel!(accessibilityRoleDescription)
@@ -140,13 +133,13 @@ declare_class!(
 );
 
 impl PlatformColumn {
-    fn new(context: Weak<Context>, table: FullNodeId, index: usize) -> Id<Self> {
+    fn new(context: Weak<Context>, table: FullNodeId, index: usize) -> Retained<Self> {
         let this = Self::alloc().set_ivars(PlatformColumnIvars {
             context,
             table,
             index,
         });
-        unsafe { msg_send_id![super(this), init] }
+        unsafe { msg_send![super(this), init] }
     }
 
     /// Runs `f` with the table, if it is still a table and still has this column.
@@ -161,13 +154,13 @@ impl PlatformColumn {
         Some(f(&table, &context))
     }
 
-    fn table_platform_node(&self) -> Option<Id<PlatformNode>> {
+    fn table_platform_node(&self) -> Option<Retained<PlatformNode>> {
         self.resolve(|table, context| context.get_or_create_platform_node(table.id()))
     }
 }
 
 /// The columns of `table`, made where needed. Columns the table no longer has are dropped.
-pub(crate) fn columns(context: &Rc<Context>, table: &NodeRef) -> Id<NSArray<PlatformColumn>> {
+pub(crate) fn columns(context: &Rc<Context>, table: &NodeRef) -> Retained<NSArray<PlatformColumn>> {
     let count = table::column_count(table);
     let table_id = table.id();
     let mut cache = context.columns.borrow_mut();
@@ -179,6 +172,6 @@ pub(crate) fn columns(context: &Rc<Context>, table: &NodeRef) -> Id<NSArray<Plat
                 .or_insert_with(|| PlatformColumn::new(Rc::downgrade(context), table_id, index))
                 .clone()
         })
-        .collect();
-    NSArray::from_vec(columns)
+        .collect::<Vec<_>>();
+    NSArray::from_retained_slice(&columns)
 }

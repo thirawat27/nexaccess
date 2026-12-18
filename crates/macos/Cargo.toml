@@ -23,14 +23,18 @@ name = "nexaccess_macos"
 accesskit = "0.25.2"
 accesskit_consumer = "0.39.3"
 hashbrown = { version = "0.17", default-features = false, features = ["default-hasher"] }
-objc2 = "0.5.1"
-objc2-foundation = { version = "0.2.0", features = [
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "objc2-core-foundation",
     "NSArray",
     "NSDictionary",
     "NSValue",
     "NSThread",
 ] }
-objc2-app-kit = { version = "0.2.0", features = [
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "objc2-core-foundation",
     "NSAccessibility",
     "NSAccessibilityConstants",
     "NSAccessibilityCustomAction",
