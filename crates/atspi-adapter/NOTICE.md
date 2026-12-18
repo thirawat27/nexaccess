@@ -59,6 +59,7 @@ All packages
 - `ObjectMatchRule` writes and reads its roles as a set of bits, and `MatchType` is read as a number.
 - The body of an event may also be one structure that contains the fields, which zbus 6 tells apart
   from a list of fields. The idea is from https://github.com/odilia-app/atspi/pull/391.
+- `Role::Switch` (130, at-spi2-core 2.56), as in https://github.com/odilia-app/atspi/pull/356.
 
 `nexaccess-atspi-proxies`
 - zbus 6 with the `proxy` feature instead of zbus 5 with `async-io`.

@@ -4,6 +4,90 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## 0.3.5 - 2026-12-18
+
+`nexaccess-atspi-common` 0.3.0, `nexaccess-atspi-proxies` 0.4.0, `nexaccess-atspi-connection`
+0.3.0, `nexaccess-atspi` 0.4.0, `nexaccess-atspi-adapter` 0.5.0 and `nexaccess-unix` 0.3.5.
+`nexaccess-macos` is unchanged.
+
+### Fixed
+- `nexaccess-atspi-common`: the role of a switch (130, at-spi2-core 2.56, which GTK 4 uses for
+  `GtkSwitch`) could not be read: `GetRole` and the `accessible-role` property gave an error
+  instead of a role. `Role` has the new variant `Switch` (atspi #356); as `Role` can be matched
+  exhaustively, that is a breaking change, so the packages that hand out its types have new
+  minor versions. Nothing else in their API changed. `nexaccess-unix` hands none of them out,
+  and the adapter still says `toggle button` for a switch, which older screen readers know.
+
+## 0.3.4 - 2026-12-18
+
+`nexaccess-unix` 0.3.4, `nexaccess-atspi-adapter` 0.4.1 and `nexaccess-atspi-connection` 0.2.2.
+The other packages are unchanged. Speed only: the public API is the same.
+
+### Changed
+- `nexaccess-unix`: needs `nexaccess-atspi-adapter` 0.4.1, so that it has the changes below.
+- `nexaccess-atspi-adapter`: a screen reader that goes through a long list one child at a time,
+  asking for each child and its place, no longer takes time that grows with the square of its
+  length: for 20 000 items, 1.7 ms instead of 20 s. The children of a node are kept until the
+  tree changes, and finding them no longer walks up through every ancestor for each child.
+  Adding to a list of 20 000 takes about 3 ms instead of 12 ms (`bench_updates`); the new
+  `bench_queries` example measures the queries.
+- `nexaccess-atspi-connection`: the applications that are there when a connection is made are
+  reached at the same time, so ones that do not answer hold it up for one second in all, not
+  one second each.
+- `nexaccess-atspi-adapter`: in a deep document, finding every heading through `Collection`
+  takes 3.5 ms instead of 42 ms (26 001 nodes, the new `bench_collection` example), and making
+  the adapter 30 ms instead of 210 ms. Whether a node is kept is now worked out once on the way
+  down instead of again for each ancestor, also for a node's parent and its actions.
+  `is_child_selected`, `select_child` and `deselect_child` use the children that are kept, so
+  asking for every item of a list of 20 000 takes 5 ms instead of 20 s.
+- `nexaccess-atspi-connection`: an application that appears while others do not answer becomes
+  a peer at once, not after them (5.7 ms instead of 3 s behind three); one that leaves while
+  it is being reached does not become a peer. Looking up a unique name asks the bus for the
+  owners of all well-known names at the same time: 21 ms instead of 144 ms with 1 000 names.
+
+## 0.4.1 - 2026-12-17
+
+`nexaccess-unix` 0.3.3, `nexaccess-atspi-adapter` 0.4.0, `nexaccess-atspi-common` 0.2.2,
+`nexaccess-atspi-connection` 0.2.1 and `nexaccess-macos` 0.4.1, whose changes are in
+[crates/macos/CHANGELOG.md](crates/macos/CHANGELOG.md). The other packages are unchanged.
+
+### Added
+- `nexaccess-atspi-adapter`, `nexaccess-unix`: `object:text-attributes-changed` is sent when text
+  gets another look, such as bold or a spelling mark, without being changed. From AccessKit
+  (c186b6f). `ObjectEvent` has the new variant `TextAttributesChanged`, so the version of the
+  adapter is 0.4.0.
+- `nexaccess-atspi-adapter`: the current item of a set (`aria_current`) has the state `ACTIVE`
+  (AccessKit #865).
+
+### Fixed
+- `nexaccess-atspi-adapter`: reading by paragraph or by sentence never returned, and the program
+  hung, if the text had a run without text before the position, such as that of a page break.
+- `nexaccess-atspi-adapter`: an item that says how large its set is has that as `setsize`; it was
+  ignored in favour of a count of the container (AccessKit #875).
+- `nexaccess-atspi-adapter`: the largest possible position, level, row or column index no longer
+  panics in a debug build (AccessKit #869).
+- `nexaccess-atspi-common`: reading an object reference with a null path or an empty name panicked;
+  it is now the null reference, or an error.
+- `nexaccess-atspi-common`: `ChildrenChanged` events are sent with `add` and `remove`, as AT-SPI
+  has it, not `insert` and `delete`; the match rule of the document `Reload` event names that
+  event; `object_ref()` of an event with a null path keeps the sender.
+- `nexaccess-atspi-connection`: an application that has a peer-to-peer socket but does not answer
+  on it no longer holds up the others; it is left out after a second (atspi #381).
+
+### Changed
+- The lock files have the newest compatible releases, among them zruntime 0.2.5 and tokio 1.54.2.
+  `nexaccess-atspi-adapter` no longer depends on `phf`.
+
+## 0.4.0 - 2026-12-13
+
+### Added
+- `nexaccess-macos` 0.4.0, the macOS adapter: a fork of `accesskit_macos` 0.27.3 with tables,
+  outlines, expand and collapse, custom actions, custom rotors, headings and landmarks for
+  VoiceOver, and the `accesskit_macos` shim for `[patch.crates-io]`. Its own changelog is
+  [crates/macos/CHANGELOG.md](crates/macos/CHANGELOG.md).
+
+The other packages are unchanged; `v0.4.0` is the tag to patch both adapters from.
+
 ## 0.3.2 - 2026-12-12
 
 `nexaccess-unix` 0.3.2 and `nexaccess-atspi-adapter` 0.3.1. `nexaccess-unix` itself is

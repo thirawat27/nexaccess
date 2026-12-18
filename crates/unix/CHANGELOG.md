@@ -4,6 +4,20 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## 0.3.5 - 2026-12-18
+
+`nexaccess-atspi-common` 0.3.0, `nexaccess-atspi-proxies` 0.4.0, `nexaccess-atspi-connection`
+0.3.0, `nexaccess-atspi` 0.4.0, `nexaccess-atspi-adapter` 0.5.0 and `nexaccess-unix` 0.3.5.
+`nexaccess-macos` is unchanged.
+
+### Fixed
+- `nexaccess-atspi-common`: the role of a switch (130, at-spi2-core 2.56, which GTK 4 uses for
+  `GtkSwitch`) could not be read: `GetRole` and the `accessible-role` property gave an error
+  instead of a role. `Role` has the new variant `Switch` (atspi #356); as `Role` can be matched
+  exhaustively, that is a breaking change, so the packages that hand out its types have new
+  minor versions. Nothing else in their API changed. `nexaccess-unix` hands none of them out,
+  and the adapter still says `toggle button` for a switch, which older screen readers know.
+
 ## 0.3.4 - 2026-12-18
 
 `nexaccess-unix` 0.3.4, `nexaccess-atspi-adapter` 0.4.1 and `nexaccess-atspi-connection` 0.2.2.
