@@ -8,7 +8,7 @@
 use accesskit::{Action, ActionRequest};
 use accesskit_consumer::NodeRef;
 
-use crate::{Error, PlatformNode, Result, filters::filter, node::action_request, table::is_table};
+use crate::{Error, PlatformNode, Result, filters::{filter, supports_action}, node::action_request, table::is_table};
 
 /// What to send so that all of `candidates` are selected, or none. Empty if they are already.
 ///
@@ -25,7 +25,7 @@ pub(crate) fn selection_requests<'a>(
     for candidate in candidates.into_iter().filter(NodeRef::is_selectable) {
         count += 1;
         if candidate.is_selected() != Some(selected) {
-            if !candidate.is_clickable(&filter) {
+            if !supports_action(&candidate, Action::Click) {
                 return None;
             }
             requests.push(action_request(&candidate, Action::Click, None));

@@ -29,7 +29,7 @@ use crate::{
     Action as AtspiAction, DocumentEvent, Error, ObjectEvent, Property, Rect as AtspiRect, Result,
     adapter::Adapter,
     context::{AppContext, Context},
-    filters::{filter, filtered_children, siblings_filter},
+    filters::{filter, filtered_children, filtered_parent, node_filter, siblings_filter, supports_action},
     node_actions, node_attributes,
     relations::relations,
     table::{is_cell, is_table},
@@ -67,9 +67,7 @@ impl NodeWrapper<'_> {
         child_count: i32,
         window_focused: bool,
     ) -> CacheNode {
-        let parent = self
-            .0
-            .filtered_parent(&filter)
+        let parent = filtered_parent(self.0)
             .map_or(NodeIdOrRoot::Root, |node| NodeIdOrRoot::Node(node.id()));
         CacheNode {
             adapter_id,
@@ -318,10 +316,10 @@ impl NodeWrapper<'_> {
             atspi_state.insert(State::Editable);
         }
         // TODO: Focus and selection.
-        if state.is_focusable(&filter) {
+        if supports_action(state, Action::Focus) || state.is_focused_in_tree() {
             atspi_state.insert(State::Focusable);
         }
-        let filter_result = filter(self.0);
+        let filter_result = node_filter(self.0);
         if filter_result == FilterResult::Include {
             atspi_state.insert(State::Visible | State::Showing);
         }
@@ -578,7 +576,7 @@ impl NodeWrapper<'_> {
         bounds.map(|bounds| {
             let new_origin = window_bounds.accesskit_point_to_atspi_point(
                 bounds.origin(),
-                self.0.filtered_parent(&filter),
+                filtered_parent(self.0),
                 coord_type,
             );
             bounds.with_origin(new_origin)
@@ -669,9 +667,7 @@ impl NodeWrapper<'_> {
         }
         let parent_id = self.parent_id();
         if parent_id != old.parent_id() {
-            let parent = self
-                .0
-                .filtered_parent(&filter)
+            let parent = filtered_parent(self.0)
                 .map_or(NodeIdOrRoot::Root, |node| NodeIdOrRoot::Node(node.id()));
             adapter.emit_object_event(
                 self.id(),
@@ -750,6 +746,12 @@ impl NodeWrapper<'_> {
             }
         }
     }
+}
+
+/// The child of `node` on the bus at `index`, without walking the children before it.
+fn nth_child<'a>(node: &NodeRef<'_>, tree: &'a Tree, context: &Context, index: usize) -> Option<NodeRef<'a>> {
+    let id = *context.children(node).ids.get(index)?;
+    tree.state().node_by_id(id)
 }
 
 /// How many of the nodes on the bus come before `node` in `parent`, its parent on the bus.
@@ -948,8 +950,7 @@ impl PlatformNode {
 
     pub fn parent(&self) -> Result<NodeIdOrRoot> {
         self.resolve(|node| {
-            let parent = node
-                .filtered_parent(&filter)
+            let parent = filtered_parent(&node)
                 .map_or(NodeIdOrRoot::Root, |node| NodeIdOrRoot::Node(node.id()));
             Ok(parent)
         })
@@ -997,7 +998,7 @@ impl PlatformNode {
 
     pub fn index_in_parent(&self) -> Result<i32> {
         self.resolve_with_context(|node, _tree, context| {
-            if let Some(parent) = node.filtered_parent(&filter) {
+            if let Some(parent) = filtered_parent(&node) {
                 i32::try_from(place_among_siblings(&node, &parent, context))
                     .map_err(|_| Error::IndexOutOfRange)
             } else {
@@ -1012,7 +1013,7 @@ impl PlatformNode {
 
     pub fn cache_node(&self) -> Result<CacheNode> {
         self.resolve_with_context(|node, tree, context| {
-            let index_in_parent = if let Some(parent) = node.filtered_parent(&filter) {
+            let index_in_parent = if let Some(parent) = filtered_parent(&node) {
                 i32::try_from(place_among_siblings(&node, &parent, context))
                     .map_err(|_| Error::IndexOutOfRange)?
             } else {
@@ -1278,7 +1279,7 @@ impl PlatformNode {
             let window_bounds = context.read_root_window_bounds();
             let point = window_bounds.atspi_point_to_accesskit_point(
                 Point::new(x.into(), y.into()),
-                node.filtered_parent(&filter),
+                filtered_parent(&node),
                 coord_type,
             );
             let (target_node, target_tree) =
@@ -1379,10 +1380,10 @@ impl PlatformNode {
 
     pub fn select_child(&self, child_index: usize) -> Result<bool> {
         self.resolve_for_selection_with_context(|node, tree, context| {
-            if let Some(child) = node.filtered_children(filter).nth(child_index) {
+            if let Some(child) = nth_child(&node, tree, context, child_index) {
                 if let Some(true) = child.is_selected() {
                     Ok(true)
-                } else if child.is_selectable() && child.is_clickable(&filter) {
+                } else if child.is_selectable() && supports_action(&child, Action::Click) {
                     let (target_node, target_tree) =
                         tree.state().locate_node(child.id()).ok_or(Error::Defunct)?;
                     context.do_action(ActionRequest {
@@ -1408,7 +1409,7 @@ impl PlatformNode {
                 .filter(|c| c.is_selected() == Some(true))
                 .nth(selected_child_index)
             {
-                if child.is_clickable(&filter) {
+                if supports_action(&child, Action::Click) {
                     let (target_node, target_tree) =
                         tree.state().locate_node(child.id()).ok_or(Error::Defunct)?;
                     context.do_action(ActionRequest {
@@ -1428,9 +1429,8 @@ impl PlatformNode {
     }
 
     pub fn is_child_selected(&self, child_index: usize) -> Result<bool> {
-        self.resolve_for_selection(|node| {
-            node.filtered_children(filter)
-                .nth(child_index)
+        self.resolve_for_selection_with_context(|node, tree, context| {
+            nth_child(&node, tree, context, child_index)
                 .map(|child| child.is_item_like() && child.is_selected() == Some(true))
                 .ok_or(Error::Defunct)
         })
@@ -1438,10 +1438,10 @@ impl PlatformNode {
 
     pub fn deselect_child(&self, child_index: usize) -> Result<bool> {
         self.resolve_for_selection_with_context(|node, tree, context| {
-            if let Some(child) = node.filtered_children(filter).nth(child_index) {
+            if let Some(child) = nth_child(&node, tree, context, child_index) {
                 if let Some(false) = child.is_selected() {
                     Ok(true)
-                } else if child.is_selectable() && child.is_clickable(&filter) {
+                } else if child.is_selectable() && supports_action(&child, Action::Click) {
                     let (target_node, target_tree) =
                         tree.state().locate_node(child.id()).ok_or(Error::Defunct)?;
                     context.do_action(ActionRequest {
@@ -1971,7 +1971,7 @@ impl PlatformRoot {
             f: &impl Fn(PlatformNode, usize, usize) -> I,
             results: &mut Vec<I>,
         ) {
-            let children: Vec<_> = node.filtered_children(&filter).collect();
+            let children: Vec<_> = filtered_children(&node).collect();
             let platform_node = PlatformNode::new(context, adapter_id, node.id());
             results.push(f(platform_node, index_in_parent, children.len()));
             for (child_index, child) in children.into_iter().enumerate() {
@@ -2014,7 +2014,7 @@ impl PlatformRoot {
             f: &impl Fn(CacheNode) -> I,
             results: &mut Vec<Result<I>>,
         ) {
-            let children: Vec<_> = node.filtered_children(&filter).collect();
+            let children: Vec<_> = filtered_children(&node).collect();
             let child_count = match i32::try_from(children.len()) {
                 Ok(count) => count,
                 Err(_) => {

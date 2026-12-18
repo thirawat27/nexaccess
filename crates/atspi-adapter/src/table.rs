@@ -14,7 +14,7 @@ use accesskit_consumer::{FullNodeId, NodeRef};
 use std::collections::{BTreeSet, HashMap};
 
 use crate::{
-    Error, PlatformNode, Result, filters::filter, multi_selection::selection_requests,
+    Error, PlatformNode, Result, filters::{filtered_children, filtered_parent}, multi_selection::selection_requests,
 };
 
 /// No real cell spans more columns; keeps a bad value from filling the memory.
@@ -95,7 +95,7 @@ struct Collector {
 
 impl Collector {
     fn visit(&mut self, node: &NodeRef<'_>, row: Option<usize>) {
-        for child in node.filtered_children(filter) {
+        for child in filtered_children(node) {
             if is_table(&child) {
                 continue;
             }
@@ -496,14 +496,14 @@ impl PlatformNode {
             if !is_cell(&node) {
                 return Err(Error::UnsupportedInterface);
             }
-            let mut ancestor = node.filtered_parent(&filter);
+            let mut ancestor = filtered_parent(&node);
             while let Some(table) = ancestor {
                 if is_table(&table) {
                     let model = context.table_model(&table);
                     let cell = model.cell(node.id());
                     return f(cell.map(|cell| (table.id(), &*model, cell)));
                 }
-                ancestor = table.filtered_parent(&filter);
+                ancestor = filtered_parent(&table);
             }
             f(None)
         })

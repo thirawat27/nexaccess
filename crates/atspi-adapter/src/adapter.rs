@@ -13,7 +13,7 @@
 use crate::{
     AdapterCallback, CacheEvent, DocumentEvent, Event, ObjectEvent, WindowEvent,
     context::{ActionHandlerNoMut, ActionHandlerWrapper, AppContext, Context},
-    filters::{filter, filtered_children},
+    filters::{Scope, filter, filtered_parent, node_filter, scoped_children},
     node::{NodeIdOrRoot, NodeWrapper, PlatformNode, PlatformRoot},
     text_attributes::{changed_children_differ_from_neighbors, text_attributes_differ},
     util::WindowBounds,
@@ -89,9 +89,13 @@ impl<'a> AdapterChangeHandler<'a> {
     }
 
     fn add_subtree(&mut self, node: &NodeRef) {
+        self.add_subtree_in(node, Scope::of(node));
+    }
+
+    fn add_subtree_in(&mut self, node: &NodeRef, scope: Scope) {
         self.add_node(node);
-        for child in filtered_children(node) {
-            self.add_subtree(&child);
+        for (child, scope) in scoped_children(node, scope, false) {
+            self.add_subtree_in(&child, scope.child(&child));
         }
     }
 
@@ -119,8 +123,12 @@ impl<'a> AdapterChangeHandler<'a> {
     }
 
     fn remove_subtree(&mut self, node: &NodeRef) {
-        for child in filtered_children(node) {
-            self.remove_subtree(&child);
+        self.remove_subtree_in(node, Scope::of(node));
+    }
+
+    fn remove_subtree_in(&mut self, node: &NodeRef, scope: Scope) {
+        for (child, scope) in scoped_children(node, scope, false) {
+            self.remove_subtree_in(&child, scope.child(&child));
         }
         self.remove_node(node);
     }
@@ -189,8 +197,8 @@ impl<'a> AdapterChangeHandler<'a> {
     fn emit_text_change_if_needed(&mut self, old_node: &NodeRef, new_node: &NodeRef) {
         if let Role::TextRun | Role::GenericContainer = new_node.role() {
             if let (Some(old_parent), Some(new_parent)) = (
-                old_node.filtered_parent(&filter),
-                new_node.filtered_parent(&filter),
+                filtered_parent(old_node),
+                filtered_parent(new_node),
             ) {
                 self.emit_text_change_if_needed_parent(&old_parent, &new_parent);
             }
@@ -204,8 +212,8 @@ impl<'a> AdapterChangeHandler<'a> {
             (*old_node, *new_node)
         } else if let Role::TextRun | Role::GenericContainer = new_node.role() {
             match (
-                old_node.filtered_parent(&filter),
-                new_node.filtered_parent(&filter),
+                filtered_parent(old_node),
+                filtered_parent(new_node),
             ) {
                 (Some(old_parent), Some(new_parent)) => (old_parent, new_parent),
                 _ => return,
@@ -311,7 +319,7 @@ impl<'a> AdapterChangeHandler<'a> {
 impl TreeChangeHandler for AdapterChangeHandler<'_> {
     fn node_added(&mut self, node: &NodeRef) {
         self.relations_changed = true;
-        if filter(node) == FilterResult::Include {
+        if node_filter(node) == FilterResult::Include {
             self.add_node(node);
         }
     }
@@ -319,8 +327,8 @@ impl TreeChangeHandler for AdapterChangeHandler<'_> {
     fn node_updated(&mut self, old_node: &NodeRef, new_node: &NodeRef) {
         self.emit_text_change_if_needed(old_node, new_node);
         self.emit_text_attributes_change_if_needed(old_node, new_node);
-        let filter_old = filter(old_node);
-        let filter_new = filter(new_node);
+        let filter_old = node_filter(old_node);
+        let filter_new = node_filter(new_node);
         self.relations_changed |=
             filter_new != filter_old || may_change_relations(old_node, new_node);
         if filter_new != filter_old {
@@ -386,7 +394,7 @@ impl TreeChangeHandler for AdapterChangeHandler<'_> {
 
     fn node_removed(&mut self, node: &NodeRef) {
         self.relations_changed = true;
-        if filter(node) == FilterResult::Include {
+        if node_filter(node) == FilterResult::Include {
             self.remove_node(node);
         }
     }
@@ -396,7 +404,7 @@ impl TreeChangeHandler for AdapterChangeHandler<'_> {
 fn filter_differs(node: &NodeRef, other_state: &TreeState) -> bool {
     other_state
         .node_by_id(node.id())
-        .is_none_or(|other| filter(&other) != filter(node))
+        .is_none_or(|other| node_filter(&other) != node_filter(node))
 }
 
 /// Whether the relations that `new_node` declares, or the nodes that are on the bus, may differ
@@ -431,12 +439,17 @@ fn is_clipped(node: &NodeRef) -> bool {
 
 /// Append the descendants of `node` that are published on the bus, with their interfaces.
 fn add_children(node: NodeRef<'_>, objects: &mut Vec<(FullNodeId, InterfaceSet)>) {
-    for child in filtered_children(&node) {
+    add_children_in(node, Scope::of(&node), objects);
+}
+
+fn add_children_in(node: NodeRef<'_>, scope: Scope, objects: &mut Vec<(FullNodeId, InterfaceSet)>) {
+    for (child, scope) in scoped_children(&node, scope, false) {
         let child_id = child.id();
         let wrapper = NodeWrapper(&child);
         let interfaces = wrapper.interfaces();
         objects.push((child_id, interfaces));
-        add_children(child, objects);
+        let inner = scope.child(&child);
+        add_children_in(child, inner, objects);
     }
 }
 

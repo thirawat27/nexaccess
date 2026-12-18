@@ -11,7 +11,7 @@ use accesskit_consumer::{FilterResult, FullNodeId, NodeRef, TreeState};
 use atspi_common::RelationType;
 use std::collections::HashMap;
 
-use crate::filters::filter;
+use crate::filters::{filtered_children, node_filter};
 
 pub(crate) type ReverseRelations = HashMap<FullNodeId, Vec<(RelationType, FullNodeId)>>;
 
@@ -22,7 +22,7 @@ fn for_each_declared(node: &NodeRef<'_>, mut f: impl FnMut(RelationType, FullNod
     let mut add = |relation, ids: &[NodeId]| {
         for id in ids {
             if let Some(target) = node.tree_state.node_by_tree_local_id(*id, tree_id)
-                && filter(&target) == FilterResult::Include
+                && node_filter(&target) == FilterResult::Include
             {
                 f(relation, target.id());
             }
@@ -67,7 +67,7 @@ pub(crate) fn find_reverse_relations(state: &TreeState) -> ReverseRelations {
                     .push((reciprocal, node.id()));
             }
         });
-        for child in node.filtered_children(filter) {
+        for child in filtered_children(node) {
             visit(&child, found);
         }
     }

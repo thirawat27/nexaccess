@@ -10,7 +10,7 @@
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef};
 use std::{ops::Range, sync::Arc};
 
-use crate::{Error, PlatformNode, Result, context::Context, derived::Links, filters::filter};
+use crate::{Error, PlatformNode, Result, context::Context, derived::Links, filters::node_filter};
 
 /// The links in the text of `node`, in order. A screen reader asks for them one at a time,
 /// and each time the whole text would be walked, so they are kept until the tree changes.
@@ -41,7 +41,7 @@ fn link_around(run: &NodeRef<'_>, text: &NodeRef<'_>) -> Option<FullNodeId> {
         if node.id() == text.id() {
             return None;
         }
-        if node.supports_url() && filter(&node) == FilterResult::Include {
+        if node.supports_url() && node_filter(&node) == FilterResult::Include {
             return Some(node.id());
         }
         ancestor = node.parent();

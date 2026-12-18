@@ -1,5 +1,5 @@
 //! How long a screen reader takes to go through a long list one child at a time, asking for
-//! each child and for its place in the list. Run with:
+//! each child, for its place in the list and whether it is selected. Run with:
 //!
 //! ```sh
 //! cargo run --release -p nexaccess-atspi-adapter --example bench_queries
@@ -24,14 +24,18 @@ impl ActionHandler for Ignore {
 }
 
 fn main() {
-    println!("{:>8} {:>18} {:>18}", "items", "child_at_index", "index_in_parent");
+    println!(
+        "{:>8} {:>18} {:>18} {:>18}",
+        "items", "child_at_index", "index_in_parent", "is_child_selected"
+    );
     for items in [100, 1_000, 5_000, 20_000] {
-        let mut list = Node::new(Role::List);
+        let mut list = Node::new(Role::ListBox);
         list.set_children((1..=items).map(NodeId).collect::<Vec<_>>());
         let mut nodes = vec![(NodeId(0), list)];
         nodes.extend((1..=items).map(|id| {
-            let mut item = Node::new(Role::ListItem);
+            let mut item = Node::new(Role::ListBoxOption);
             item.set_label(format!("Item {id}"));
+            item.set_selected(id == items);
             (NodeId(id), item)
         }));
         let adapter = Adapter::new(
@@ -61,10 +65,18 @@ fn main() {
         }
         let in_parent = start.elapsed();
 
+        let start = Instant::now();
+        let selected = (0..items as usize)
+            .filter(|index| list.is_child_selected(*index).unwrap())
+            .count();
+        assert_eq!(selected, 1);
+        let is_selected = start.elapsed();
+
         println!(
-            "{items:>8} {:>15.3} ms {:>15.3} ms",
+            "{items:>8} {:>15.3} ms {:>15.3} ms {:>15.3} ms",
             at_index.as_secs_f64() * 1e3,
-            in_parent.as_secs_f64() * 1e3
+            in_parent.as_secs_f64() * 1e3,
+            is_selected.as_secs_f64() * 1e3
         );
     }
 }

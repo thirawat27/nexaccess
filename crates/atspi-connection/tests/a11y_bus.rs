@@ -56,7 +56,11 @@ async fn application(bus: &str, directory: &std::path::Path, number: usize) -> C
 				.p2p()
 				.serve_at(ROOT, Accessible("directly"))
 				.build();
-			connections.push(future::block_on(connection).unwrap());
+			// Another test's connection may go away while it is reaching this application,
+			// which must not keep the rest from reaching it.
+			if let Ok(connection) = future::block_on(connection) {
+				connections.push(connection);
+			}
 		}
 	});
 	Builder::address(bus)

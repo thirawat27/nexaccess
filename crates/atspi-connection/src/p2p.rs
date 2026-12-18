@@ -14,10 +14,10 @@ use atspi_proxies::{
 	proxy_ext::{Proxies, ProxyExt},
 	registry::RegistryProxy,
 };
-use futures_lite::stream::StreamExt;
 use std::{
 	collections::HashMap,
 	future::Future,
+	pin::Pin,
 	sync::{Arc, Mutex, MutexGuard, PoisonError},
 	time::Duration,
 };
@@ -180,16 +180,35 @@ async fn accessible<'a>(
 async fn well_known_names(
 	dbus: &DBusProxy<'_>,
 ) -> AtspiResult<HashMap<OwnedUniqueName, OwnedWellKnownName>> {
-	let mut names = HashMap::new();
-	for name in dbus.list_names().await? {
-		if let BusName::WellKnown(name) = name.into_inner() {
+	let names: Vec<WellKnownName<'static>> = dbus
+		.list_names()
+		.await?
+		.into_iter()
+		.filter_map(|name| match name.into_inner() {
+			BusName::WellKnown(name) => Some(name),
+			BusName::Unique(_) => None,
+		})
+		.collect();
+	// All at once: one after another took a trip to the bus for each name.
+	let owners = std::cell::RefCell::new(vec![None; names.len()]);
+	let asks = names.iter().enumerate().map(|(index, name)| {
+		let owners = &owners;
+		async move {
 			// It may be gone by now.
 			if let Ok(owner) = dbus.get_name_owner(BusName::from(name.clone())).await {
-				names.insert(owner, name.into());
+				owners.borrow_mut()[index] = Some(owner);
 			}
 		}
+	});
+	all(asks.collect()).await;
+	// In the order of the list, as before, for an owner of more than one name.
+	let mut found = HashMap::new();
+	for (name, owner) in names.into_iter().zip(owners.into_inner()) {
+		if let Some(owner) = owner {
+			found.insert(owner, name.into());
+		}
 	}
-	Ok(names)
+	Ok(found)
 }
 
 type PeerList = Arc<Mutex<Vec<Peer>>>;
@@ -307,9 +326,23 @@ async fn all<F: Future<Output = ()>>(futures: Vec<F>) {
 	.await;
 }
 
+/// An application being reached, by [`add`].
+type Adding<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+
 /// Follows who is on the bus, until the connection ends.
 async fn listen(mut changes: NameOwnerChangedStream, peers: PeerList, probe: zbus::Connection) {
-	while let Some(change) = changes.next().await {
+	// Applications that are being reached, each on its own: one that does not answer must not
+	// hold up those that come after it.
+	let mut reaching: Vec<(OwnedUniqueName, Adding<'_>)> = Vec::new();
+	loop {
+		let change = futures_lite::future::poll_fn(|cx| {
+			reaching.retain_mut(|(_, adding)| adding.as_mut().poll(cx).is_pending());
+			futures_lite::Stream::poll_next(Pin::new(&mut changes), cx)
+		})
+		.await;
+		let Some(change) = change else {
+			break;
+		};
 		let Ok(args) = change.args() else {
 			continue;
 		};
@@ -317,8 +350,15 @@ async fn listen(mut changes: NameOwnerChangedStream, peers: PeerList, probe: zbu
 		match &args.name {
 			BusName::Unique(name) => {
 				if new_owner.is_some() {
-					add(&peers, name.to_owned().into(), None, &probe).await;
+					let name = OwnedUniqueName::from(name.to_owned());
+					if !reaching.iter().any(|(reached, _)| *reached == name) {
+						let adding = Box::pin(add(&peers, name.clone(), None, &probe));
+						reaching.push((name, adding));
+					}
 				} else {
+					// One that leaves before it is reached is not reached at all, so it cannot
+					// become a peer after it has gone.
+					reaching.retain(|(reached, _)| *reached != *name);
 					lock(&peers).retain(|peer| peer.unique_name != *name);
 				}
 			}

@@ -8,7 +8,7 @@
 use accesskit::{Action, ActionData};
 use accesskit_consumer::NodeRef;
 
-use crate::{Action as AtspiAction, filters::filter};
+use crate::{Action as AtspiAction, filters::filtered_parent};
 
 /// Actions without data, by the name AT-SPI clients see. `Click` is first, so that index 0 is
 /// the default action wherever there is one.
@@ -47,11 +47,18 @@ impl From<NodeAction> for AtspiAction {
     }
 }
 
-fn plain_actions(node: &NodeRef<'_>) -> impl Iterator<Item = (Action, &'static str)> {
-    PLAIN_ACTIONS
-        .iter()
-        .copied()
-        .filter(|(action, _)| node.supports_action(*action, &filter))
+/// The same as `node.supports_action(action, &filter)` for each action, with the parent found
+/// once instead of for every action the node does not have itself.
+fn plain_actions<'a>(node: &NodeRef<'a>) -> impl Iterator<Item = (Action, &'static str)> + use<'a> {
+    let data = node.data();
+    let parent = std::cell::OnceCell::new();
+    let node = *node;
+    PLAIN_ACTIONS.iter().copied().filter(move |(action, _)| {
+        data.supports_action(*action)
+            || parent
+                .get_or_init(|| filtered_parent(&node))
+                .is_some_and(|parent: NodeRef<'a>| parent.data().child_supports_action(*action))
+    })
 }
 
 pub(crate) fn has_actions(node: &NodeRef<'_>) -> bool {

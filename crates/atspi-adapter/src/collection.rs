@@ -11,7 +11,11 @@ use accesskit_consumer::{FullNodeId, NodeRef, Tree};
 use atspi_common::{Interface, MatchType, Role as AtspiRole, State, TreeTraversalType};
 use std::ops::ControlFlow;
 
-use crate::{Error, PlatformNode, Result, filters::filter, node::NodeWrapper};
+use crate::{
+    Error, PlatformNode, Result,
+    filters::{Scope, filter, filtered_parent, scoped_children},
+    node::NodeWrapper,
+};
 
 /// What to look for. A `None` in a list is something this crate does not know, so that no node
 /// has it.
@@ -110,17 +114,29 @@ type Visit<'v, 'a> = dyn FnMut(&NodeRef<'a>) -> ControlFlow<()> + 'v;
 
 /// `node`'s descendants in reading order.
 fn descend<'a>(node: &NodeRef<'a>, visit: &mut Visit<'_, 'a>) -> ControlFlow<()> {
-    for child in node.filtered_children(filter) {
+    descend_in(node, Scope::of(node), visit)
+}
+
+fn descend_in<'a>(node: &NodeRef<'a>, scope: Scope, visit: &mut Visit<'_, 'a>) -> ControlFlow<()> {
+    for (child, scope) in scoped_children(node, scope, false) {
         visit(&child)?;
-        descend(&child, visit)?;
+        descend_in(&child, scope.child(&child), visit)?;
     }
     ControlFlow::Continue(())
 }
 
 /// `node`'s descendants, last one first.
 fn descend_backward<'a>(node: &NodeRef<'a>, visit: &mut Visit<'_, 'a>) -> ControlFlow<()> {
-    for child in node.filtered_children(filter).rev() {
-        descend_backward(&child, visit)?;
+    descend_backward_in(node, Scope::of(node), visit)
+}
+
+fn descend_backward_in<'a>(
+    node: &NodeRef<'a>,
+    scope: Scope,
+    visit: &mut Visit<'_, 'a>,
+) -> ControlFlow<()> {
+    for (child, scope) in scoped_children(node, scope, true) {
+        descend_backward_in(&child, scope.child(&child), visit)?;
         visit(&child)?;
     }
     ControlFlow::Continue(())
@@ -153,7 +169,7 @@ fn following<'a>(
     let mut current = *node;
     while current.id() != root.id() {
         following_siblings(&current, visit)?;
-        match current.filtered_parent(&filter) {
+        match filtered_parent(&current) {
             Some(parent) => current = parent,
             None => break,
         }
@@ -170,7 +186,7 @@ fn preceding<'a>(
     let mut current = *node;
     while current.id() != root.id() {
         preceding_siblings(&current, visit)?;
-        match current.filtered_parent(&filter) {
+        match filtered_parent(&current) {
             Some(parent) => current = parent,
             None => break,
         }

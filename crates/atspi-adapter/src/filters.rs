@@ -8,42 +8,142 @@ pub(crate) use accesskit_consumer::common_filter as filter;
 use accesskit::Role;
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef};
 
-/// The same as [`filter`] for the children of one node, without asking again for each child
-/// what all of them share: whether the parent is hidden or left out with what is in it, where the
-/// focus is, and whether an ancestor clips them. [`filter`] walks up through every ancestor for
-/// each child, several times over, so a long list in a deep tree took the length times the
-/// square of the depth.
-///
-/// A node that is not a child of `parent`, as the children of a child that is left out are, goes
-/// to [`filter`] itself, and so does every child of a node whose content is clipped.
-pub(crate) fn children_filter<'a>(
-    parent: &NodeRef<'a>,
-) -> impl Fn(&NodeRef) -> FilterResult + use<'a> {
-    let parent_id = parent.id();
-    let parent_hidden = parent.is_hidden();
-    let parent_excludes_subtree = filter(parent) == FilterResult::ExcludeSubtree;
-    let focus = parent.tree_state.focus_id();
-    let focused_descendant = focus
-        .and_then(|id| parent.tree_state.node_by_id(id))
-        .and_then(|focused| focused.active_descendant())
-        .map(|descendant| descendant.id());
-    // The first ancestor of the children that the filter would keep, not counting what is above.
-    let clipped = std::iter::successors(Some(*parent), |node| node.parent())
-        .find(|node| base(node, node.is_hidden(), focus, focused_descendant).is_none_or(|r| r == FilterResult::Include))
-        .is_some_and(|ancestor| ancestor.clips_children());
-    move |node: &NodeRef| {
-        if clipped || node.parent_id() != Some(parent_id) {
+/// What the children of one node share for [`filter`]: whether the node is hidden or left out
+/// with what is in it, where the focus is, and whether an ancestor clips them. [`filter`] walks
+/// up through every ancestor for each node, several times over, so a long list in a deep tree
+/// took the length times the square of the depth. A scope is found once for a node, and that of
+/// each child from it without a walk.
+#[derive(Clone, Copy)]
+pub(crate) struct Scope {
+    parent: FullNodeId,
+    hidden: bool,
+    excludes_subtree: bool,
+    focus: Option<FullNodeId>,
+    focused_descendant: Option<FullNodeId>,
+    clipped: bool,
+}
+
+impl Scope {
+    /// The scope of the children of the root of a tree, or of a node detached from it, whose
+    /// own result is `result`.
+    fn top(node: &NodeRef<'_>, result: FilterResult) -> Self {
+        let focus = node.tree_state.focus_id();
+        let focused_descendant = focus
+            .and_then(|id| node.tree_state.node_by_id(id))
+            .and_then(|focused| focused.active_descendant())
+            .map(|descendant| descendant.id());
+        let hidden = node.data().is_hidden();
+        let keeps = keeps_itself(base(node, hidden, focus, focused_descendant));
+        Self {
+            parent: node.id(),
+            hidden,
+            excludes_subtree: result == FilterResult::ExcludeSubtree,
+            focus,
+            focused_descendant,
+            clipped: keeps && node.clips_children(),
+        }
+    }
+
+    /// The scope of the children of `parent`, found from the top of the tree down in one walk.
+    pub(crate) fn of(parent: &NodeRef<'_>) -> Self {
+        Self::down_to(parent, &mut |_, _| {})
+    }
+
+    /// The scope of the children of `node`, with what the filter decides for `node` and each of
+    /// its ancestors given to `each`, from the top down.
+    fn down_to<'a>(node: &NodeRef<'a>, each: &mut dyn FnMut(NodeRef<'a>, FilterResult)) -> Self {
+        match node.parent() {
+            None => {
+                let result = filter(node);
+                each(*node, result);
+                Self::top(node, result)
+            }
+            Some(parent) => {
+                let scope = Self::down_to(&parent, each);
+                let result = scope.filter(node);
+                each(*node, result);
+                scope.child_with(node, result == FilterResult::ExcludeSubtree)
+            }
+        }
+    }
+
+    /// The same as [`filter`] for a child of the node of this scope. A node that is not one, and
+    /// every child of a node whose content is clipped, goes to [`filter`] itself.
+    pub(crate) fn filter(&self, node: &NodeRef<'_>) -> FilterResult {
+        if self.clipped || node.parent_id() != Some(self.parent) {
             return filter(node);
         }
-        let hidden = parent_hidden || node.data().is_hidden();
-        if let Some(result) = base(node, hidden, focus, focused_descendant) {
+        let hidden = self.hidden || node.data().is_hidden();
+        if let Some(result) = base(node, hidden, self.focus, self.focused_descendant) {
             return result;
         }
-        if parent_excludes_subtree {
+        if self.excludes_subtree {
             return FilterResult::ExcludeSubtree;
         }
         FilterResult::Include
     }
+
+    /// The scope of the children of `child`, a child of the node of this scope that the filter
+    /// does not leave out with what is in it.
+    pub(crate) fn child(&self, child: &NodeRef<'_>) -> Self {
+        self.child_with(child, false)
+    }
+
+    /// The scope of the children of `child`, a child of the node of this scope; `excludes_subtree`
+    /// is whether the filter leaves `child` out with what is in it.
+    fn child_with(&self, child: &NodeRef<'_>, excludes_subtree: bool) -> Self {
+        let hidden = self.hidden || child.data().is_hidden();
+        let keeps = keeps_itself(base(child, hidden, self.focus, self.focused_descendant));
+        Self {
+            parent: child.id(),
+            hidden,
+            excludes_subtree,
+            clipped: if keeps { child.clips_children() } else { self.clipped },
+            ..*self
+        }
+    }
+}
+
+/// The same as `node.filtered_parent(&filter)`, which works out the filter of each ancestor by
+/// walking up through all of theirs; this goes down from the top once.
+pub(crate) fn filtered_parent<'a>(node: &NodeRef<'a>) -> Option<NodeRef<'a>> {
+    let parent = node.parent()?;
+    let mut found = None;
+    Scope::down_to(&parent, &mut |ancestor, result| {
+        if result == FilterResult::Include {
+            found = Some(ancestor);
+        }
+    });
+    found
+}
+
+/// The same as [`filter`], going down from the top once instead of walking up through the
+/// ancestors over and over.
+pub(crate) fn node_filter(node: &NodeRef<'_>) -> FilterResult {
+    match node.parent() {
+        Some(parent) => Scope::of(&parent).filter(node),
+        None => filter(node),
+    }
+}
+
+/// The same as `node.supports_action(action, &filter)`.
+pub(crate) fn supports_action(node: &NodeRef<'_>, action: accesskit::Action) -> bool {
+    node.data().supports_action(action)
+        || filtered_parent(node).is_some_and(|parent| parent.data().child_supports_action(action))
+}
+
+/// Whether the filter keeps a node, apart from what its ancestors decide.
+fn keeps_itself(base: Option<FilterResult>) -> bool {
+    base.is_none_or(|result| result == FilterResult::Include)
+}
+
+/// [`Scope::filter`] for the children of `parent`.
+#[cfg(test)]
+pub(crate) fn children_filter<'a>(
+    parent: &NodeRef<'a>,
+) -> impl Fn(&NodeRef) -> FilterResult + use<'a> {
+    let scope = Scope::of(parent);
+    move |node: &NodeRef| scope.filter(node)
 }
 
 /// What the filter of accesskit_consumer decides from the node alone, given whether it is hidden.
@@ -75,24 +175,35 @@ fn base(
     None
 }
 
-/// [`children_filter`] for the siblings of `node`, or [`filter`] if it has no parent.
+/// [`Scope::filter`] for the siblings of `node`, or [`filter`] if it has no parent.
 pub(crate) fn siblings_filter<'a>(node: &NodeRef<'a>) -> impl Fn(&NodeRef) -> FilterResult + use<'a> {
-    let shared = node.parent().map(|parent| children_filter(&parent));
-    move |sibling: &NodeRef| shared.as_ref().map_or_else(|| filter(sibling), |f| f(sibling))
+    let scope = node.parent().map(|parent| Scope::of(&parent));
+    move |sibling: &NodeRef| scope.map_or_else(|| filter(sibling), |scope| scope.filter(sibling))
 }
 
-/// The same nodes, in the same order, as `node.filtered_children(filter)`, from the front only.
-/// Walking the children directly skips the search for the last of them and the sibling lookups
-/// that iterator does for each child.
-pub(crate) fn filtered_children<'a>(node: &NodeRef<'a>) -> impl Iterator<Item = NodeRef<'a>> + use<'a> {
-    let filter = children_filter(node);
-    let mut stack = vec![node.children()];
+/// The children that `node.filtered_children(filter)` gives, in the same order, each with the
+/// scope it is in: [`Scope::child`] of that is the scope of its own children. They are found by walking the children directly, not through
+/// that iterator, which looks for the last child first and for each sibling in its parent.
+pub(crate) fn scoped_children<'a>(
+    node: &NodeRef<'a>,
+    scope: Scope,
+    backward: bool,
+) -> impl Iterator<Item = (NodeRef<'a>, Scope)> + use<'a> {
+    let order = move |node: &NodeRef<'a>| Ordered {
+        children: node.children(),
+        backward,
+    };
+    let mut stack = vec![(order(node), scope)];
     std::iter::from_fn(move || {
-        while let Some(children) = stack.last_mut() {
+        while let Some((children, scope)) = stack.last_mut() {
+            let scope = *scope;
             if let Some(child) = children.next() {
-                match filter(&child) {
-                    FilterResult::Include => return Some(child),
-                    FilterResult::ExcludeNode => stack.push(child.children()),
+                match scope.filter(&child) {
+                    FilterResult::Include => return Some((child, scope)),
+                    FilterResult::ExcludeNode => {
+                        let inner = scope.child(&child);
+                        stack.push((order(&child), inner));
+                    }
                     FilterResult::ExcludeSubtree => {}
                 }
             } else {
@@ -103,10 +214,44 @@ pub(crate) fn filtered_children<'a>(node: &NodeRef<'a>) -> impl Iterator<Item = 
     })
 }
 
+/// Children from the first or from the last.
+struct Ordered<I> {
+    children: I,
+    backward: bool,
+}
+
+impl<I: DoubleEndedIterator> Iterator for Ordered<I> {
+    type Item = I::Item;
+
+    fn next(&mut self) -> Option<I::Item> {
+        if self.backward {
+            self.children.next_back()
+        } else {
+            self.children.next()
+        }
+    }
+}
+
+/// The same nodes, in the same order, as `node.filtered_children(filter)`.
+pub(crate) fn filtered_children<'a>(node: &NodeRef<'a>) -> impl Iterator<Item = NodeRef<'a>> + use<'a> {
+    scoped_children(node, Scope::of(node), false).map(|(child, _)| child)
+}
+
+/// [`filtered_children`] from the last to the first.
+#[cfg(test)]
+pub(crate) fn filtered_children_backward<'a>(
+    node: &NodeRef<'a>,
+) -> impl Iterator<Item = NodeRef<'a>> + use<'a> {
+    scoped_children(node, Scope::of(node), true).map(|(child, _)| child)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{children_filter, filter, filtered_children, siblings_filter};
-    use accesskit::{Node, NodeId, Rect, Role, TreeId, TreeInfo, TreeUpdate};
+    use super::{
+        Scope, children_filter, filter, filtered_children, filtered_children_backward,
+        scoped_children, siblings_filter,
+    };
+    use accesskit::{Action, Node, NodeId, Rect, Role, TreeId, TreeInfo, TreeUpdate};
     use accesskit_consumer::{NodeRef, Tree};
 
     fn node(role: Role, children: &[u64]) -> Node {
@@ -116,8 +261,9 @@ mod tests {
     }
 
     /// Hidden nodes, containers in containers, a clipping list with items out of sight, and
-    /// the focus on lists with an active descendant, one of them hidden.
-    fn tree(focus: u64) -> Tree {
+    /// the focus on lists with an active descendant, one of them hidden, and on a container in a
+    /// hidden group.
+    fn tree(focus: u64, root_clips: bool) -> Tree {
         let mut hidden = node(Role::Group, &[21, 22]);
         hidden.set_hidden();
         let mut hidden_leaf = Node::new(Role::Button);
@@ -133,10 +279,19 @@ mod tests {
         let mut hidden_owner = node(Role::ListBox, &[71, 72]);
         hidden_owner.set_hidden();
         hidden_owner.set_active_descendant(NodeId(71));
-        let mut listbox = node(Role::ListBox, &[41, 42, 43]);
+        let mut listbox = node(Role::ListBox, &[41, 42, 43, 44]);
         listbox.set_active_descendant(NodeId(42));
+        // Its options can be clicked, also the one in a plain container.
+        listbox.add_child_action(Action::Click);
         let nodes = vec![
-            (NodeId(0), node(Role::Window, &[1, 2, 3, 4, 5, 6, 7])),
+            (NodeId(0), {
+                let mut root = node(Role::Window, &[1, 2, 3, 4, 5, 6, 7]);
+                if root_clips {
+                    root.set_clips_children();
+                    root.set_bounds(Rect::new(0.0, 0.0, 1000.0, 1000.0));
+                }
+                root
+            }),
             (NodeId(1), node(Role::GenericContainer, &[11, 12, 13])),
             (NodeId(11), Node::new(Role::Button)),
             (NodeId(12), node(Role::GenericContainer, &[121, 122])),
@@ -145,18 +300,35 @@ mod tests {
             (NodeId(13), hidden_leaf),
             (NodeId(2), hidden),
             (NodeId(21), Node::new(Role::Button)),
-            (NodeId(22), Node::new(Role::GenericContainer)),
+            (NodeId(22), node(Role::GenericContainer, &[221])),
+            (NodeId(221), Node::new(Role::Button)),
             (NodeId(3), clipping),
             (NodeId(31), item(0.0)),
             (NodeId(32), item(200.0)),
-            (NodeId(33), item(300.0)),
+            (NodeId(33), {
+                let mut item = item(300.0);
+                item.set_children(vec![NodeId(331)]);
+                item
+            }),
+            (NodeId(331), Node::new(Role::Button)),
             (NodeId(34), node(Role::GenericContainer, &[341])),
             (NodeId(341), item(400.0)),
             (NodeId(4), listbox),
-            (NodeId(41), Node::new(Role::ListBoxOption)),
+            (NodeId(41), {
+                let mut option = Node::new(Role::ListBoxOption);
+                option.add_action(Action::Focus);
+                option
+            }),
             (NodeId(42), Node::new(Role::ListBoxOption)),
             (NodeId(43), Node::new(Role::ListBoxOption)),
-            (NodeId(5), Node::new(Role::Button)),
+            (NodeId(44), node(Role::GenericContainer, &[441])),
+            (NodeId(441), Node::new(Role::ListBoxOption)),
+            // Out of sight when the root clips.
+            (NodeId(5), {
+                let mut button = Node::new(Role::Button);
+                button.set_bounds(Rect::new(2000.0, 0.0, 2100.0, 50.0));
+                button
+            }),
             (NodeId(6), node(Role::Group, &[])),
             (NodeId(7), hidden_owner),
             (NodeId(71), Node::new(Role::ListBoxOption)),
@@ -180,13 +352,58 @@ mod tests {
         }
     }
 
+    /// Everything below `node` that is on the bus, found with accesskit_consumer's filter.
+    fn expected_descendants(node: NodeRef<'_>, backward: bool, out: &mut Vec<u128>) {
+        let children: Vec<_> = if backward {
+            node.filtered_children(filter).rev().collect()
+        } else {
+            node.filtered_children(filter).collect()
+        };
+        for child in children {
+            out.push(child.id().into());
+            expected_descendants(child, backward, out);
+        }
+    }
+
+    /// The same, with each scope found from that of the parent.
+    fn descendants(node: NodeRef<'_>, scope: Scope, backward: bool, out: &mut Vec<u128>) {
+        for (child, scope) in scoped_children(&node, scope, backward) {
+            out.push(child.id().into());
+            descendants(child, scope.child(&child), backward, out);
+        }
+    }
+
     #[test]
     fn same_as_the_filter_of_accesskit_consumer() {
-        for focus in [0, 5, 4, 42, 13, 21, 32, 121, 7, 71] {
-            let tree = tree(focus);
+        for (focus, root_clips) in [0, 5, 4, 42, 13, 21, 22, 32, 121, 7, 71]
+            .into_iter()
+            .flat_map(|focus| [(focus, false), (focus, true)])
+        {
+            let tree = tree(focus, root_clips);
             let mut nodes = Vec::new();
             all(tree.state().root(), &mut nodes);
             for node in &nodes {
+                for backward in [false, true] {
+                    let (mut expected, mut actual) = (Vec::new(), Vec::new());
+                    expected_descendants(*node, backward, &mut expected);
+                    descendants(*node, Scope::of(node), backward, &mut actual);
+                    assert_eq!(actual, expected, "below {:?}, focus {focus}", node.id());
+                }
+                assert_eq!(super::node_filter(node), filter(node), "{:?}, focus {focus}", node.id());
+                for action in [Action::Click, Action::Focus, Action::Expand, Action::ScrollDown] {
+                    assert_eq!(
+                        super::supports_action(node, action),
+                        node.supports_action(action, &filter),
+                        "{action:?} of {:?}, focus {focus}",
+                        node.id()
+                    );
+                }
+                assert_eq!(
+                    super::filtered_parent(node).map(|n| n.id()),
+                    node.filtered_parent(&filter).map(|n| n.id()),
+                    "parent of {:?}, focus {focus}",
+                    node.id()
+                );
                 let shared = children_filter(node);
                 for child in node.children() {
                     assert_eq!(shared(&child), filter(&child), "child {:?}, focus {focus}", child.id());
@@ -194,6 +411,10 @@ mod tests {
                 let expected: Vec<_> = node.filtered_children(filter).map(|n| n.id()).collect();
                 let actual: Vec<_> = filtered_children(node).map(|n| n.id()).collect();
                 assert_eq!(actual, expected, "children of {:?}, focus {focus}", node.id());
+                let expected: Vec<_> =
+                    node.filtered_children(filter).rev().map(|n| n.id()).collect();
+                let actual: Vec<_> = filtered_children_backward(node).map(|n| n.id()).collect();
+                assert_eq!(actual, expected, "children of {:?} backward, focus {focus}", node.id());
                 let expected = node.preceding_filtered_siblings(filter).count();
                 let actual = node.preceding_filtered_siblings(siblings_filter(node)).count();
                 assert_eq!(actual, expected, "index of {:?}, focus {focus}", node.id());

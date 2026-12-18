@@ -16,6 +16,16 @@ AccessKit-derived packages.
 - `nexaccess-atspi-connection`: the applications that are there when a connection is made are
   reached at the same time, so ones that do not answer hold it up for one second in all, not
   one second each.
+- `nexaccess-atspi-adapter`: in a deep document, finding every heading through `Collection`
+  takes 3.5 ms instead of 42 ms (26 001 nodes, the new `bench_collection` example), and making
+  the adapter 30 ms instead of 210 ms. Whether a node is kept is now worked out once on the way
+  down instead of again for each ancestor, also for a node's parent and its actions.
+  `is_child_selected`, `select_child` and `deselect_child` use the children that are kept, so
+  asking for every item of a list of 20 000 takes 5 ms instead of 20 s.
+- `nexaccess-atspi-connection`: an application that appears while others do not answer becomes
+  a peer at once, not after them (5.7 ms instead of 3 s behind three); one that leaves while
+  it is being reached does not become a peer. Looking up a unique name asks the bus for the
+  owners of all well-known names at the same time: 21 ms instead of 144 ms with 1 000 names.
 
 ## 0.4.1 - 2026-12-17
 
