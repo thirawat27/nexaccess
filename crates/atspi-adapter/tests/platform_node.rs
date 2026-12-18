@@ -155,6 +155,71 @@ fn child_events_tell_what_was_added_and_removed() {
 }
 
 #[test]
+fn children_and_places_follow_the_tree() {
+    let window = |ids: &[u64]| (0, node(Role::Window, ids));
+    let button = |id| (id, Node::new(Role::Button));
+    // 2 is a plain container, so its children are counted among those of the window.
+    let (mut adapter, _log) = adapter(vec![
+        window(&[1, 2, 5]),
+        button(1),
+        (2, node(Role::GenericContainer, &[3, 4])),
+        button(3),
+        button(4),
+        button(5),
+    ]);
+    let state = |adapter: &Adapter| {
+        let root = adapter.platform_node(adapter.root_id());
+        let children: Vec<FullNodeId> = root.map_children(|child| child).unwrap();
+        let count = root.child_count().unwrap();
+        let at: Vec<u64> = (0..count as usize)
+            .map(|index| local(root.child_at_index(index).unwrap().unwrap()))
+            .collect();
+        assert_eq!(locals(children.clone()), at);
+        let places: Vec<i32> = children
+            .iter()
+            .map(|child| root.relative(*child).index_in_parent().unwrap())
+            .collect();
+        assert_eq!(places, (0..count).collect::<Vec<_>>());
+        assert_eq!(root.child_at_index(count as usize).unwrap(), None);
+        at
+    };
+    assert_eq!(state(&adapter), [1, 3, 4, 5]);
+    // What was asked before an update must not be the answer after it.
+    adapter.update(update(vec![window(&[6, 1, 2, 5]), button(6)], None));
+    assert_eq!(state(&adapter), [6, 1, 3, 4, 5]);
+    let mut hidden = Node::new(Role::Button);
+    hidden.set_hidden();
+    adapter.update(update(vec![(3, hidden)], None));
+    assert_eq!(state(&adapter), [6, 1, 4, 5]);
+    adapter.update(update(vec![window(&[5, 1])], None));
+    assert_eq!(state(&adapter), [5, 1]);
+}
+
+#[test]
+fn child_events_count_from_the_start_when_both_ends_stay() {
+    let children = |ids: &[u64]| (0, node(Role::Window, ids));
+    let button = |id| (id, Node::new(Role::Button));
+    let (mut adapter, log) = adapter(
+        [children(&[1, 2, 3, 4, 5])]
+            .into_iter()
+            .chain((1..=5).map(button))
+            .collect(),
+    );
+    let mut changes = |ids: &[u64], new: &[u64]| {
+        let mut nodes = vec![children(ids)];
+        nodes.extend(new.iter().copied().map(button));
+        adapter.update(update(nodes, None));
+        std::mem::take(&mut *log.children.lock().unwrap())
+    };
+    assert_eq!(changes(&[1, 2, 6, 3, 4, 5], &[6]), ["+2:6"], "inserted in the middle");
+    assert_eq!(changes(&[1, 2, 6, 4, 5], &[]), ["-3"], "removed from the middle");
+    assert_eq!(changes(&[1, 2, 6, 4, 5, 7], &[7]), ["+5:7"], "appended");
+    assert_eq!(changes(&[8, 1, 2, 6, 4, 5, 7], &[8]), ["+0:8"], "prepended");
+    assert_eq!(changes(&[8, 1, 9, 6, 4, 5, 7], &[9]), ["+2:9", "-2"], "replaced");
+    assert_eq!(changes(&[8, 1, 9, 4, 6, 5, 7], &[]), Vec::<String>::new(), "moved");
+}
+
+#[test]
 fn relations_go_both_ways() {
     let mut input = Node::new(Role::TextInput);
     input.set_labelled_by(vec![NodeId(1)]);

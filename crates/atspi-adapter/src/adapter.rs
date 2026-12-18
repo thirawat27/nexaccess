@@ -13,7 +13,7 @@
 use crate::{
     AdapterCallback, CacheEvent, DocumentEvent, Event, ObjectEvent, WindowEvent,
     context::{ActionHandlerNoMut, ActionHandlerWrapper, AppContext, Context},
-    filters::filter,
+    filters::{filter, filtered_children},
     node::{NodeIdOrRoot, NodeWrapper, PlatformNode, PlatformRoot},
     text_attributes::{changed_children_differ_from_neighbors, text_attributes_differ},
     util::WindowBounds,
@@ -90,7 +90,7 @@ impl<'a> AdapterChangeHandler<'a> {
 
     fn add_subtree(&mut self, node: &NodeRef) {
         self.add_node(node);
-        for child in node.filtered_children(&filter) {
+        for child in filtered_children(node) {
             self.add_subtree(&child);
         }
     }
@@ -119,7 +119,7 @@ impl<'a> AdapterChangeHandler<'a> {
     }
 
     fn remove_subtree(&mut self, node: &NodeRef) {
-        for child in node.filtered_children(&filter) {
+        for child in filtered_children(node) {
             self.remove_subtree(&child);
         }
         self.remove_node(node);
@@ -431,7 +431,7 @@ fn is_clipped(node: &NodeRef) -> bool {
 
 /// Append the descendants of `node` that are published on the bus, with their interfaces.
 fn add_children(node: NodeRef<'_>, objects: &mut Vec<(FullNodeId, InterfaceSet)>) {
-    for child in node.filtered_children(&filter) {
+    for child in filtered_children(&node) {
         let child_id = child.id();
         let wrapper = NodeWrapper(&child);
         let interfaces = wrapper.interfaces();

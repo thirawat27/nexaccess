@@ -29,7 +29,7 @@ use crate::{
     Action as AtspiAction, DocumentEvent, Error, ObjectEvent, Property, Rect as AtspiRect, Result,
     adapter::Adapter,
     context::{AppContext, Context},
-    filters::filter,
+    filters::{filter, filtered_children, siblings_filter},
     node_actions, node_attributes,
     relations::relations,
     table::{is_cell, is_table},
@@ -85,8 +85,8 @@ impl NodeWrapper<'_> {
         }
     }
 
-    fn filtered_child_ids(&self) -> impl DoubleEndedIterator<Item = FullNodeId> {
-        self.0.filtered_children(&filter).map(|child| child.id())
+    fn filtered_child_ids(&self) -> impl Iterator<Item = FullNodeId> {
+        filtered_children(self.0).map(|child| child.id())
     }
 
     pub(crate) fn role(&self) -> AtspiRole {
@@ -720,20 +720,45 @@ impl NodeWrapper<'_> {
         if old_filtered_children == new_filtered_children {
             return;
         }
+        // A node is the child of one parent once, so what the lists share at either end is in
+        // both and needs no set; only what lies between them can have come or gone.
+        let prefix = old_filtered_children
+            .iter()
+            .zip(&new_filtered_children)
+            .take_while(|(old, new)| old == new)
+            .count();
+        let suffix = old_filtered_children[prefix..]
+            .iter()
+            .rev()
+            .zip(new_filtered_children[prefix..].iter().rev())
+            .take_while(|(old, new)| old == new)
+            .count();
+        let old_middle = &old_filtered_children[prefix..old_filtered_children.len() - suffix];
+        let new_middle = &new_filtered_children[prefix..new_filtered_children.len() - suffix];
         // Sets, because comparing two long lists item by item takes quadratic time.
-        let old_ids: HashSet<FullNodeId> = old_filtered_children.iter().copied().collect();
-        let new_ids: HashSet<FullNodeId> = new_filtered_children.iter().copied().collect();
-        for (index, child) in new_filtered_children.iter().enumerate() {
+        let old_ids: HashSet<FullNodeId> = old_middle.iter().copied().collect();
+        let new_ids: HashSet<FullNodeId> = new_middle.iter().copied().collect();
+        for (index, child) in new_middle.iter().enumerate() {
             if !old_ids.contains(child) {
-                adapter.emit_object_event(self.id(), ObjectEvent::ChildAdded(index, *child));
+                adapter
+                    .emit_object_event(self.id(), ObjectEvent::ChildAdded(prefix + index, *child));
             }
         }
-        for child in old_filtered_children {
+        for &child in old_middle {
             if !new_ids.contains(&child) {
                 adapter.emit_object_event(self.id(), ObjectEvent::ChildRemoved(child));
             }
         }
     }
+}
+
+/// How many of the nodes on the bus come before `node` in `parent`, its parent on the bus.
+fn place_among_siblings(node: &NodeRef<'_>, parent: &NodeRef<'_>, context: &Context) -> usize {
+    context
+        .children(parent)
+        .place_of(node.id())
+        // A node that is not on the bus itself is not among the children.
+        .unwrap_or_else(|| node.preceding_filtered_siblings(siblings_filter(node)).count())
 }
 
 pub(crate) fn action_request(
@@ -931,8 +956,8 @@ impl PlatformNode {
     }
 
     pub fn child_count(&self) -> Result<i32> {
-        self.resolve(|node| {
-            i32::try_from(node.filtered_children(&filter).count())
+        self.resolve_with_context(|node, _, context| {
+            i32::try_from(context.children(&node).ids.len())
                 .map_err(|_| Error::TooManyChildren)
         })
     }
@@ -956,12 +981,8 @@ impl PlatformNode {
     }
 
     pub fn child_at_index(&self, index: usize) -> Result<Option<FullNodeId>> {
-        self.resolve(|node| {
-            let child = node
-                .filtered_children(&filter)
-                .nth(index)
-                .map(|child| child.id());
-            Ok(child)
+        self.resolve_with_context(|node, _, context| {
+            Ok(context.children(&node).ids.get(index).copied())
         })
     }
 
@@ -969,20 +990,15 @@ impl PlatformNode {
     where
         T: FromIterator<I>,
     {
-        self.resolve(|node| {
-            let children = node
-                .filtered_children(&filter)
-                .map(|child| child.id())
-                .map(f)
-                .collect();
-            Ok(children)
+        self.resolve_with_context(|node, _, context| {
+            Ok(context.children(&node).ids.iter().copied().map(f).collect())
         })
     }
 
     pub fn index_in_parent(&self) -> Result<i32> {
         self.resolve_with_context(|node, _tree, context| {
-            if node.filtered_parent(&filter).is_some() {
-                i32::try_from(node.preceding_filtered_siblings(&filter).count())
+            if let Some(parent) = node.filtered_parent(&filter) {
+                i32::try_from(place_among_siblings(&node, &parent, context))
                     .map_err(|_| Error::IndexOutOfRange)
             } else {
                 let index = context
@@ -996,8 +1012,8 @@ impl PlatformNode {
 
     pub fn cache_node(&self) -> Result<CacheNode> {
         self.resolve_with_context(|node, tree, context| {
-            let index_in_parent = if node.filtered_parent(&filter).is_some() {
-                i32::try_from(node.preceding_filtered_siblings(&filter).count())
+            let index_in_parent = if let Some(parent) = node.filtered_parent(&filter) {
+                i32::try_from(place_among_siblings(&node, &parent, context))
                     .map_err(|_| Error::IndexOutOfRange)?
             } else {
                 let index = context
@@ -1006,7 +1022,7 @@ impl PlatformNode {
                     .map_err(|_| Error::Defunct)?;
                 i32::try_from(index).map_err(|_| Error::IndexOutOfRange)?
             };
-            let child_count = i32::try_from(node.filtered_children(&filter).count())
+            let child_count = i32::try_from(context.children(&node).ids.len())
                 .map_err(|_| Error::TooManyChildren)?;
             let wrapper = NodeWrapper(&node);
             Ok(wrapper.cache_node(

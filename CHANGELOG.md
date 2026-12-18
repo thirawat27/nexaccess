@@ -4,6 +4,19 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## Unreleased
+
+### Changed
+- `nexaccess-atspi-adapter`: a screen reader that goes through a long list one child at a time,
+  asking for each child and its place, no longer takes time that grows with the square of its
+  length: for 20 000 items, 1.7 ms instead of 20 s. The children of a node are kept until the
+  tree changes, and finding them no longer walks up through every ancestor for each child.
+  Adding to a list of 20 000 takes about 3 ms instead of 12 ms (`bench_updates`); the new
+  `bench_queries` example measures the queries.
+- `nexaccess-atspi-connection`: the applications that are there when a connection is made are
+  reached at the same time, so ones that do not answer hold it up for one second in all, not
+  one second each.
+
 ## 0.4.1 - 2026-12-17
 
 `nexaccess-unix` 0.3.3, `nexaccess-atspi-adapter` 0.4.0, `nexaccess-atspi-common` 0.2.2,
