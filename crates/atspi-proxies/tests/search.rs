@@ -15,7 +15,7 @@ use std::{
 	net::{TcpListener, TcpStream},
 	sync::{
 		atomic::{AtomicUsize, Ordering},
-		Arc,
+		Arc, Mutex,
 	},
 };
 use zbus::{connection::Builder, fdo, interface, names::UniqueName, Connection, Guid, ObjectPath};
@@ -183,6 +183,9 @@ impl Application {
 		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
 		let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
 		let (server, _) = listener.accept().unwrap();
+		// As with the Unix sockets of a real bus, nothing waits for more to send.
+		client.set_nodelay(true).unwrap();
+		server.set_nodelay(true).unwrap();
 		let calls = Arc::new(AtomicUsize::new(0));
 		let mut builder = Builder::tcp_stream(server).server(Guid::generate()).p2p();
 		for &(id, parent, role) in NODES {
@@ -330,4 +333,114 @@ async fn a_root_that_cannot_be_read_is_an_error() {
 	assert!(Search::new(anything()).all(&application.proxy("gone").await).await.is_err());
 	let null = ObjectRefOwned::default();
 	assert!(uncached::object::<AccessibleProxy>(&application.client, &null).await.is_err());
+}
+
+/// The number of children that each section of [`Numbered`] has.
+const ITEMS: usize = 30;
+const SECTIONS: usize = 10;
+
+/// An object of a tree that is larger than what is read at the same time: section `n` has the
+/// path `/n`, and its items `/n_1` and so on. The first item of each is a heading, and section 3
+/// manages its descendants.
+struct Numbered {
+	path: String,
+	children: Vec<ObjectRefOwned>,
+	role: Role,
+	/// The paths that were asked for their state or children.
+	asked: Arc<Mutex<Vec<String>>>,
+}
+
+#[interface(name = "org.a11y.atspi.Accessible")]
+impl Numbered {
+	fn get_application(&self) -> ObjectRefOwned {
+		object("root")
+	}
+	fn get_children(&self) -> Vec<ObjectRefOwned> {
+		self.asked.lock().unwrap().push(format!("children {}", self.path));
+		self.children.clone()
+	}
+	fn get_role(&self) -> Role {
+		self.role
+	}
+	fn get_state(&self) -> StateSet {
+		self.asked.lock().unwrap().push(format!("state {}", self.path));
+		if self.path == "3" {
+			State::ManagesDescendants.into()
+		} else {
+			StateSet::empty()
+		}
+	}
+	#[zbus(property)]
+	fn child_count(&self) -> i32 {
+		self.children.len().try_into().unwrap()
+	}
+	#[zbus(property)]
+	fn parent(&self) -> ObjectRefOwned {
+		object(self.path.split_once('_').map_or("root", |(section, _)| section))
+	}
+}
+
+#[tokio::test]
+async fn what_is_read_at_the_same_time_stays_in_order() {
+	let asked = Arc::new(Mutex::new(Vec::new()));
+	let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+	let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+	let (server, _) = listener.accept().unwrap();
+	// As with the Unix sockets of a real bus, nothing waits for more to send.
+	client.set_nodelay(true).unwrap();
+	server.set_nodelay(true).unwrap();
+	let mut builder = Builder::tcp_stream(server).server(Guid::generate()).p2p();
+	let node = |path: &str, role, children: Vec<String>| {
+		let children = children.iter().map(|child| object(child)).collect();
+		let node = Numbered { path: path.to_owned(), children, role, asked: asked.clone() };
+		(format!("/{path}"), node)
+	};
+	let mut nodes =
+		vec![node("root", Role::Frame, (0..SECTIONS).map(|section| section.to_string()).collect())];
+	// Everything that can be found, in reading order.
+	let mut order = Vec::new();
+	for section in 0..SECTIONS {
+		let items: Vec<_> = (0..ITEMS).map(|item| format!("{section}_{item}")).collect();
+		order.push(section.to_string());
+		if section != 3 {
+			order.extend(items.iter().cloned());
+		}
+		for item in &items {
+			let role = if item.ends_with("_0") { Role::Heading } else { Role::Label };
+			nodes.push(node(item, role, Vec::new()));
+		}
+		nodes.push(node(&section.to_string(), Role::Panel, items));
+	}
+	for (path, node) in nodes {
+		builder = builder.serve_at(path, node);
+	}
+	let client = Builder::tcp_stream(client).p2p().build();
+	let (_server, client) = futures_lite::future::try_zip(builder.build(), client).await.unwrap();
+	let root: AccessibleProxy = uncached::object(&client, &object("root")).await.unwrap();
+
+	let roles = |role| ObjectMatchRule::builder().roles(&[role], MatchType::Any).build();
+	for (rule, role) in [(anything(), None), (roles(Role::Heading), Some("_0"))] {
+		let wanted = |path: &&String| role.is_none_or(|end| path.ends_with(end));
+		let current = order.iter().position(|path| path == "5_7").unwrap();
+		let all: Vec<_> = order.iter().filter(wanted).collect();
+		let after: Vec<_> = order[current + 1..].iter().filter(wanted).collect();
+		let before: Vec<_> = order[..current].iter().rev().filter(wanted).collect();
+		for limit in [0, 1, 2, 5, 100] {
+			let search = Search::new(rule.clone()).limit(limit);
+			let current = object("5_7");
+			for (found, expected) in [
+				(search.all(&root).await.unwrap(), &all),
+				(search.after(&root, &current).await.unwrap(), &after),
+				(search.before(&root, &current).await.unwrap(), &before),
+			] {
+				let most = if limit == 0 { expected.len() } else { limit.min(expected.len()) };
+				assert_eq!(ids(&found), expected[..most], "limit {limit}");
+			}
+		}
+	}
+	let asked = asked.lock().unwrap();
+	assert!(asked.contains(&"state 3".to_owned()));
+	assert!(!asked.contains(&"children 3".to_owned()), "a table can have millions of cells");
+	let leaf = |asked: &&String| asked.contains('_');
+	assert_eq!(asked.iter().find(leaf), None, "what has no children need not say anything else");
 }

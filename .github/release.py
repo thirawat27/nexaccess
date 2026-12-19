@@ -18,9 +18,9 @@ def read(path):
 
 
 def entries(path):
-    """The entries of a changelog, newest first, as (version, date, text)."""
-    parts = re.split(r"^## ([\d.]+) (?:- |\()([^)\n]+)\)?\n", read(path), flags=re.M)
-    return list(zip(parts[1::3], parts[2::3], (text.strip() for text in parts[3::3])))
+    """The entries of a changelog, newest first, as (package, version, date, text)."""
+    parts = re.split(r"^## (?:(nexaccess-[a-z-]+) )?([\d.]+) (?:- |\()([^)\n]+)\)?\n", read(path), flags=re.M)
+    return list(zip(parts[1::4], parts[2::4], parts[3::4], (text.strip() for text in parts[4::4])))
 
 
 def number(version):
@@ -40,16 +40,17 @@ def check(tag):
                 if (manifest.parent / document).read_bytes() != (ROOT / document).read_bytes():
                     problems.append(f"crates/{manifest.parent.name}/{document} is not a copy of {document}")
 
-    version, date, text = entries("CHANGELOG.md")[0]
+    package, version, date, text = entries("CHANGELOG.md")[0]
     released = re.fullmatch(r"\d{4}-\d\d-\d\d", date)
     if not released and date != "unreleased":
         problems.append(f"CHANGELOG.md: {version} has neither a date nor 'unreleased', but '{date}'")
-    if version not in [versions[name] for name in ADAPTERS]:
-        problems.append(f"CHANGELOG.md: {version} is the version of neither adapter")
+    # An entry without a name is of the adapter with that version.
+    if version not in [versions.get(name) for name in ([package] if package else ADAPTERS)]:
+        problems.append(f"CHANGELOG.md: {version} is not the version of {package or 'an adapter'}")
     for name, said in re.findall(r"`(nexaccess-[a-z-]+)`\s+(\d+\.\d+\.\d+)", text.split("\n###")[0]):
         if versions.get(name) != said:
             problems.append(f"CHANGELOG.md: {name} {said} should be {versions.get(name)}")
-    macos = entries("crates/macos/CHANGELOG.md")[0][0]
+    macos = entries("crates/macos/CHANGELOG.md")[0][1]
     if macos != versions["nexaccess-macos"]:
         problems.append(f"crates/macos/CHANGELOG.md: {macos} should be {versions['nexaccess-macos']}")
 
@@ -59,7 +60,7 @@ def check(tag):
             name = f"nexaccess-{shim}"
             wanted = f"{name}-v{versions[name]}"
             # Until a version is out, the READMEs show the one before it.
-            if said != wanted and (released or version != versions[name] or not said.startswith(f"{name}-v")):
+            if said != wanted and (released or package or version != versions[name] or not said.startswith(f"{name}-v")):
                 problems.append(f"{readme}: the tag {said} should be {wanted}")
         for pattern in (
             r'^(nexaccess-[a-z-]+) = "([\d.]+)"',
@@ -74,9 +75,9 @@ def check(tag):
 
     if tag:
         name, _, tagged = tag.rpartition("-v")
-        if name not in ADAPTERS or tagged != versions[name]:
-            names = " or ".join(f"{name}-v{versions[name]}" for name in ADAPTERS)
-            problems.append(f"the tag is {tag}, but should be {names}")
+        if tagged != versions.get(name):
+            names = ", ".join(f"{name}-v{version}" for name, version in versions.items())
+            problems.append(f"the tag is {tag}, but should be one of {names}")
         else:
             if not released:
                 problems.append(f"CHANGELOG.md: {version} has no date")

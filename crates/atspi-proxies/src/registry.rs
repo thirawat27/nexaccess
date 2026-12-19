@@ -15,10 +15,7 @@
 use atspi_common::object_ref::ObjectRefOwned;
 use zbus::names::OwnedBusName;
 
-use crate::{
-	accessible::{AccessibleProxy, ObjectRefExt},
-	AtspiError,
-};
+use crate::{accessible::AccessibleProxy, concurrent, uncached, AtspiError};
 
 #[zbus::proxy(
 	interface = "org.a11y.atspi.Registry",
@@ -98,21 +95,19 @@ impl RegistryProxy<'_> {
 
 		let children = root_accessible.get_children().await?;
 
-		let mut matches = Vec::new();
-		for child in children {
-			// Skip per-child failures (process gone, denied read, `DBus` hiccup);
-			// the walk continues.
-			let Ok(child_proxy) = child.as_accessible_proxy(conn).await else {
-				continue;
-			};
-			let Ok(child_name) = child_proxy.name().await else {
-				continue;
-			};
+		// Ask all of them at the same time: one that is busy does not hold up the others.
+		let names = concurrent::for_each(&children, |child| async {
+			uncached::object::<AccessibleProxy>(conn, child).await.ok()?.name().await.ok()
+		})
+		.await;
 
-			if predicate(child_name.as_str()) {
-				matches.push(child);
-			}
-		}
+		// Skip per-child failures (process gone, denied read, `DBus` hiccup).
+		let matches = children
+			.into_iter()
+			.zip(names)
+			.filter(|(_, name)| name.as_deref().is_some_and(&mut predicate))
+			.map(|(child, _)| child)
+			.collect();
 
 		Ok(matches)
 	}

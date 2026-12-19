@@ -104,6 +104,19 @@ Roughly in order of how much they help VoiceOver users:
 - **Text editing**: insert and delete through `setAccessibilityValue:`.
 - **Live regions**: `AXARIALive`, `AXARIAAtomic` and announcements for updates.
 
+## Performance
+
+Measure before and after, in turns, and keep only what gets faster by more than the runs differ.
+The `bench_*` examples of `nexaccess-atspi-adapter` and `nexaccess-atspi-proxies` are for that.
+Tried already, and not worth it:
+
+- Waking only the call that got its answer in `Search`, instead of polling all 64 of them: no
+  difference (115 to 124 ms against 116 to 125 ms). The time goes into the calls themselves.
+- Asking 128 objects at the same time instead of 64: no difference. 16 and 32 are slower.
+- Reading events: 0.33 us for one, so there is nothing to win.
+- Registering objects on the bus: 20 401 of them are there 116 ms after the program starts. Asking
+  for the introspection data of all of them meanwhile makes it look like 800 ms.
+
 ## Releasing
 
 1. Raise the version of each package that changed, in its `Cargo.toml` and where others depend on
@@ -115,7 +128,8 @@ Roughly in order of how much they help VoiceOver users:
    `python3 .github/release.py check nexaccess-unix-v0.3.8`, then
    `git tag nexaccess-unix-v0.3.8 && git push origin nexaccess-unix-v0.3.8`. Each adapter has its
    own versions and tags, `nexaccess-unix-v...` and `nexaccess-macos-v...`; if both are released,
-   push a tag for each.
+   push a tag for each. If neither changed, use the package that did, as in
+   `nexaccess-atspi-proxies-v0.5.1`, and put its name in the heading in `CHANGELOG.md`.
    The `CHANGELOG.md` and `NOTICE.md` of `nexaccess-macos` are those in `crates/macos`; the ones
    at the root are not copied into it.
 

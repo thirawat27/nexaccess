@@ -4,6 +4,21 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## nexaccess-atspi-proxies 0.5.1 - 2026-12-19
+
+`nexaccess-atspi-proxies` 0.5.1. The other packages are unchanged and take it as it is, through
+`cargo update`. Nothing in the API is changed. Times are medians on a real accessibility bus.
+
+### Changed
+- `search::Search` asks up to 64 objects at the same time where it goes through them itself. All
+  headings among 2 041 objects take 85 ms instead of 1 200 ms, the next one, 50 objects away,
+  8.6 ms instead of 31 ms, and the previous one 6 ms instead of 31 ms. With a limit it starts with
+  one object and doubles that, so a result two objects away takes 1.4 ms instead of 1.2 ms.
+- `search::Search` asks an object for its state and children only if its `ChildCount` is not 0.
+- `RegistryProxy::find_by_name` and `find_by_name_with` ask all applications at the same time:
+  1.1 ms instead of 8 ms for 40 applications, and 6.4 ms instead of 216 ms if each takes 5 ms to
+  answer. The predicate is still called for one after the other, in their order.
+
 ## 0.3.8 - 2026-12-19
 
 `nexaccess-unix` 0.3.8, with the same code as 0.3.7. The other packages are unchanged.

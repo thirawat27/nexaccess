@@ -72,7 +72,7 @@ All packages
 - `DeviceEventController` follows the at-spi2-core 2.56 registry: `register_keystroke_listener_types`
   sends the event types as bits, `get_keystroke_listeners` is added, the keystroke listener's
   events are `ReceivedDeviceEvent`, and the device event listener methods are deprecated.
-- New files `search.rs` and `uncached.rs`: searching with or without the Collection interface, and
+- New files `search.rs`, `concurrent.rs` and `uncached.rs`: searching with or without the Collection interface, and
   proxies that do not cache properties.
 - `RegistryProxy::find_by_name` and `find_by_name_with`, from
   https://github.com/odilia-app/atspi/pull/329, and `Proxies::interfaces`.

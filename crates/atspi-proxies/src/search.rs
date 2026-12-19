@@ -33,17 +33,17 @@ use zbus::{
 	Connection,
 };
 
-use crate::{accessible::AccessibleProxy, collection::CollectionProxy, uncached};
+use crate::{accessible::AccessibleProxy, collection::CollectionProxy, concurrent, uncached};
 
 /// What to look for, and how much of it.
 ///
 /// The methods that search take the object to search below, such as a window or a document. It is
 /// not itself among the results.
 ///
-/// Going through the objects one by one takes a few calls for each, so give a [`limit`] where one
-/// result will do. It leaves out objects that go away meanwhile, and what is below an object that
-/// has the state [`State::ManagesDescendants`], such as a spreadsheet, which may have millions of
-/// cells; search below that object to have them.
+/// Going through the objects takes a few calls for each, many of them at the same time, so give a
+/// [`limit`] where one result will do. It leaves out objects that go away meanwhile, and what is
+/// below an object that has the state [`State::ManagesDescendants`], such as a spreadsheet, which
+/// may have millions of cells; search below that object to have them.
 ///
 /// An application that answers for itself does not know what other processes show inside its
 /// windows. [`without_collection`] finds that too, if the connection is one to the bus.
@@ -182,7 +182,7 @@ impl Search {
 			walk.backward(siblings).await?;
 			// Then what they are all in, unless that is the root.
 			if let Some(Step { siblings, index }) = path.peek() {
-				walk.visit(&siblings[*index]).await?;
+				walk.visit(&siblings[*index], None).await?;
 			}
 			if walk.is_done() {
 				break;
@@ -297,12 +297,30 @@ struct Step {
 	index: usize,
 }
 
+/// An object that is yet to be gone through, with what has been read of it already.
+struct Ahead {
+	object: ObjectRefOwned,
+	matches: Option<Result<bool>>,
+	children: Option<Result<Vec<ObjectRefOwned>>>,
+	/// On the way back, whether what is below it has been added.
+	opened: bool,
+}
+
+impl From<ObjectRefOwned> for Ahead {
+	fn from(object: ObjectRefOwned) -> Self {
+		Self { object, matches: None, children: None, opened: false }
+	}
+}
+
 /// Goes through the objects and collects what matches.
 struct Walk<'s> {
 	conn: Connection,
 	root: ObjectRefOwned,
 	rule: &'s ObjectMatchRule,
 	limit: usize,
+	/// How many objects to read at the same time. A search with a limit starts with one and
+	/// doubles that, so that it does not ask for much more than it needs.
+	at_once: usize,
 	found: Vec<ObjectRefOwned>,
 	/// An application can, by mistake, have an object below itself.
 	seen: HashSet<ObjectRefOwned>,
@@ -325,6 +343,7 @@ impl<'s> Walk<'s> {
 			conn,
 			rule: &search.rule,
 			limit: search.limit,
+			at_once: if search.limit == 0 { concurrent::MOST } else { 1 },
 			found: Vec::new(),
 			seen: HashSet::from([root.clone()]),
 			root,
@@ -394,6 +413,10 @@ impl<'s> Walk<'s> {
 	/// As `children_of`, for an object on the way, of which there need not be any.
 	async fn children_on_the_way(&self, object: &ObjectRefOwned) -> Result<Vec<ObjectRefOwned>> {
 		let proxy = self.proxy(object).await?;
+		// Most have none, and then there is nothing else to ask.
+		if readable(proxy.child_count().await)? == Some(0) {
+			return Ok(Vec::new());
+		}
 		let Some(states) = readable(proxy.get_state().await)? else {
 			return Ok(Vec::new());
 		};
@@ -446,19 +469,22 @@ impl<'s> Walk<'s> {
 
 	/// `objects` and what is below them, in reading order.
 	async fn forward(&mut self, objects: Vec<ObjectRefOwned>) -> Result<()> {
-		let mut ahead = objects;
-		ahead.reverse();
+		let mut ahead: Vec<Ahead> = objects.into_iter().rev().map(Ahead::from).collect();
 		while !self.is_done() {
-			let Some(object) = ahead.pop() else {
+			self.read_ahead(&mut ahead).await;
+			let Some(Ahead { object, matches, children, .. }) = ahead.pop() else {
 				break;
 			};
 			if !self.seen.insert(object.clone()) {
 				continue;
 			}
-			self.visit(&object).await?;
+			self.visit(&object, matches).await?;
 			if !self.is_done() {
-				let children = self.children_on_the_way(&object).await?;
-				ahead.extend(children.into_iter().rev());
+				let children = match children {
+					Some(children) => children?,
+					None => self.children_on_the_way(&object).await?,
+				};
+				ahead.extend(children.into_iter().rev().map(Ahead::from));
 			}
 		}
 		Ok(())
@@ -466,26 +492,60 @@ impl<'s> Walk<'s> {
 
 	/// `objects` and what is below them, last one first.
 	async fn backward(&mut self, objects: Vec<ObjectRefOwned>) -> Result<()> {
-		// With whether what is below it has been added.
-		let mut ahead: Vec<_> = objects.into_iter().map(|object| (object, false)).collect();
+		let mut ahead: Vec<Ahead> = objects.into_iter().map(Ahead::from).collect();
 		while !self.is_done() {
-			let Some((object, opened)) = ahead.pop() else {
+			self.read_ahead(&mut ahead).await;
+			let Some(Ahead { object, matches, children, opened }) = ahead.pop() else {
 				break;
 			};
 			if opened {
-				self.visit(&object).await?;
+				self.visit(&object, matches).await?;
 			} else if self.seen.insert(object.clone()) {
-				let children = self.children_on_the_way(&object).await?;
-				ahead.push((object, true));
-				ahead.extend(children.into_iter().map(|child| (child, false)));
+				let children = match children {
+					Some(children) => children?,
+					None => self.children_on_the_way(&object).await?,
+				};
+				ahead.push(Ahead { object, matches, children: None, opened: true });
+				ahead.extend(children.into_iter().map(Ahead::from));
 			}
 		}
 		Ok(())
 	}
 
-	/// Keeps `object` if it matches and there is room.
-	async fn visit(&mut self, object: &ObjectRefOwned) -> Result<()> {
-		if !self.is_done() && self.matches(object).await? {
+	/// Reads the next objects at the same time, if the next one, the last of `ahead`, has not
+	/// been read. What goes wrong with one of them only counts when its turn comes.
+	async fn read_ahead(&mut self, ahead: &mut [Ahead]) {
+		let is_new = |next: &Ahead| {
+			!next.opened && next.children.is_none() && !self.seen.contains(&next.object)
+		};
+		if !ahead.last().is_some_and(is_new) {
+			return;
+		}
+		if self.at_once > 1 {
+			let mut next: Vec<_> =
+				ahead.iter_mut().rev().filter(|next| is_new(next)).take(self.at_once).collect();
+			let objects: Vec<_> = next.iter().map(|next| next.object.clone()).collect();
+			let read = concurrent::for_each(&objects, |object| async {
+				(self.matches(object).await, self.children_on_the_way(object).await)
+			});
+			for (next, (matches, children)) in next.iter_mut().zip(read.await) {
+				next.matches = Some(matches);
+				next.children = Some(children);
+			}
+		}
+		self.at_once = (self.at_once * 2).min(concurrent::MOST);
+	}
+
+	/// Keeps `object` if it matches, which may have been `read`, and there is room.
+	async fn visit(&mut self, object: &ObjectRefOwned, read: Option<Result<bool>>) -> Result<()> {
+		if self.is_done() {
+			return Ok(());
+		}
+		let matches = match read {
+			Some(matches) => matches?,
+			None => self.matches(object).await?,
+		};
+		if matches {
 			self.found.push(object.clone());
 		}
 		Ok(())
