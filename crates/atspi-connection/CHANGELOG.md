@@ -4,6 +4,15 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## 0.3.8 - 2026-12-19
+
+`nexaccess-unix` 0.3.8, with the same code as 0.3.7. The other packages are unchanged.
+
+### Changed
+- The tags of the repository say which package they are of: `nexaccess-unix-v0.3.8` and
+  `nexaccess-macos-v0.5.0`, where they were `v0.3.7` and `v0.5.0`. The old names are gone, so a
+  `[patch.crates-io]` with one of them needs the new name. The README shows the new ones.
+
 ## 0.3.7 - 2026-12-19
 
 `nexaccess-atspi-common` 0.4.0, `nexaccess-atspi-proxies` 0.5.0, `nexaccess-atspi-connection`
