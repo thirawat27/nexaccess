@@ -21,6 +21,8 @@ application the new versions. Nothing in the API is changed.
   for some 100 000. With 0.4.1, 400 000 of them took 272 MB, and after a million every call waited
   forever. If there are more, the oldest are dropped, and the `tracing` feature logs a warning.
   Reading events is as fast as before.
+- `nexaccess-atspi-connection`: an application that takes a well-known name while it is still being
+  reached directly can be found by that name. Before, the name was missed for good.
 
 ## nexaccess-atspi 0.5.1 - 2026-12-19
 

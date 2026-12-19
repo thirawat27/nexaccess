@@ -341,9 +341,22 @@ async fn listen(mut changes: NameOwnerChangedStream, peers: PeerList, probe: zbu
 	// Applications that are being reached, each on its own: one that does not answer must not
 	// hold up those that come after it.
 	let mut reaching: Vec<(OwnedUniqueName, Adding<'_>)> = Vec::new();
+	// The well-known names that they took meanwhile. They get them once they are peers.
+	let mut taken: Vec<(OwnedWellKnownName, OwnedUniqueName)> = Vec::new();
 	loop {
 		let change = futures_lite::future::poll_fn(|cx| {
-			reaching.retain_mut(|(_, adding)| adding.as_mut().poll(cx).is_pending());
+			reaching.retain_mut(|(reached, adding)| {
+				if adding.as_mut().poll(cx).is_pending() {
+					return true;
+				}
+				taken.retain(|(name, owner)| {
+					if owner == reached {
+						rename(&peers, name, Some(owner));
+					}
+					owner != reached
+				});
+				false
+			});
 			futures_lite::Stream::poll_next(Pin::new(&mut changes), cx)
 		})
 		.await;
@@ -366,10 +379,19 @@ async fn listen(mut changes: NameOwnerChangedStream, peers: PeerList, probe: zbu
 					// One that leaves before it is reached is not reached at all, so it cannot
 					// become a peer after it has gone.
 					reaching.retain(|(reached, _)| *reached != *name);
+					taken.retain(|(_, owner)| *owner != *name);
 					lock(&peers).retain(|peer| peer.unique_name != *name);
 				}
 			}
-			BusName::WellKnown(name) => rename(&peers, name, new_owner.as_ref()),
+			BusName::WellKnown(name) => {
+				rename(&peers, name, new_owner.as_ref());
+				taken.retain(|(other, _)| *other != *name);
+				if let Some(owner) = new_owner {
+					if reaching.iter().any(|(reached, _)| *reached == owner) {
+						taken.push((name.to_owned().into(), owner.to_owned().into()));
+					}
+				}
+			}
 		}
 	}
 	lock(&peers).clear();

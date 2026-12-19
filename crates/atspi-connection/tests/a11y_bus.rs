@@ -37,6 +37,17 @@ impl Application {
 	}
 }
 
+/// An application that takes a moment to say where its socket is.
+struct SlowApplication(String);
+
+#[interface(name = "org.a11y.atspi.Application")]
+impl SlowApplication {
+	async fn get_application_bus_address(&self) -> String {
+		let _: Option<()> = in_seconds(0.3).await;
+		self.0.clone()
+	}
+}
+
 struct Accessible(&'static str);
 
 #[interface(name = "org.a11y.atspi.Accessible")]
@@ -144,6 +155,41 @@ async fn peers_come_and_go() {
 	first.close().await.unwrap();
 	wait_for("the application to leave", || a11y.get_peer(&first_name).is_none()).await;
 	assert!(a11y.get_peer(&second_name).is_some());
+	std::fs::remove_dir_all(directory).unwrap();
+}
+
+/// An application can take a name, and give one away, while it is still being reached.
+async fn names_change_while_an_application_is_reached() {
+	set_session_accessibility(true).await.unwrap();
+	let a11y = AccessibilityConnection::new().await.unwrap();
+	let bus = {
+		let session = Connection::session().await.unwrap();
+		let proxy = atspi_bus(&session).await;
+		proxy.call::<_, _, String>("GetAddress", &()).await.unwrap()
+	};
+	let directory = std::env::temp_dir().join(format!("nexaccess-slow-{}", std::process::id()));
+	std::fs::create_dir_all(&directory).unwrap();
+	let quick = application(&bus, &directory, 1).await;
+	let address = format!("unix:path={}", directory.join("1").display());
+	let slow = Builder::address(bus.as_str())
+		.serve_at(ROOT, SlowApplication(address))
+		.build()
+		.await
+		.unwrap();
+	let (kept, given_up) = ("org.example.Kept", "org.example.GivenUp");
+	slow.request_name(given_up).await.unwrap();
+	slow.release_name(given_up).await.unwrap();
+	slow.request_name(kept).await.unwrap();
+
+	let (slow_name, quick_name) = (bus_name(&slow), bus_name(&quick));
+	wait_for("both applications", || {
+		a11y.get_peer(&slow_name).is_some() && a11y.get_peer(&quick_name).is_some()
+	})
+	.await;
+	let kept = BusName::try_from(kept).unwrap();
+	let peer = a11y.get_peer(&kept).expect("the name is known");
+	assert_eq!(peer.unique_name().as_str(), slow_name.as_str());
+	assert!(a11y.get_peer(&BusName::try_from(given_up).unwrap()).is_none());
 	std::fs::remove_dir_all(directory).unwrap();
 }
 
@@ -379,10 +425,10 @@ async fn a_call_is_answered_while_many_events_wait() {
 	}
 	let root = reader.root_accessible_on_registry().await.unwrap();
 	let answer = async { Some(root.get_children().await.is_ok()) };
-	assert_eq!(future::or(answer, in_seconds(10)).await, Some(true));
+	assert_eq!(future::or(answer, in_seconds(10.0)).await, Some(true));
 	let mut read = 0;
 	while read < EVENTS {
-		let next = future::or(events.next(), in_seconds(10)).await;
+		let next = future::or(events.next(), in_seconds(10.0)).await;
 		let Ok(Event::Object(ObjectEvents::StateChanged(event))) = next.expect("all events") else {
 			continue;
 		};
@@ -410,13 +456,13 @@ async fn unread_events_make_room() {
 		};
 		sender.send_event(event).await.unwrap();
 		let answer = async { Some(root.get_children().await.is_ok()) };
-		assert_eq!(future::or(answer, in_seconds(10)).await, Some(true));
+		assert_eq!(future::or(answer, in_seconds(10.0)).await, Some(true));
 	}
 
 	// No error, which would end the loop of many clients: only the oldest are missing.
 	let mut read = Vec::new();
 	while read.last() != Some(&(EVENTS - 1)) {
-		let next = future::or(events.next(), in_seconds(10)).await;
+		let next = future::or(events.next(), in_seconds(10.0)).await;
 		let Some(Ok(Event::Object(ObjectEvents::TextChanged(event)))) = next else {
 			panic!("after {read:?}");
 		};
@@ -437,26 +483,27 @@ async fn streams_come_and_go() {
 		let mut events = std::pin::pin!(reader.event_stream());
 		let mut others = Box::pin(reader.event_stream());
 		sender.send_event(StateChangedEvent::default()).await.unwrap();
-		assert!(future::or(events.next(), in_seconds(10)).await.is_some());
-		assert!(future::or(others.next(), in_seconds(10)).await.is_some());
+		assert!(future::or(events.next(), in_seconds(10.0)).await.is_some());
+		assert!(future::or(others.next(), in_seconds(10.0)).await.is_some());
 		drop(others);
 		for _ in 0..200 {
 			sender.send_event(StateChangedEvent::default()).await.unwrap();
 		}
 		let answer = async { Some(root.get_children().await.is_ok()) };
-		assert_eq!(future::or(answer, in_seconds(10)).await, Some(true));
+		assert_eq!(future::or(answer, in_seconds(10.0)).await, Some(true));
 	}
 }
 
-async fn in_seconds<T>(seconds: u64) -> Option<T> {
+async fn in_seconds<T>(seconds: f64) -> Option<T> {
+	let duration = Duration::from_secs_f64(seconds);
 	let (sender, receiver) = std::sync::mpsc::channel::<std::task::Waker>();
 	let start = Instant::now();
 	std::thread::spawn(move || {
-		std::thread::sleep(Duration::from_secs(seconds));
+		std::thread::sleep(duration);
 		receiver.try_iter().for_each(std::task::Waker::wake);
 	});
 	future::poll_fn(|cx| {
-		if start.elapsed() >= Duration::from_secs(seconds) {
+		if start.elapsed() >= duration {
 			return std::task::Poll::Ready(None);
 		}
 		let _ = sender.send(cx.waker().clone());
@@ -475,6 +522,12 @@ fn on_every_runtime<F: Future<Output = ()>>(test: impl Fn() -> F) {
 #[ignore = "needs at-spi2-core and its own session bus"]
 fn applications_can_be_reached_directly() {
 	on_every_runtime(peers_come_and_go);
+}
+
+#[test]
+#[ignore = "needs at-spi2-core and its own session bus"]
+fn a_name_taken_while_the_application_is_reached_is_known() {
+	on_every_runtime(names_change_while_an_application_is_reached);
 }
 
 #[test]
@@ -529,6 +582,6 @@ fn events_can_be_read_after_their_runtime_is_gone() {
 	drop(runtime);
 	future::block_on(async {
 		sender.send_event(StateChangedEvent::default()).await.unwrap();
-		assert!(future::or(events.next(), in_seconds(10)).await.is_some());
+		assert!(future::or(events.next(), in_seconds(10.0)).await.is_some());
 	});
 }
