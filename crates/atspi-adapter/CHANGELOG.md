@@ -4,6 +4,18 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## nexaccess-atspi 0.5.3 - 2026-12-19
+
+`nexaccess-atspi` 0.5.3, which brings `nexaccess-atspi-connection` 0.4.3. The other packages are
+unchanged; `cargo update` gives an application the new versions. Nothing in the API is changed.
+
+### Fixed
+- `AccessibilityConnection::new` and `from_address` can be used in `tokio::spawn` again, as with
+  `atspi-connection`. Their futures were not `Send`, so that did not compile.
+- `AccessibilityConnection::new` and `from_address` no longer wait forever if more than 64 names on
+  the bus come, go or change their owner while they look for applications. Connecting takes as long
+  as before.
+
 ## nexaccess-atspi 0.5.2 - 2026-12-19
 
 `nexaccess-atspi` 0.5.2, which brings `nexaccess-atspi-common` 0.4.2 and

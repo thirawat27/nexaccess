@@ -22,6 +22,10 @@ use nexaccess_atspi_connection::{
 use std::{
 	future::Future,
 	os::unix::net::UnixListener,
+	sync::{
+		atomic::{AtomicBool, Ordering},
+		Arc,
+	},
 	time::{Duration, Instant},
 };
 use zbus::{conn::Builder, interface, names::BusName, Connection, Guid, ObjectPath};
@@ -191,6 +195,45 @@ async fn names_change_while_an_application_is_reached() {
 	assert_eq!(peer.unique_name().as_str(), slow_name.as_str());
 	assert!(a11y.get_peer(&BusName::try_from(given_up).unwrap()).is_none());
 	std::fs::remove_dir_all(directory).unwrap();
+}
+
+/// Names that come and go while a connection is being made must not keep it waiting.
+async fn a_connection_is_made_on_a_busy_bus() {
+	set_session_accessibility(true).await.unwrap();
+	let bus = {
+		let session = Connection::session().await.unwrap();
+		let proxy = atspi_bus(&session).await;
+		proxy.call::<_, _, String>("GetAddress", &()).await.unwrap()
+	};
+	let done = Arc::new(AtomicBool::new(false));
+	let busy: Vec<_> = (0..4)
+		.map(|number| {
+			let (bus, done) = (bus.clone(), done.clone());
+			std::thread::spawn(move || {
+				future::block_on(async {
+					let connection = Builder::address(bus.as_str()).build().await.unwrap();
+					let name = format!("org.example.Busy{number}");
+					while !done.load(Ordering::Relaxed) {
+						connection.request_name(name.as_str()).await.unwrap();
+						connection.release_name(name.as_str()).await.unwrap();
+					}
+				});
+			})
+		})
+		.collect();
+	let mut made = 0;
+	for _ in 0..50 {
+		let connection = async { Some(AccessibilityConnection::new().await.unwrap()) };
+		if future::or(connection, in_seconds(5.0)).await.is_none() {
+			break;
+		}
+		made += 1;
+	}
+	done.store(true, Ordering::Relaxed);
+	for thread in busy {
+		thread.join().unwrap();
+	}
+	assert_eq!(made, 50);
 }
 
 async fn atspi_bus(session: &Connection) -> zbus::Proxy<'_> {
@@ -528,6 +571,12 @@ fn applications_can_be_reached_directly() {
 #[ignore = "needs at-spi2-core and its own session bus"]
 fn a_name_taken_while_the_application_is_reached_is_known() {
 	on_every_runtime(names_change_while_an_application_is_reached);
+}
+
+#[test]
+#[ignore = "needs at-spi2-core and its own session bus"]
+fn a_busy_bus_does_not_keep_a_connection_waiting() {
+	on_every_runtime(a_connection_is_made_on_a_busy_bus);
 }
 
 #[test]

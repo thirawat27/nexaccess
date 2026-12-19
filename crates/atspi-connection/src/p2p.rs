@@ -14,16 +14,18 @@ use atspi_proxies::{
 	proxy_ext::{Proxies, ProxyExt},
 	registry::RegistryProxy,
 };
+use futures_lite::{Stream, StreamExt};
 use std::{
 	collections::HashMap,
 	future::Future,
 	pin::Pin,
 	sync::{Arc, Mutex, MutexGuard, PoisonError},
+	task::Poll,
 	time::Duration,
 };
 use zbus::{
 	conn::Builder,
-	fdo::{DBusProxy, NameOwnerChangedStream},
+	fdo::{DBusProxy, NameOwnerChanged, NameOwnerChangedStream},
 	names::{BusName, OwnedUniqueName, OwnedWellKnownName, UniqueName, WellKnownName},
 	proxy::{CacheProperties, Defaults},
 	Address, ObjectPath,
@@ -190,20 +192,21 @@ async fn well_known_names(
 		})
 		.collect();
 	// All at once: one after another took a trip to the bus for each name.
-	let owners = std::cell::RefCell::new(vec![None; names.len()]);
+	let owners = Mutex::new(vec![None; names.len()]);
 	let asks = names.iter().enumerate().map(|(index, name)| {
 		let owners = &owners;
 		async move {
 			// It may be gone by now.
 			if let Ok(owner) = dbus.get_name_owner(BusName::from(name.clone())).await {
-				owners.borrow_mut()[index] = Some(owner);
+				owners.lock().unwrap_or_else(PoisonError::into_inner)[index] = Some(owner);
 			}
 		}
 	});
 	all(asks.collect()).await;
 	// In the order of the list, as before, for an owner of more than one name.
 	let mut found = HashMap::new();
-	for (name, owner) in names.into_iter().zip(owners.into_inner()) {
+	let owners = owners.into_inner().unwrap_or_else(PoisonError::into_inner);
+	for (name, owner) in names.into_iter().zip(owners) {
 		if let Some(owner) = owner {
 			found.insert(owner, name.into());
 		}
@@ -238,11 +241,26 @@ impl Peers {
 
 		let dbus = DBusProxy::new(conn).await?;
 		// Before looking who is there, so that nobody is missed in between.
-		let changes = dbus.receive_name_owner_changed().await?;
-
-		let registry = accessible(conn, RegistryProxy::DESTINATION.clone(), None).await?;
-		let mut names = well_known_names(&dbus).await?;
+		let mut changes = dbus.receive_name_owner_changed().await?;
+		let mut missed = Vec::new();
 		let peers = PeerList::default();
+		collecting(&mut changes, &mut missed, Self::look_around(conn, &dbus, &peers, &probe))
+			.await?;
+
+		let changes = futures_lite::stream::iter(missed).chain(changes);
+		let listener = Listener::spawn(listen(changes, peers.clone(), probe));
+		Ok(Self { peers, _listener: Arc::new(listener) })
+	}
+
+	/// Connects to the applications that are there.
+	async fn look_around(
+		conn: &zbus::Connection,
+		dbus: &DBusProxy<'_>,
+		peers: &PeerList,
+		probe: &zbus::Connection,
+	) -> AtspiResult<()> {
+		let registry = accessible(conn, RegistryProxy::DESTINATION.clone(), None).await?;
+		let mut names = well_known_names(dbus).await?;
 		let mut applications: Vec<OwnedUniqueName> = Vec::new();
 		for application in registry.get_children().await? {
 			let name = match application.name() {
@@ -263,12 +281,10 @@ impl Peers {
 		// All at once: one that does not answer then costs the others nothing.
 		let probes = applications.into_iter().map(|name| {
 			let well_known_name = names.remove(&name);
-			add(&peers, name, well_known_name, &probe)
+			add(peers, name, well_known_name, probe)
 		});
 		all(probes.collect()).await;
-
-		let listener = Listener::spawn(listen(changes, peers.clone(), probe));
-		Ok(Self { peers, _listener: Arc::new(listener) })
+		Ok(())
 	}
 
 	fn get(&self, bus_name: &BusName<'_>) -> Option<Peer> {
@@ -325,19 +341,40 @@ async fn all<F: Future<Output = ()>>(futures: Vec<F>) {
 			}
 		}
 		if pending {
-			std::task::Poll::Pending
+			Poll::Pending
 		} else {
-			std::task::Poll::Ready(())
+			Poll::Ready(())
 		}
 	})
 	.await;
+}
+
+/// Runs `future`, and keeps the changes that come in meanwhile. Left where they are, more than 64
+/// of them would hold up the whole connection, with the answers that `future` waits for.
+async fn collecting<T>(
+	changes: &mut NameOwnerChangedStream,
+	missed: &mut Vec<NameOwnerChanged>,
+	future: impl Future<Output = T>,
+) -> T {
+	let mut future = std::pin::pin!(future);
+	futures_lite::future::poll_fn(|cx| {
+		while let Poll::Ready(Some(change)) = Pin::new(&mut *changes).poll_next(cx) {
+			missed.push(change);
+		}
+		future.as_mut().poll(cx)
+	})
+	.await
 }
 
 /// An application being reached, by [`add`].
 type Adding<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
 
 /// Follows who is on the bus, until the connection ends.
-async fn listen(mut changes: NameOwnerChangedStream, peers: PeerList, probe: zbus::Connection) {
+async fn listen(
+	mut changes: impl Stream<Item = NameOwnerChanged> + Unpin,
+	peers: PeerList,
+	probe: zbus::Connection,
+) {
 	// Applications that are being reached, each on its own: one that does not answer must not
 	// hold up those that come after it.
 	let mut reaching: Vec<(OwnedUniqueName, Adding<'_>)> = Vec::new();
@@ -357,7 +394,7 @@ async fn listen(mut changes: NameOwnerChangedStream, peers: PeerList, probe: zbu
 				});
 				false
 			});
-			futures_lite::Stream::poll_next(Pin::new(&mut changes), cx)
+			Pin::new(&mut changes).poll_next(cx)
 		})
 		.await;
 		let Some(change) = change else {
