@@ -16,6 +16,10 @@ use common::{
 #[cfg(feature = "wrappers")]
 use atspi_common::events::Event;
 
+#[cfg(feature = "wrappers")]
+mod event_stream;
+#[cfg(any(feature = "p2p", feature = "wrappers"))]
+mod listener;
 #[cfg(feature = "p2p")]
 mod p2p;
 #[cfg(feature = "p2p")]
@@ -28,26 +32,18 @@ use atspi_proxies::{
 };
 
 #[cfg(feature = "wrappers")]
-use futures_lite::stream::{Stream, StreamExt};
-#[cfg(feature = "wrappers")]
-use std::num::NonZeroUsize;
+use futures_lite::stream::Stream;
 use std::ops::Deref;
 use zbus::{
 	fdo::DBusProxy,
 	proxy::{CacheProperties, Defaults},
 	Address, MatchRule,
 };
-#[cfg(feature = "wrappers")]
-use zbus::{message::Type as MessageType, MessageStream};
 
+#[cfg(feature = "wrappers")]
+use crate::event_stream::EventStream;
 #[cfg(feature = "p2p")]
 use crate::p2p::Peers;
-
-/// How many messages can wait for whoever reads the events. Once that many do, the connection reads
-/// nothing more, not even the answer to a call. With the 64 that are the default of zbus, a client
-/// that calls something because of an event would wait forever if 64 others came in meanwhile.
-#[cfg(feature = "wrappers")]
-const MAX_QUEUED: NonZeroUsize = NonZeroUsize::new(1 << 20).unwrap();
 
 /// A connection to the at-spi bus
 #[derive(Clone, Debug)]
@@ -128,8 +124,9 @@ impl AccessibilityConnection {
 	///
 	/// Monitor this stream to be notified and receive events on the a11y bus.
 	///
-	/// Events that come in while you do something else wait for you, about a million of them. Drop
-	/// the stream when you no longer read it: after that many, calls get no answer.
+	/// Events that come in while you do something else wait for you. They can take 64 MiB of memory,
+	/// which is room for some 100 000. Should that not be enough, the oldest are dropped and the
+	/// stream goes on with the others. The `tracing` feature logs a warning then.
 	///
 	/// # Example
 	/// Basic use:
@@ -163,35 +160,7 @@ impl AccessibilityConnection {
 	/// ```
 	#[cfg(feature = "wrappers")]
 	pub fn event_stream(&self) -> impl Stream<Item = Result<Event, AtspiError>> {
-		let mut messages = MessageStream::from(self.registry.inner().connection());
-		messages.set_max_queued(MAX_QUEUED);
-		messages.filter_map(|res| {
-			let msg = match res {
-				Ok(m) => m,
-				Err(e) => return Some(Err(e.into())),
-			};
-
-			// Only signals are required to include an interface header field,
-			// we should first affirm this message is a signal. Otherwise not
-			// having an interface isn't an error at all.
-			if msg.message_type() != MessageType::Signal {
-				return None;
-			}
-
-			let msg_header = msg.header();
-			let Some(msg_interface) = msg_header.interface() else {
-				return Some(Err(AtspiError::MissingInterface));
-			};
-
-			// Most events we encounter are sent on an "org.a11y.atspi.Event.*" interface,
-			// but there are exceptions like "org.a11y.atspi.Cache" or "org.a11y.atspi.Registry".
-			// So only signals with a suitable interface name will be parsed.
-			if msg_interface.starts_with("org.a11y.atspi") {
-				Some(Event::try_from(&msg))
-			} else {
-				None
-			}
-		})
+		EventStream::new(self.registry.inner().connection())
 	}
 
 	/// Registers an events as defined in [`atspi_common::events`].\

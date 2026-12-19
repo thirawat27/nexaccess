@@ -62,7 +62,8 @@ All packages
 - An `ObjectRef` can have a well-known name, and `AtspiError` gives the error behind it.
 - New file `role_set.rs`: `RoleSet` from https://github.com/odilia-app/atspi/pull/358.
 - `Role::Switch` (130, at-spi2-core 2.56), as in https://github.com/odilia-app/atspi/pull/356.
-- Interfaces, roles and relations that are not known do not make what they came with unreadable.
+- Interfaces, roles, relations and states that are not known do not make what they came with
+  unreadable. In an `ObjectMatchRule` they are an error.
 
 `nexaccess-atspi-proxies`
 - zbus 6 with the `proxy` feature instead of zbus 5 with `async-io`.
@@ -88,7 +89,8 @@ All packages
   connection, an application that does not answer is left out, and a well-known name that goes
   away no longer takes the other peers with it.
 - `remove_match_rule` removes the rule; upstream it added it again.
-- Calls are answered while many events wait in `event_stream`.
+- Calls are answered while many events wait in `event_stream`: a task takes them off the
+  connection (new files `event_stream.rs` and `listener.rs`), up to 64 MiB of them.
 
 `nexaccess-atspi-adapter`
 - `zvariant` 5 → `zbus` 6 wire types; depends on `nexaccess-atspi-common`.

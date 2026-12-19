@@ -19,7 +19,7 @@ name = "nexaccess-atspi"
 readme = "README.md"
 repository.workspace = true
 rust-version.workspace = true
-version = "0.5.1"
+version = "0.5.2"
 
 [features]
 default = ["connection", "p2p", "proxies", "wrappers"]
@@ -31,8 +31,8 @@ tracing = ["atspi-connection?/tracing"]
 wrappers = ["atspi-common/wrappers", "atspi-connection?/wrappers"]
 
 [dependencies]
-atspi-common = { package = "nexaccess-atspi-common", path = "../atspi-common", version = "0.4.1", default-features = false }
-atspi-connection = { package = "nexaccess-atspi-connection", path = "../atspi-connection", version = "0.4.1", default-features = false, optional = true }
+atspi-common = { package = "nexaccess-atspi-common", path = "../atspi-common", version = "0.4.2", default-features = false }
+atspi-connection = { package = "nexaccess-atspi-connection", path = "../atspi-connection", version = "0.4.2", default-features = false, optional = true }
 atspi-proxies = { package = "nexaccess-atspi-proxies", path = "../atspi-proxies", version = "0.5.1", optional = true }
 zbus = { workspace = true, optional = true }
 

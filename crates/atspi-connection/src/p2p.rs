@@ -29,7 +29,7 @@ use zbus::{
 	Address, ObjectPath,
 };
 
-use crate::AtspiResult;
+use crate::{listener::Listener, AtspiResult};
 
 /// How long an application may take to say where its socket is, and then to answer there. Without
 /// a limit, one that hangs would keep everybody else waiting too.
@@ -383,36 +383,6 @@ fn rename(peers: &PeerList, name: &WellKnownName<'_>, new_owner: Option<&UniqueN
 			peer.well_known_name = Some(name.to_owned().into());
 		} else if peer.well_known_name.as_ref().is_some_and(|own| own == name) {
 			peer.well_known_name = None;
-		}
-	}
-}
-
-/// A background task that ends when this is dropped.
-#[derive(Debug)]
-enum Listener {
-	#[cfg(feature = "tokio")]
-	Tokio(tokio::task::JoinHandle<()>),
-	ZRuntime { _task: zruntime::Task<(), zruntime::Shared> },
-}
-
-impl Listener {
-	/// On the runtime zbus uses as well: Tokio if the caller runs on it, or else its own.
-	fn spawn(future: impl Future<Output = ()> + Send + 'static) -> Self {
-		#[cfg(feature = "tokio")]
-		if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-			return Self::Tokio(runtime.spawn(future));
-		}
-		Self::ZRuntime { _task: zruntime::spawn(future) }
-	}
-}
-
-impl Drop for Listener {
-	fn drop(&mut self) {
-		match self {
-			#[cfg(feature = "tokio")]
-			Self::Tokio(task) => task.abort(),
-			// Dropping the task is enough.
-			Self::ZRuntime { .. } => {}
 		}
 	}
 }

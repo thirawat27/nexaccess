@@ -12,7 +12,7 @@ name = "nexaccess-atspi-connection"
 readme = "README.md"
 repository.workspace = true
 rust-version.workspace = true
-version = "0.4.1"
+version = "0.4.2"
 
 [features]
 default = ["p2p", "wrappers"]
@@ -20,10 +20,10 @@ p2p = ["zbus/p2p", "dep:futures-lite", "dep:zruntime"]
 # Run on Tokio where a connection is made inside a Tokio runtime.
 tokio = ["zbus/tokio", "dep:tokio"]
 tracing = ["dep:tracing"]
-wrappers = ["atspi-common/wrappers", "dep:futures-lite"]
+wrappers = ["atspi-common/wrappers", "dep:futures-lite", "dep:zruntime"]
 
 [dependencies]
-atspi-common = { package = "nexaccess-atspi-common", path = "../atspi-common", version = "0.4.1", default-features = false, features = ["zbus"] }
+atspi-common = { package = "nexaccess-atspi-common", path = "../atspi-common", version = "0.4.2", default-features = false, features = ["zbus"] }
 atspi-proxies = { package = "nexaccess-atspi-proxies", path = "../atspi-proxies", version = "0.5.1" }
 futures-lite = { version = "2.6.0", default-features = false, features = ["std"], optional = true }
 tokio = { version = "1.54.1", default-features = false, features = ["rt"], optional = true }

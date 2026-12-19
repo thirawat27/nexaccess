@@ -10,7 +10,10 @@ use atspi_proxies::{accessible::AccessibleProxy, search::Search, socket::SocketP
 use futures_lite::{future, StreamExt};
 use nexaccess_atspi_connection::{
 	common::{
-		events::{object::StateChangedEvent, Event, ObjectEvents},
+		events::{
+			object::{StateChangedEvent, TextChangedEvent},
+			Event, ObjectEvents,
+		},
 		object_ref::ObjectRefOwned,
 		InterfaceSet, MatchType, ObjectMatchRule, ObjectRef, Role, State, StateSet,
 	},
@@ -390,6 +393,61 @@ async fn a_call_is_answered_while_many_events_wait() {
 	}
 }
 
+/// Events that nobody reads take a limited amount of memory, and no call has to wait for them.
+async fn unread_events_make_room() {
+	const EVENTS: usize = 100;
+	set_session_accessibility(true).await.unwrap();
+	let reader = AccessibilityConnection::new().await.unwrap();
+	reader.register_event::<TextChangedEvent>().await.unwrap();
+	let sender = AccessibilityConnection::new().await.unwrap();
+	let mut events = std::pin::pin!(reader.event_stream());
+	let root = reader.root_accessible_on_registry().await.unwrap();
+	for number in 0..EVENTS {
+		let event = TextChangedEvent {
+			start_pos: number.try_into().unwrap(),
+			text: "x".repeat(1 << 20),
+			..TextChangedEvent::default()
+		};
+		sender.send_event(event).await.unwrap();
+		let answer = async { Some(root.get_children().await.is_ok()) };
+		assert_eq!(future::or(answer, in_seconds(10)).await, Some(true));
+	}
+
+	// No error, which would end the loop of many clients: only the oldest are missing.
+	let mut read = Vec::new();
+	while read.last() != Some(&(EVENTS - 1)) {
+		let next = future::or(events.next(), in_seconds(10)).await;
+		let Some(Ok(Event::Object(ObjectEvents::TextChanged(event)))) = next else {
+			panic!("after {read:?}");
+		};
+		read.push(usize::try_from(event.start_pos).unwrap());
+	}
+	assert!((60..=64).contains(&read.len()), "{read:?}");
+	assert!(read.iter().copied().eq(read[0]..EVENTS), "{read:?}");
+}
+
+/// The connection does not wait for a stream that is gone, and a new one starts with new events.
+async fn streams_come_and_go() {
+	set_session_accessibility(true).await.unwrap();
+	let reader = AccessibilityConnection::new().await.unwrap();
+	reader.register_event::<StateChangedEvent>().await.unwrap();
+	let sender = AccessibilityConnection::new().await.unwrap();
+	let root = reader.root_accessible_on_registry().await.unwrap();
+	for _ in 0..20 {
+		let mut events = std::pin::pin!(reader.event_stream());
+		let mut others = Box::pin(reader.event_stream());
+		sender.send_event(StateChangedEvent::default()).await.unwrap();
+		assert!(future::or(events.next(), in_seconds(10)).await.is_some());
+		assert!(future::or(others.next(), in_seconds(10)).await.is_some());
+		drop(others);
+		for _ in 0..200 {
+			sender.send_event(StateChangedEvent::default()).await.unwrap();
+		}
+		let answer = async { Some(root.get_children().await.is_ok()) };
+		assert_eq!(future::or(answer, in_seconds(10)).await, Some(true));
+	}
+}
+
 async fn in_seconds<T>(seconds: u64) -> Option<T> {
 	let (sender, receiver) = std::sync::mpsc::channel::<std::task::Waker>();
 	let start = Instant::now();
@@ -441,4 +499,36 @@ fn well_known_names_lead_to_the_page_of_another_process() {
 #[ignore = "needs a session bus with at-spi2-core"]
 fn calls_are_answered_while_events_wait() {
 	on_every_runtime(a_call_is_answered_while_many_events_wait);
+}
+
+#[test]
+#[ignore = "needs a session bus with at-spi2-core"]
+fn unread_events_take_limited_memory() {
+	on_every_runtime(unread_events_make_room);
+}
+
+#[test]
+#[ignore = "needs a session bus with at-spi2-core"]
+fn a_stream_can_be_dropped_while_events_come() {
+	on_every_runtime(streams_come_and_go);
+}
+
+/// The task that takes the events off the connection ends with the runtime it was started on.
+#[cfg(feature = "tokio")]
+#[test]
+#[ignore = "needs a session bus with at-spi2-core"]
+fn events_can_be_read_after_their_runtime_is_gone() {
+	let (reader, sender) = future::block_on(async {
+		set_session_accessibility(true).await.unwrap();
+		let reader = AccessibilityConnection::new().await.unwrap();
+		reader.register_event::<StateChangedEvent>().await.unwrap();
+		(reader, AccessibilityConnection::new().await.unwrap())
+	});
+	let runtime = tokio::runtime::Runtime::new().unwrap();
+	let mut events = Box::pin(runtime.block_on(async { reader.event_stream() }));
+	drop(runtime);
+	future::block_on(async {
+		sender.send_event(StateChangedEvent::default()).await.unwrap();
+		assert!(future::or(events.next(), in_seconds(10)).await.is_some());
+	});
 }

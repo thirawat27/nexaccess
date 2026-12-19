@@ -4,6 +4,24 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## nexaccess-atspi 0.5.2 - 2026-12-19
+
+`nexaccess-atspi` 0.5.2, which brings `nexaccess-atspi-common` 0.4.2 and
+`nexaccess-atspi-connection` 0.4.2. The other packages are unchanged; `cargo update` gives an
+application the new versions. Nothing in the API is changed.
+
+### Fixed
+- `nexaccess-atspi-common`: an `ObjectMatchRule` with an interface that is not in `Interface` is an
+  error again. 0.4.1 left the interface out, and such a rule could match objects that nobody asked
+  for. `nexaccess-unix` reads rules in its own way and was not affected.
+- `nexaccess-atspi-common`: a state that is not in `State` no longer makes everything that came with
+  it unreadable, such as the whole cache of an application. It is left out of the `StateSet`. In an
+  `ObjectMatchRule` it is still an error, and so it is for `StateSet::from_bits`.
+- `nexaccess-atspi-connection`: events that nobody reads take about 65 MB of memory at most, room
+  for some 100 000. With 0.4.1, 400 000 of them took 272 MB, and after a million every call waited
+  forever. If there are more, the oldest are dropped, and the `tracing` feature logs a warning.
+  Reading events is as fast as before.
+
 ## nexaccess-atspi 0.5.1 - 2026-12-19
 
 `nexaccess-atspi` 0.5.1, which brings `nexaccess-atspi-common` 0.4.1, `nexaccess-atspi-proxies`

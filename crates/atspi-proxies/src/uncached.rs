@@ -1,5 +1,3 @@
-// New in nexaccess (2026).
-
 //! Proxies that do not cache properties.
 //!
 //! zbus caches the properties of a proxy unless it is told not to, with `GetAll` and the

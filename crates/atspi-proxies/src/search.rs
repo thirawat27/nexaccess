@@ -1,5 +1,3 @@
-// New in nexaccess (2026).
-
 //! Finding objects, whether or not the application can search for them itself.
 //!
 //! With the `Collection` interface an application answers "the next heading" in one call, but

@@ -458,38 +458,40 @@ impl<'a> FromIterator<&'a State> for StateSet {
 	}
 }
 
+/// The bits of a `StateSet`, with those that stand for no [`State`].
+pub(crate) fn deserialize_bits<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
+	struct BitsVisitor;
+
+	impl<'de> Visitor<'de> for BitsVisitor {
+		type Value = u64;
+
+		fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+			formatter.write_str("a sequence comprised of two u32 that represents a valid StateSet")
+		}
+
+		fn visit_newtype_struct<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+		where
+			D: Deserializer<'de>,
+		{
+			let states = <Vec<u32> as Deserialize>::deserialize(deserializer)?;
+			let [low, high] = states[..] else {
+				return Err(de::Error::invalid_length(states.len(), &"array of size 2"));
+			};
+			Ok(u64::from(low) | u64::from(high) << 32)
+		}
+	}
+
+	deserializer.deserialize_newtype_struct("StateSet", BitsVisitor)
+}
+
+/// A state that has no [`State`], because it is newer than that, is left out. It says nothing
+/// against the others, nor against what came with them, such as the cache of an application.
 impl<'de> Deserialize<'de> for StateSet {
 	fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
 	where
 		D: Deserializer<'de>,
 	{
-		struct StateSetVisitor;
-
-		impl<'de> Visitor<'de> for StateSetVisitor {
-			type Value = StateSet;
-
-			fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
-				formatter
-					.write_str("a sequence comprised of two u32 that represents a valid StateSet")
-			}
-
-			fn visit_newtype_struct<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
-			where
-				D: Deserializer<'de>,
-			{
-				match <Vec<u32> as Deserialize>::deserialize(deserializer) {
-					Ok(states) if states.len() == 2 => {
-						let mut bits = u64::from(states[0]);
-						bits |= (u64::from(states[1])) << 32;
-						StateSet::from_bits(bits).map_err(|_| de::Error::custom("invalid state"))
-					}
-					Ok(states) => Err(de::Error::invalid_length(states.len(), &"array of size 2")),
-					Err(e) => Err(e),
-				}
-			}
-		}
-
-		deserializer.deserialize_newtype_struct("StateSet", StateSetVisitor)
+		deserialize_bits(deserializer).map(|bits| StateSet(BitFlags::from_bits_truncate(bits)))
 	}
 }
 
@@ -647,11 +649,13 @@ mod tests {
 	}
 
 	#[test]
-	fn cannot_deserialize_state_set_invalid_flag() {
+	fn states_that_are_not_known_are_left_out() {
 		let ctxt = Context::new(LE, 0);
-		let data = Data::new::<&[u8]>(&[8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32], ctxt);
-		let decode_result = data.deserialize::<StateSet>();
-		assert!(decode_result.is_err());
+		// Focusable and focused, the first state after the last known one, and one far behind it.
+		let data = Data::new::<&[u8]>(&[8, 0, 0, 0, 0, 24, 0, 0, 0, 16, 0, 32], ctxt);
+		let (decoded, _) = data.deserialize::<StateSet>().unwrap();
+		assert_eq!(decoded, StateSet::new(State::Focusable | State::Focused));
+		assert!(StateSet::from_bits(1 << 44).is_err());
 	}
 
 	#[test]

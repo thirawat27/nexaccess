@@ -1,5 +1,3 @@
-// New in nexaccess (2026).
-
 //! Waiting for many answers at the same time.
 
 use std::{

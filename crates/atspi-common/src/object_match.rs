@@ -34,6 +34,7 @@ pub enum TreeTraversalType {
 ///
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ObjectMatchRule {
+	#[serde(deserialize_with = "known::states")]
 	pub states: StateSet,
 	pub states_mt: MatchType,
 	pub attr: HashMap<String, String>,
@@ -41,6 +42,7 @@ pub struct ObjectMatchRule {
 	#[serde(with = "role_bits")]
 	pub roles: Vec<Role>,
 	pub roles_mt: MatchType,
+	#[serde(deserialize_with = "known::interfaces")]
 	pub ifaces: InterfaceSet,
 	pub ifaces_mt: MatchType,
 	pub invert: bool,
@@ -86,6 +88,28 @@ mod role_bits {
 			})
 			.map(|role| Role::try_from(role).map_err(D::Error::custom))
 			.collect()
+	}
+}
+
+/// What a rule asks for must be known. Elsewhere a state or an interface that is not is left out,
+/// but a rule without it would find objects that nobody asked for.
+mod known {
+	use super::{Interface, InterfaceSet, StateSet};
+	use serde::{de::Error, Deserialize, Deserializer};
+
+	pub(super) fn states<'de, D: Deserializer<'de>>(deserializer: D) -> Result<StateSet, D::Error> {
+		let bits = crate::state::deserialize_bits(deserializer)?;
+		StateSet::from_bits(bits).map_err(|_| D::Error::custom("invalid state"))
+	}
+
+	pub(super) fn interfaces<'de, D: Deserializer<'de>>(
+		deserializer: D,
+	) -> Result<InterfaceSet, D::Error> {
+		#[derive(Deserialize)]
+		#[serde(rename = "InterfaceSet")]
+		struct Interfaces(Vec<Interface>);
+
+		Interfaces::deserialize(deserializer).map(|interfaces| interfaces.0.into_iter().collect())
 	}
 }
 
@@ -360,6 +384,26 @@ mod tests {
 		assert_eq!(raw.5, 2);
 		let (decoded, _) = encoded.deserialize::<ObjectMatchRule>().unwrap();
 		assert_eq!(decoded, rule);
+	}
+
+	/// Without what is not known, a rule would find objects that nobody asked for.
+	#[test]
+	fn a_rule_with_something_that_is_not_known_is_an_error() {
+		use zbus::wire::{serialized::Context, to_bytes, LE};
+
+		let read = |states: [i32; 2], role: i32, interface: &str| {
+			let attributes = HashMap::<String, String>::new();
+			let rule = (&states[..], 1, attributes, 1, vec![role], 1, vec![interface], 1, false);
+			let encoded = to_bytes(Context::new(LE, 0), &rule).unwrap();
+			encoded.deserialize::<ObjectMatchRule>().map(|(rule, _)| rule)
+		};
+		let known = read([1 << 12, 1 << 11], 1 << 2, "org.a11y.atspi.Text").unwrap();
+		assert_eq!(known.states, StateSet::new(State::Focused | State::ReadOnly));
+		assert_eq!(known.roles, [Role::Alert]);
+		assert_eq!(known.ifaces, InterfaceSet::new(Interface::Text));
+
+		assert!(read([1 << 12, 1 << 12], 1 << 2, "org.a11y.atspi.Text").is_err(), "state");
+		assert!(read([1 << 12, 0], 1 << 2, "org.example.New").is_err(), "interface");
 	}
 
 	#[test]
