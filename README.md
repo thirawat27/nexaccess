@@ -85,7 +85,7 @@ You don't change your code. Add these lines to the `Cargo.toml` of your workspac
 
 ```toml
 [patch.crates-io]
-accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "v0.3.7" }
+accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "nexaccess-unix-v0.3.7" }
 ```
 
 Cargo then builds a forwarding shim, [`shim/accesskit_unix`](shim/accesskit_unix), wherever
@@ -109,12 +109,12 @@ CI runs these steps on a fresh program that uses `accesskit_winit`, on every cha
 
 ### On Linux and macOS at once
 
-Patch both from the same tag; each shim is empty on the other systems:
+Patch each from its own tag; each shim is empty on the other systems:
 
 ```toml
 [patch.crates-io]
-accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "v0.3.7" }
-accesskit_macos = { git = "https://github.com/thirawat27/nexaccess", tag = "v0.3.7" }
+accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "nexaccess-unix-v0.3.7" }
+accesskit_macos = { git = "https://github.com/thirawat27/nexaccess", tag = "nexaccess-macos-v0.5.0" }
 ```
 
 ## macOS
@@ -125,7 +125,7 @@ ones, or patch it in under `accesskit_winit` and eframe:
 
 ```toml
 [patch.crates-io]
-accesskit_macos = { git = "https://github.com/thirawat27/nexaccess", tag = "v0.3.7" }
+accesskit_macos = { git = "https://github.com/thirawat27/nexaccess", tag = "nexaccess-macos-v0.5.0" }
 ```
 
 Cargo then builds the forwarding shim [`shim/accesskit_macos`](shim/accesskit_macos) (version

@@ -161,7 +161,7 @@ The other packages are unchanged. Speed only: the public API is the same.
   VoiceOver, and the `accesskit_macos` shim for `[patch.crates-io]`. Its own changelog is
   [crates/macos/CHANGELOG.md](crates/macos/CHANGELOG.md).
 
-The other packages are unchanged; `v0.4.0` is the tag to patch both adapters from.
+The other packages are unchanged; `nexaccess-macos-v0.4.0` is the tag to patch both adapters from.
 
 ## 0.3.2 - 2026-12-12
 
