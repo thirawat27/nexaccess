@@ -1,11 +1,11 @@
-// Modified for nexaccess in 2026 (port to zbus 6; forked from atspi-common 0.13.0). See NOTICE.md.
+// Modified for nexaccess in 2026 (port to zbus 6, well-known names; forked from atspi-common 0.13.0). See NOTICE.md.
 
 use crate::AtspiError;
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 #[cfg(test)]
 use zbus_lockstep_macros::validate;
-use zbus::names::{BusName, UniqueName};
+use zbus::names::{BusName, UniqueName, WellKnownName};
 use zbus::{ObjectPath, Str, Structure, Type};
 
 const NULL_PATH_STR: &str = "/org/a11y/atspi/null";
@@ -27,20 +27,24 @@ pub(crate) const TEST_DEFAULT_OBJECT_REF: ObjectRef<'static> =
 /// In AT-SPI2, objects in the applications' UI object tree are uniquely identified
 /// using an application's bus name and object path. "(so)"
 ///
+/// The name is nearly always a unique name, such as `:1.23`, but an application may also give a
+/// well-known one: `WebKitGTK` does for the pages it shows in a Flatpak sandbox. The same object
+/// under both names makes two references that are not equal, as only the bus knows who owns a name.
+///
 /// Emitted by `RemoveAccessible` and `Available`
 #[cfg_attr(test, validate(signal: "Available"))]
 #[derive(Clone, Debug, Eq, Type)]
 #[zvariant(signature = "(so)")]
 pub enum ObjectRef<'o> {
 	Null,
-	Owned { name: UniqueName<'static>, path: ObjectPath<'static> },
-	Borrowed { name: UniqueName<'o>, path: ObjectPath<'o> },
+	Owned { name: BusName<'static>, path: ObjectPath<'static> },
+	Borrowed { name: BusName<'o>, path: ObjectPath<'o> },
 }
 
 impl<'o> ObjectRef<'o> {
-	/// Create a new `ObjectRef::Borrowed` from a `UniqueName` and `ObjectPath`.
+	/// Create a new `ObjectRef::Borrowed` from a bus name, unique or well-known, and `ObjectPath`.
 	#[must_use]
-	pub fn new(name: UniqueName<'o>, path: ObjectPath<'o>) -> Self {
+	pub fn new(name: impl Into<BusName<'o>>, path: ObjectPath<'o>) -> Self {
 		Self::new_borrowed(name, path)
 	}
 
@@ -61,10 +65,10 @@ impl<'o> ObjectRef<'o> {
 	/// ```
 	pub fn new_owned<N, P>(name: N, path: P) -> ObjectRefOwned
 	where
-		N: Into<UniqueName<'static>>,
+		N: Into<BusName<'static>>,
 		P: Into<ObjectPath<'static>>,
 	{
-		let name: UniqueName<'static> = name.into();
+		let name: BusName<'static> = name.into();
 		let path: ObjectPath<'static> = path.into();
 
 		from_name_and_path(name, path).into()
@@ -87,10 +91,10 @@ impl<'o> ObjectRef<'o> {
 	/// ```
 	pub fn new_borrowed<N, P>(name: N, path: P) -> ObjectRef<'o>
 	where
-		N: Into<UniqueName<'o>>,
+		N: Into<BusName<'o>>,
 		P: Into<ObjectPath<'o>>,
 	{
-		let name: UniqueName<'o> = name.into();
+		let name: BusName<'o> = name.into();
 		let path: ObjectPath<'o> = path.into();
 
 		from_name_and_path(name, path)
@@ -99,17 +103,12 @@ impl<'o> ObjectRef<'o> {
 	/// Create a new `ObjectRef`, from `BusName` and `ObjectPath`.
 	///
 	/// # Errors
-	/// Will fail if the `sender` is not a `UniqueName`.
+	/// None any more: it used to fail if the `sender` was not a `UniqueName`.
 	pub fn try_from_bus_name_and_path(
 		sender: BusName<'o>,
 		path: ObjectPath<'o>,
 	) -> Result<Self, AtspiError> {
-		// Check whether `BusName` matches `UniqueName`
-		if let BusName::Unique(unique_sender) = sender {
-			Ok(ObjectRef::new(unique_sender, path))
-		} else {
-			Err(AtspiError::ParseError("Expected UniqueName"))
-		}
+		Ok(ObjectRef::new(sender, path))
 	}
 
 	/// Create a new `ObjectRef`, unchecked.
@@ -118,7 +117,7 @@ impl<'o> ObjectRef<'o> {
 	/// The caller must ensure that the strings are valid.
 	#[must_use]
 	pub const fn from_static_str_unchecked(name: &'static str, path: &'static str) -> Self {
-		let name = UniqueName::from_static_str_unchecked(name);
+		let name = bus_name_from_static_str_unchecked(name);
 		let path = ObjectPath::from_static_str_unchecked(path);
 
 		ObjectRef::Owned { name, path }
@@ -153,11 +152,23 @@ impl<'o> ObjectRef<'o> {
 	/// assert_eq!(object_ref.name().unwrap().as_str(), ":1.23");
 	/// ```
 	#[must_use]
-	pub fn name(&self) -> Option<&UniqueName<'o>> {
+	pub fn name(&self) -> Option<&BusName<'o>> {
 		match self {
 			Self::Owned { name: own_name, .. } => Some(own_name),
 			Self::Borrowed { name: borrow_name, .. } => Some(borrow_name),
 			Self::Null => None,
+		}
+	}
+
+	/// Returns the name of the object reference if it is a unique name, such as `:1.23`.
+	///
+	/// This is `None` for `Null`, and for a well-known name. To find the owner of one, ask the bus
+	/// with `zbus::fdo::DBusProxy::get_name_owner`.
+	#[must_use]
+	pub fn unique_name(&self) -> Option<&UniqueName<'o>> {
+		match self.name()? {
+			BusName::Unique(name) => Some(name),
+			BusName::WellKnown(_) => None,
 		}
 	}
 
@@ -192,7 +203,7 @@ impl<'o> ObjectRef<'o> {
 	///
 	/// # Extending lifetime 'magic' (from 'o -> 'static')
 	///
-	/// `ObjectRef<'_>` leans on the implementation of `UniqueName` and `ObjectPath` to
+	/// `ObjectRef<'_>` leans on the implementation of `BusName` and `ObjectPath` to
 	/// convert the inner types to `'static`.
 	/// These types have an `Inner` enum that can contain an `Owned`, `Borrowed`, or `Static` `Str` type.
 	/// The `Str`type is either a `&'static str` (static), `&str` (borrowed), or an `Arc<str>` (owned).
@@ -275,7 +286,7 @@ impl From<ObjectRef<'_>> for ObjectRefOwned {
 	///
 	/// # Extending lifetime 'magic' (from 'o -> 'static')
 	///
-	/// `ObjectRef<'_>` leans on the implementation of `UniqueName` and `ObjectPath` to
+	/// `ObjectRef<'_>` leans on the implementation of `BusName` and `ObjectPath` to
 	/// convert the inner types to `'static`.
 	/// These types have an `Inner` enum that can contain an `Owned`, `Borrowed`, or `Static` `Str` type.
 	/// The `Str`type is either a `&'static str` (static), `&str` (borrowed), or an `Arc<str>` (owned).
@@ -297,7 +308,7 @@ impl ObjectRefOwned {
 	/// The caller must ensure that the strings are valid.
 	#[must_use]
 	pub const fn from_static_str_unchecked(name: &'static str, path: &'static str) -> Self {
-		let name = UniqueName::from_static_str_unchecked(name);
+		let name = bus_name_from_static_str_unchecked(name);
 		let path = ObjectPath::from_static_str_unchecked(path);
 
 		ObjectRefOwned(ObjectRef::Owned { name, path })
@@ -334,10 +345,22 @@ impl ObjectRefOwned {
 	/// assert_eq!(object_ref.name_as_str().unwrap(), ":1.23");
 	/// ```
 	#[must_use]
-	pub fn name(&self) -> Option<&UniqueName<'static>> {
+	pub fn name(&self) -> Option<&BusName<'static>> {
 		match &self.0 {
 			ObjectRef::Owned { name, .. } | ObjectRef::Borrowed { name, .. } => Some(name),
 			ObjectRef::Null => None,
+		}
+	}
+
+	/// Returns the name of the object reference if it is a unique name, such as `:1.23`.
+	///
+	/// This is `None` for `Null`, and for a well-known name. To find the owner of one, ask the bus
+	/// with `zbus::fdo::DBusProxy::get_name_owner`.
+	#[must_use]
+	pub fn unique_name(&self) -> Option<&UniqueName<'static>> {
+		match self.name()? {
+			BusName::Unique(name) => Some(name),
+			BusName::WellKnown(_) => None,
 		}
 	}
 
@@ -387,7 +410,7 @@ impl Serialize for ObjectRef<'_> {
 	/// `ObjectRef`'s wire format is `(&str, ObjectPath)`.
 	/// The `Null` variant, the "Null object", is serialized as `("", ObjectPath("/org/a11y/atspi/null"))`.
 	/// Both `Owned` and `Borrowed` variants are serialized as `(&str, ObjectPath)` with the object's\
-	/// unique name and path.
+	/// name and path.
 	fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
 	where
 		S: serde::Serializer,
@@ -548,7 +571,7 @@ impl<'m: 'o, 'o> TryFrom<&'m zbus::message::Header<'_>> for ObjectRef<'o> {
 		let name = header.sender().ok_or(crate::AtspiError::MissingName)?;
 
 		// Not `new_borrowed`: a signal from the null path has a sender all the same.
-		Ok(ObjectRef::Borrowed { name: name.clone(), path: path.clone() })
+		Ok(ObjectRef::Borrowed { name: name.clone().into(), path: path.clone() })
 	}
 }
 
@@ -562,13 +585,22 @@ impl<'m> TryFrom<&'m zbus::message::Header<'_>> for ObjectRefOwned {
 		let name = header.sender().ok_or(crate::AtspiError::MissingName)?;
 
 		let object_ref =
-			ObjectRef::Owned { name: name.clone().into_owned(), path: path.clone().into_owned() };
+			ObjectRef::Owned { name: name.to_owned().into(), path: path.to_owned() };
 		Ok(ObjectRefOwned(object_ref))
 	}
 }
 
+/// Only a unique name starts with a colon.
+const fn bus_name_from_static_str_unchecked(name: &'static str) -> BusName<'static> {
+	if matches!(name.as_bytes(), [b':', ..]) {
+		BusName::Unique(UniqueName::from_static_str_unchecked(name))
+	} else {
+		BusName::WellKnown(WellKnownName::from_static_str_unchecked(name))
+	}
+}
+
 /// The null path makes an [`ObjectRef::Null`], whatever the name is.
-fn from_name_and_path<'a>(name: UniqueName<'a>, path: ObjectPath<'a>) -> ObjectRef<'a> {
+fn from_name_and_path<'a>(name: BusName<'a>, path: ObjectPath<'a>) -> ObjectRef<'a> {
 	if path == *NULL_OBJECT_PATH {
 		ObjectRef::Null
 	} else {
@@ -589,7 +621,7 @@ fn from_wire_name_and_path<'a>(
 			"A non-null ObjectRef requires a name and a path but got: (\"\", {path})"
 		)));
 	}
-	Ok(ObjectRef::Borrowed { name: UniqueName::try_from(name)?, path })
+	Ok(ObjectRef::Borrowed { name: BusName::try_from(name)?, path })
 }
 
 impl<'v> TryFrom<zbus::Variant<'v>> for ObjectRef<'v> {
@@ -631,7 +663,7 @@ impl<'reference: 'structure, 'object: 'structure, 'structure> From<&'reference O
 	fn from(obj: &'reference ObjectRef<'object>) -> Self {
 		match obj {
 			ObjectRef::Null => ("", NULL_OBJECT_PATH).into(),
-			ObjectRef::Borrowed { name, path } => Structure::from((name.clone(), path)),
+			ObjectRef::Borrowed { name, path } => Structure::from((name.as_str(), path)),
 			ObjectRef::Owned { name, path } => Structure::from((name.as_str(), path.as_ref())),
 		}
 	}
@@ -642,7 +674,7 @@ impl<'o> From<ObjectRef<'o>> for zbus::Structure<'o> {
 		match obj {
 			ObjectRef::Null => Structure::from(("", NULL_OBJECT_PATH)),
 			ObjectRef::Borrowed { name, path } | ObjectRef::Owned { name, path } => {
-				Structure::from((name, path))
+				Structure::from((zbus::Str::from(name), path))
 			}
 		}
 	}
@@ -665,6 +697,42 @@ mod tests {
 	use zbus::{wire::serialized::Context, wire::to_bytes, OwnedVariant as OwnedValue, Variant as Value, wire::LE};
 
 	const TEST_OBJECT_PATH: &str = "/org/a11y/atspi/path/007";
+
+	const WELL_KNOWN_NAME: &str = "org.webkit.app-dad5a05d.Sandboxed.WebProcess-523eafff-c691";
+
+	// One such child used to make the whole list of children unreadable (atspi #349).
+	#[test]
+	fn children_with_a_well_known_name_can_be_read() {
+		let path = ObjectPath::from_static_str_unchecked(TEST_OBJECT_PATH);
+		let children = vec![(":1.5", path.clone()), (WELL_KNOWN_NAME, path)];
+		let encoded = to_bytes(Context::new(LE, 0), &children).unwrap();
+
+		let (children, _) = encoded.deserialize::<Vec<ObjectRefOwned>>().unwrap();
+		assert_eq!(children[0].name_as_str(), Some(":1.5"));
+		assert_eq!(children[0].unique_name().unwrap().as_str(), ":1.5");
+		assert_eq!(children[1].name_as_str(), Some(WELL_KNOWN_NAME));
+		assert!(children[1].unique_name().is_none());
+
+		let again = to_bytes(Context::new(LE, 0), &children).unwrap();
+		assert_eq!(again.bytes(), encoded.bytes());
+	}
+
+	#[test]
+	fn a_well_known_name_survives_a_variant() {
+		let object_ref = ObjectRefOwned::from_static_str_unchecked(WELL_KNOWN_NAME, TEST_OBJECT_PATH);
+		let from_owned = Value::from(zbus::Structure::from(object_ref.clone()));
+		assert_eq!(ObjectRefOwned::try_from(from_owned).unwrap(), object_ref);
+		let borrowed = object_ref.clone().into_inner();
+		let from_ref = Value::from(zbus::Structure::from(&borrowed));
+		assert_eq!(ObjectRefOwned::try_from(from_ref).unwrap(), object_ref);
+	}
+
+	#[test]
+	fn a_name_that_is_neither_unique_nor_well_known_is_an_error() {
+		let path = ObjectPath::from_static_str_unchecked(TEST_OBJECT_PATH);
+		let encoded = to_bytes(Context::new(LE, 0), &("not a name", path)).unwrap();
+		assert!(encoded.deserialize::<ObjectRefOwned>().is_err());
+	}
 
 	#[test]
 	fn owned_object_ref_creation() {

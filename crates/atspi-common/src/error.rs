@@ -1,4 +1,4 @@
-// Modified for nexaccess in 2026 (port to zbus 6; forked from atspi-common 0.13.0). See NOTICE.md.
+// Modified for nexaccess in 2026 (port to zbus 6, sources of errors; forked from atspi-common 0.13.0). See NOTICE.md.
 
 #[allow(clippy::module_name_repetitions)]
 #[derive(Debug)]
@@ -76,7 +76,18 @@ pub enum AtspiError {
 	Infallible,
 }
 
-impl std::error::Error for AtspiError {}
+impl std::error::Error for AtspiError {
+	/// The error behind this one, where there is one.
+	fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+		match self {
+			Self::Zvariant(e) => Some(e),
+			Self::PathConversionError(e) => Some(e),
+			Self::IO(e) => Some(e),
+			Self::IntConversionError(e) => Some(e),
+			_ => None,
+		}
+	}
+}
 
 impl std::fmt::Display for AtspiError {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -199,4 +210,32 @@ impl std::fmt::Display for ObjectPathConversionError {
 		}
 	}
 }
-impl std::error::Error for ObjectPathConversionError {}
+impl std::error::Error for ObjectPathConversionError {
+	fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+		match self {
+			Self::NoIdAvailable => None,
+			Self::ParseError(e) => Some(e),
+		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{AtspiError, ObjectPathConversionError};
+	use std::error::Error;
+
+	#[test]
+	fn the_error_behind_an_error_is_its_source() {
+		let io = AtspiError::from(std::io::Error::other("broken pipe"));
+		assert_eq!(io.source().unwrap().to_string(), "broken pipe");
+
+		let parse = "x".parse::<i64>().unwrap_err();
+		let path = AtspiError::from(ObjectPathConversionError::ParseError(parse.clone()));
+		assert_eq!(path.source().unwrap().source().unwrap().to_string(), parse.to_string());
+
+		let int = AtspiError::from(u8::try_from(300).unwrap_err());
+		assert!(int.source().is_some());
+		assert!(AtspiError::from(zbus::Error::InvalidReply).source().is_some());
+		assert!(AtspiError::MissingName.source().is_none());
+	}
+}

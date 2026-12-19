@@ -245,10 +245,17 @@ impl Peers {
 		let peers = PeerList::default();
 		let mut applications: Vec<OwnedUniqueName> = Vec::new();
 		for application in registry.get_children().await? {
-			let Some(name) = application.name() else {
-				continue;
+			let name = match application.name() {
+				Some(BusName::Unique(name)) => OwnedUniqueName::from(name.to_owned()),
+				Some(BusName::WellKnown(name)) => {
+					// It may be gone by now.
+					let Ok(owner) = dbus.get_name_owner(BusName::from(name)).await else {
+						continue;
+					};
+					owner
+				}
+				None => continue,
 			};
-			let name = OwnedUniqueName::from(name.to_owned());
 			if !applications.contains(&name) {
 				applications.push(name);
 			}
@@ -461,7 +468,7 @@ impl P2P for crate::AccessibilityConnection {
 				"`p2p::object_as_accessible` called with null-reference ObjectRef",
 			));
 		}
-		let name = BusName::from(obj.name().ok_or(AtspiError::MissingName)?.to_owned());
+		let name = obj.name().ok_or(AtspiError::MissingName)?.to_owned();
 		let path = Some(obj.path().to_owned());
 		match self.peers.get(&name) {
 			Some(peer) => peer.accessible(path).await,

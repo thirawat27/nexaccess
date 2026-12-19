@@ -1,3 +1,5 @@
+// Modified for nexaccess in 2026 (new modules; forked from atspi-proxies 0.13.0). See NOTICE.md.
+
 //! All proxy structures for communicating using AT-SPI.
 //! Each proxy uses a different interface for communication.
 
@@ -24,9 +26,11 @@ pub mod hyperlink;
 pub mod hypertext;
 pub mod image;
 pub mod registry;
+pub mod search;
 pub mod selection;
 pub mod socket;
 pub mod table;
 pub mod table_cell;
 pub mod text;
+pub mod uncached;
 pub mod value;

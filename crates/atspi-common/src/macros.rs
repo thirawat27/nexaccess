@@ -13,7 +13,7 @@
 /// impl EventProperties for TextCaretMovedEvent {
 ///     fn sender(&self) -> UniqueName<'_> {
 ///         self.item
-///             .name()
+///             .unique_name()
 ///             .expect("Events are constructed with valid ObjetRef")
 ///             .as_ref()
 ///     }
@@ -27,7 +27,7 @@ macro_rules! impl_event_properties {
 		impl crate::EventProperties for $type {
 			fn sender(&self) -> zbus::names::UniqueName<'_> {
 				self.item
-					.name()
+					.unique_name()
 					.expect("Events are received with valid ObjetRef")
 					.as_ref()
 			}

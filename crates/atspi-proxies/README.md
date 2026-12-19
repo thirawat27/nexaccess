@@ -6,3 +6,6 @@
 
 An internal crate used by the other `nexaccess-atspi*` crates.
 This handles direct communication with DBus.
+
+`search` finds objects in any application, and `uncached` makes proxies that do not cache
+properties; the rest is one module for each AT-SPI interface.

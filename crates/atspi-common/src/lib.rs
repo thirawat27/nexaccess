@@ -11,6 +11,9 @@
 //! Any type ending in `*Proxy` is in `atspi-proxies`.
 //!
 
+/// Where every application has the root of its accessible objects.
+pub const ACCESSIBLE_ROOT_PATH: &str = "/org/a11y/atspi/accessible/root";
+
 #[macro_use]
 extern crate static_assertions;
 #[macro_use]
@@ -41,6 +44,8 @@ pub mod events;
 pub use events::{EventProperties, EventTypeProperties};
 mod role;
 pub use role::Role;
+mod role_set;
+pub use role_set::{RoleSet, RoleSetIterator};
 mod relation_type;
 pub use relation_type::RelationType;
 

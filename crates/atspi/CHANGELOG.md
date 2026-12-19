@@ -4,6 +4,51 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## 0.3.7 - unreleased
+
+`nexaccess-atspi-common` 0.4.0, `nexaccess-atspi-proxies` 0.5.0, `nexaccess-atspi-connection`
+0.4.0, `nexaccess-atspi` 0.5.0, `nexaccess-atspi-adapter` 0.6.0 and `nexaccess-unix` 0.3.7. The
+last two only take the new versions; `nexaccess-macos` is unchanged.
+
+### Fixed
+- `nexaccess-atspi-common`: an object whose application goes by a well-known name, as the web
+  process of WebKitGTK does in Flatpak, could not be read, and neither could the whole list of
+  children it was in (atspi #349). **This is a breaking change:** the `name` of an `ObjectRef` is
+  a `BusName` instead of a `UniqueName`. See below.
+- `nexaccess-atspi-connection`: an application that the registry lists by a well-known name
+  becomes a peer.
+- `nexaccess-atspi-common`: the documentation also builds on Windows.
+
+### Added
+- `nexaccess-atspi-proxies`: `search::Search` finds all matches, the next or the previous ones. It
+  lets the application search if that has the `Collection` interface, and goes through the objects
+  one by one if not, or if it only says that it has.
+- `nexaccess-atspi-proxies`: `uncached::object` and `uncached::builder` make proxies that do not
+  cache properties, which many applications do not support.
+- `nexaccess-atspi-common`: `ObjectRef::unique_name` and `ObjectRefOwned::unique_name`.
+- `nexaccess-atspi-common`: `AtspiError::source` gives the error behind an error.
+- As in the coming atspi 0.15: `RoleSet`, `Role::LAST_VARIANT` and `ACCESSIBLE_ROOT_PATH` in
+  `nexaccess-atspi-common`; `RegistryProxy::find_by_name` and `find_by_name_with`, and
+  `Proxies::interfaces`, in `nexaccess-atspi-proxies`. `ObjectMatchRule::roles` stays a list; the
+  builder takes a `RoleSet` with `role_set`.
+- `nexaccess-atspi`: the examples `focus`, `headings` and `tree`.
+
+### Moving to the new `ObjectRef`
+Code that passes an `ObjectRef` on, or uses `name_as_str`, stays as it is. Where a `UniqueName` is
+needed:
+
+```rust
+// before
+let name: Option<&UniqueName> = object.name();
+// after; None for a well-known name
+let name: Option<&UniqueName> = object.unique_name();
+```
+
+Where any name will do, such as for the destination of a proxy, `name()` is now a `BusName`
+already, so a `BusName::from(...)` around it can go. `try_from_bus_name_and_path` takes every name.
+An event always has a unique name as its sender; `sender()` panics for one that was made by hand
+from an object with a well-known name, as it did for the null object.
+
 ## 0.5.0 - 2026-12-18
 
 `nexaccess-macos` 0.5.0, whose changes are in [crates/macos/CHANGELOG.md](crates/macos/CHANGELOG.md):

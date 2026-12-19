@@ -45,6 +45,11 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets
 
+      - name: Documentation
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --workspace --no-deps
+
       - name: Test the tokio feature of nexaccess-unix
         run: cargo test -p nexaccess-unix --no-default-features --features tokio
 
@@ -129,6 +134,25 @@ jobs:
           cargo "+$version" check --workspace
           cargo "+$version" check -p nexaccess-unix --no-default-features --features tokio
           cargo "+$version" check -p nexaccess-atspi --all-features
+
+  atspi:
+    # What crates/atspi/README.md says: change the package, not the code.
+    name: Build the examples of atspi with nexaccess
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Warnings in the code of others are not for us to fix.
+      RUSTFLAGS: ""
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Build them
+        run: bash .github/atspi-compat.sh "$(mktemp -d)"
 
   patch:
     # What the README tells users to do: patch accesskit_unix under accesskit_winit with the

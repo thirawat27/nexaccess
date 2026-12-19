@@ -294,7 +294,7 @@ impl ObjectRefExt for ObjectRefOwned {
 			));
 		}
 
-		let name: BusName = self.name().ok_or(AtspiError::MissingName)?.clone().into();
+		let name: BusName = self.name().ok_or(AtspiError::MissingName)?.clone();
 		let path = self.path();
 
 		AccessibleProxy::builder(conn)
@@ -316,7 +316,7 @@ impl ObjectRefExt for ObjectRefOwned {
 			));
 		}
 
-		let name: BusName = self.name().ok_or(AtspiError::MissingName)?.clone().into();
+		let name: BusName = self.name().ok_or(AtspiError::MissingName)?.clone();
 		let path = self.path();
 
 		AccessibleProxy::builder(conn)

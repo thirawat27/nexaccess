@@ -610,6 +610,9 @@ const ROLE_NAMES: &[&str] = &[
 ];
 
 impl Role {
+	/// The role with the highest number.
+	pub const LAST_VARIANT: Self = Self::Switch;
+
 	/// Get a readable, English name from the role.
 	#[must_use]
 	pub fn name(&self) -> &'static str {

@@ -44,7 +44,7 @@ pub trait EventProperties {
 	fn path(&self) -> ObjectPath<'_>;
 	fn object_ref(&self) -> ObjectRef<'_> {
 		// Not `ObjectRef::new`: a signal from the null path has a sender all the same.
-		ObjectRef::Borrowed { name: self.sender(), path: self.path() }
+		ObjectRef::Borrowed { name: self.sender().into(), path: self.path() }
 	}
 }
 

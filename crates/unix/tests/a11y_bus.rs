@@ -28,9 +28,11 @@ use atspi::{
         editable_text::EditableTextProxy,
         hyperlink::HyperlinkProxy,
         hypertext::HypertextProxy,
+        search::Search,
         table::TableProxy,
         table_cell::TableCellProxy,
         text::TextProxy,
+        uncached,
     },
 };
 use nexaccess_unix::{Adapter, Clipboard, set_clipboard};
@@ -374,6 +376,32 @@ fn tables_and_searches_work_over_the_bus() {
             .await
             .unwrap();
         assert_eq!(names(found).await, ["Second"]);
+
+        // Going through the objects one by one finds the same as the adapter does itself.
+        let object = |path: &OwnedObjectPath| {
+            let path = path.as_str().to_owned();
+            atspi::ObjectRef::new_owned(
+                zbus::names::BusName::try_from(bus_name.clone()).unwrap(),
+                zbus::ObjectPath::try_from(path).unwrap(),
+            )
+        };
+        let root: AccessibleProxy = uncached::object(&conn, &object(&window.1)).await.unwrap();
+        let table = object(table_path);
+        for rule in [headings(), ObjectMatchRule::default()] {
+            for limit in [0, 1, 3] {
+                let search = Search::new(rule.clone()).limit(limit);
+                let by_hand = search.clone().without_collection();
+                let found = search.all(&root).await.unwrap();
+                assert!(!found.is_empty());
+                assert_eq!(found, by_hand.all(&root).await.unwrap());
+                for current in [&table, &object(&nodes[0].1), &object(&nodes[2].1)] {
+                    let after = search.after(&root, current).await.unwrap();
+                    assert_eq!(after, by_hand.after(&root, current).await.unwrap());
+                    let before = search.before(&root, current).await.unwrap();
+                    assert_eq!(before, by_hand.before(&root, current).await.unwrap());
+                }
+            }
+        }
     });
 }
 

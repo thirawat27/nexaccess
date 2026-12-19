@@ -40,7 +40,9 @@ The times are from `cargo run --release -p nexaccess-atspi-adapter --example ben
 machine, before and after the change; yours will differ.
 
 For assistive technologies, the `nexaccess-atspi*` packages have everything `atspi` 0.30 has:
-events, proxies and direct (peer-to-peer) connections, on zbus 6.
+events, proxies and direct (peer-to-peer) connections, on zbus 6. They can also search
+applications that cannot search themselves; see the
+[README of `nexaccess-atspi`](crates/atspi/README.md), also for how to move from `atspi`.
 
 ## Why it started
 

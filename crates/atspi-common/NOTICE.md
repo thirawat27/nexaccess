@@ -59,6 +59,8 @@ All packages
 - `ObjectMatchRule` writes and reads its roles as a set of bits, and `MatchType` is read as a number.
 - The body of an event may also be one structure that contains the fields, which zbus 6 tells apart
   from a list of fields. The idea is from https://github.com/odilia-app/atspi/pull/391.
+- An `ObjectRef` can have a well-known name, and `AtspiError` gives the error behind it.
+- New file `role_set.rs`: `RoleSet` from https://github.com/odilia-app/atspi/pull/358.
 - `Role::Switch` (130, at-spi2-core 2.56), as in https://github.com/odilia-app/atspi/pull/356.
 
 `nexaccess-atspi-proxies`
@@ -70,6 +72,10 @@ All packages
 - `DeviceEventController` follows the at-spi2-core 2.56 registry: `register_keystroke_listener_types`
   sends the event types as bits, `get_keystroke_listeners` is added, the keystroke listener's
   events are `ReceivedDeviceEvent`, and the device event listener methods are deprecated.
+- New files `search.rs` and `uncached.rs`: searching with or without the Collection interface, and
+  proxies that do not cache properties.
+- `RegistryProxy::find_by_name` and `find_by_name_with`, from
+  https://github.com/odilia-app/atspi/pull/329, and `Proxies::interfaces`.
 
 `nexaccess-atspi`
 - The same features as `atspi` 0.30.0; the connection is `nexaccess-atspi-connection`.

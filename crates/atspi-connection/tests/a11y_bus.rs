@@ -6,13 +6,13 @@
 
 #![cfg(all(target_os = "linux", feature = "p2p", feature = "wrappers"))]
 
-use atspi_proxies::socket::SocketProxy;
+use atspi_proxies::{accessible::AccessibleProxy, search::Search, socket::SocketProxy, uncached};
 use futures_lite::{future, StreamExt};
 use nexaccess_atspi_connection::{
 	common::{
 		events::{object::StateChangedEvent, Event, ObjectEvents},
 		object_ref::ObjectRefOwned,
-		ObjectRef, State,
+		InterfaceSet, MatchType, ObjectMatchRule, ObjectRef, Role, State, StateSet,
 	},
 	set_session_accessibility, AccessibilityConnection, P2P,
 };
@@ -224,6 +224,145 @@ async fn a_socket_embeds_a_plug() {
 	assert_eq!(received.try_recv().unwrap(), "s /parent");
 }
 
+/// An object in a tree that goes over two applications.
+struct Part {
+	name: &'static str,
+	role: Role,
+	parent: ObjectRefOwned,
+	children: Vec<ObjectRefOwned>,
+}
+
+#[interface(name = "org.a11y.atspi.Accessible")]
+impl Part {
+	fn get_children(&self) -> Vec<ObjectRefOwned> {
+		self.children.clone()
+	}
+	fn get_role(&self) -> Role {
+		self.role
+	}
+	fn get_state(&self) -> StateSet {
+		StateSet::empty()
+	}
+	fn get_interfaces(&self) -> InterfaceSet {
+		InterfaceSet::empty()
+	}
+	#[zbus(property)]
+	fn name(&self) -> &str {
+		self.name
+	}
+	#[zbus(property)]
+	fn parent(&self) -> ObjectRefOwned {
+		self.parent.clone()
+	}
+}
+
+/// As `WebKitGTK` in a Flatpak sandbox has it: the window names the web process by a well-known
+/// name, and the web process knows itself by its unique name.
+async fn a_page_of_another_process_is_found() {
+	set_session_accessibility(true).await.unwrap();
+	let a11y = AccessibilityConnection::new().await.unwrap();
+	let bus = {
+		let session = Connection::session().await.unwrap();
+		let proxy = atspi_bus(&session).await;
+		proxy.call::<_, _, String>("GetAddress", &()).await.unwrap()
+	};
+	let directory = std::env::temp_dir().join(format!("nexaccess-web-{}", std::process::id()));
+	std::fs::create_dir_all(&directory).unwrap();
+	let browser = application(&bus, &directory, 1).await;
+	browser.object_server().remove::<Accessible, _>(ROOT).await.unwrap();
+	let web = application(&bus, &directory, 2).await;
+	web.object_server().remove::<Accessible, _>(ROOT).await.unwrap();
+	let web_name = web.unique_name().unwrap().to_string();
+	// Another one each time: the registry goes on listing a well-known name after its owner left.
+	let well_known = format!("org.example.Sandboxed.WebProcess{}", web_name.replace([':', '.'], "-"));
+	let well_known = well_known.as_str();
+	web.request_name(well_known).await.unwrap();
+
+	let object = |name: &str, path: &str| {
+		ObjectRef::new_owned(
+			BusName::try_from(name.to_owned()).unwrap(),
+			ObjectPath::try_from(path.to_owned()).unwrap(),
+		)
+	};
+	let browser_name = browser.unique_name().unwrap().to_string();
+	let part = |name, role, parent, children| Part { name, role, parent, children };
+	for (connection, path, part) in [
+		(
+			&browser,
+			ROOT,
+			part(
+				"Browser",
+				Role::Application,
+				ObjectRefOwned::default(),
+				vec![object(well_known, "/page"), object(&browser_name, "/status")],
+			),
+		),
+		(
+			&browser,
+			"/status",
+			part("Status", Role::Heading, object(&browser_name, ROOT), vec![]),
+		),
+		(
+			&web,
+			"/page",
+			part(
+				"Page",
+				Role::DocumentWeb,
+				object(&browser_name, ROOT),
+				vec![object(&web_name, "/title")],
+			),
+		),
+		(&web, "/title", part("Title", Role::Heading, object(&web_name, "/page"), vec![])),
+	] {
+		connection.object_server().at(path, part).await.unwrap();
+	}
+
+	let conn = a11y.connection();
+	let root: AccessibleProxy = uncached::object(conn, &object(&browser_name, ROOT)).await.unwrap();
+	let children = root.get_children().await.unwrap();
+	assert_eq!(children[0].name_as_str(), Some(well_known));
+	let page: AccessibleProxy = uncached::object(conn, &children[0]).await.unwrap();
+	assert_eq!(page.name().await.unwrap(), "Page");
+	// The well-known name leads to the direct connection as well.
+	let by_name = BusName::try_from(well_known).unwrap();
+	wait_for("the web process", || a11y.get_peer(&by_name).is_some()).await;
+	let direct = a11y.object_as_accessible(&object(well_known, ROOT)).await.unwrap();
+	assert_eq!(direct.name().await.unwrap(), "directly");
+
+	let headings =
+		Search::new(ObjectMatchRule::builder().roles(&[Role::Heading], MatchType::Any).build());
+	let (title, status) = (object(&web_name, "/title"), object(&browser_name, "/status"));
+	assert_eq!(headings.all(&root).await.unwrap(), [title.clone(), status.clone()]);
+	// On the way up the page goes by its unique name, which the window does not know it by.
+	assert_eq!(headings.after(&root, &title).await.unwrap(), std::slice::from_ref(&status));
+	assert_eq!(headings.before(&root, &status).await.unwrap(), [title]);
+
+	// The registry hands on the name an application gave it.
+	for (connection, name) in [(&browser, browser_name.as_str()), (&web, well_known)] {
+		let path = if name == well_known { "/page" } else { ROOT };
+		connection
+			.call_method(
+				Some("org.a11y.atspi.Registry"),
+				ROOT,
+				Some("org.a11y.atspi.Socket"),
+				"Embed",
+				&((name, ObjectPath::try_from(path).unwrap()),),
+			)
+			.await
+			.unwrap();
+	}
+	assert_eq!(a11y.find_by_name("Browser").await.unwrap(), [object(&browser_name, ROOT)]);
+	assert_eq!(a11y.find_by_name("Page").await.unwrap(), [object(well_known, "/page")]);
+	assert!(a11y.find_by_name("Nobody").await.unwrap().is_empty());
+	let late = AccessibilityConnection::new().await.unwrap();
+	assert!(late.get_peer(&bus_name(&browser)).is_some());
+	assert!(late.get_peer(&bus_name(&web)).is_some(), "listed by its well-known name");
+
+	browser.close().await.unwrap();
+	web.close().await.unwrap();
+	std::fs::remove_dir_all(directory).unwrap();
+}
+
 fn on_every_runtime<F: Future<Output = ()>>(test: impl Fn() -> F) {
 	future::block_on(test());
 	#[cfg(feature = "tokio")]
@@ -246,4 +385,10 @@ fn events_can_be_registered_and_deregistered() {
 #[ignore = "needs at-spi2-core and its own session bus"]
 fn a_plug_learns_who_embeds_it() {
 	on_every_runtime(a_socket_embeds_a_plug);
+}
+
+#[test]
+#[ignore = "needs at-spi2-core and its own session bus"]
+fn well_known_names_lead_to_the_page_of_another_process() {
+	on_every_runtime(a_page_of_another_process_is_found);
 }

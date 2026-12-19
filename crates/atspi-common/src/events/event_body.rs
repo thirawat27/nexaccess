@@ -41,11 +41,11 @@ impl Clone for EventBodyQtOwned {
 	/// This implementation of [`Clone`] *can panic!* although chances are slim.
 	///
 	/// If the following conditions are met:
-	/// 1. the `any_data` field contains an [`std::os::fd::OwnedFd`] type, and
+	/// 1. the `any_data` field contains an `std::os::fd::OwnedFd` type, and
 	/// 2. the maximum number of open files for the process is exceeded.
 	///
 	/// Then this function panic.
-	/// None of the types in [`crate::events`] use [`std::os::fd::OwnedFd`].
+	/// None of the types in [`crate::events`] use `std::os::fd::OwnedFd`.
 	/// Events on the AT-SPI bus *could, theoretically* send a file descriptor, but nothing in the current
 	/// specification describes that.
 	/// See [`zbus::Variant::try_clone`] for more information.
@@ -164,11 +164,11 @@ impl Clone for EventBodyOwned {
 	/// This implementation of [`Clone`] *can panic!* although chances are slim.
 	///
 	/// If the following conditions are met:
-	/// 1. the `any_data` field contains an [`std::os::fd::OwnedFd`] type, and
+	/// 1. the `any_data` field contains an `std::os::fd::OwnedFd` type, and
 	/// 2. the maximum number of open files for the process is exceeded.
 	///
 	/// Then this function panic.
-	/// None of the types in [`crate::events`] use [`std::os::fd::OwnedFd`].
+	/// None of the types in [`crate::events`] use `std::os::fd::OwnedFd`.
 	/// Events on the AT-SPI bus *could, theoretically* send a file descriptor, but nothing in the current
 	/// specification describes that.
 	/// See [`zbus::Variant::try_clone`] for more information.
@@ -230,10 +230,10 @@ impl EventBodyBorrowed<'_> {
 	/// # Errors
 	///
 	/// This will error if the following conditions are met:
-	/// 1. the `any_data` field contains an [`std::os::fd::OwnedFd`] type, and
+	/// 1. the `any_data` field contains an `std::os::fd::OwnedFd` type, and
 	/// 2. the maximum number of open files for the process is exceeded.
 	///
-	/// Chances are slim because none of the types in [`crate::events`] use [`std::os::fd::OwnedFd`].
+	/// Chances are slim because none of the types in [`crate::events`] use `std::os::fd::OwnedFd`.
 	/// See [`zbus::Variant::try_clone`] for more information.
 	pub fn to_fully_owned(&self) -> Result<EventBodyOwned, AtspiError> {
 		let owned_any_data = self.any_data.try_to_owned()?;
@@ -254,11 +254,11 @@ impl Clone for EventBodyBorrowed<'_> {
 	/// This implementation of [`Clone`] *can panic!* although chances are slim.
 	///
 	/// If the following conditions are met:
-	/// 1. the `any_data` field contains an [`std::os::fd::OwnedFd`] type, and
+	/// 1. the `any_data` field contains an `std::os::fd::OwnedFd` type, and
 	/// 2. the maximum number of open files for the process is exceeded.
 	///
 	/// Then this function panic.
-	/// None of the types in [`crate::events`] use [`std::os::fd::OwnedFd`].
+	/// None of the types in [`crate::events`] use `std::os::fd::OwnedFd`.
 	/// Events on the AT-SPI bus *could, theoretically* send a file descriptor, but nothing in the current
 	/// specification describes that.
 	/// See [`zbus::Variant::try_clone`] for more information.
@@ -319,11 +319,11 @@ impl Clone for EventBodyQtBorrowed<'_> {
 	/// This implementation of [`Clone`] *can panic!* although chances are slim.
 	///
 	/// If the following conditions are met:
-	/// 1. the `any_data` field contains an [`std::os::fd::OwnedFd`] type, and
+	/// 1. the `any_data` field contains an `std::os::fd::OwnedFd` type, and
 	/// 2. the maximum number of open files for the process is exceeded.
 	///
 	/// Then this function panics.
-	/// None of the types in [`crate::events`] use [`std::os::fd::OwnedFd`].
+	/// None of the types in [`crate::events`] use `std::os::fd::OwnedFd`.
 	/// Events on the AT-SPI bus *could, theoretically* send a file descriptor, but nothing in the current
 	/// specification describes that.
 	/// See [`zbus::Variant::try_clone`] for more information.
@@ -348,7 +348,7 @@ impl EventBodyQtBorrowed<'_> {
 	/// # Errors
 	///
 	/// This will error if the following conditions are met:
-	/// 1. the `any_data` field contains an [`std::os::fd::OwnedFd`] type, and
+	/// 1. the `any_data` field contains an `std::os::fd::OwnedFd` type, and
 	/// 2. the maximum number of open files for the process is exceeded.
 	pub fn try_to_owned(&self) -> Result<EventBodyQtOwned, AtspiError> {
 		let any_data = self.any_data.try_to_owned()?;
@@ -406,7 +406,7 @@ impl<'a> EventBody<'_> {
 	///
 	/// # Errors
 	/// The borrowed variant will error if the following conditions are met:  
-	/// 1. the `any_data` field contains an [`std::os::fd::OwnedFd`] type, and  
+	/// 1. the `any_data` field contains an `std::os::fd::OwnedFd` type, and
 	/// 2. the maximum number of open files for the process is exceeded.
 	pub fn as_owned(&self) -> Result<EventBodyOwned, AtspiError> {
 		match self {
@@ -421,7 +421,7 @@ impl<'a> EventBody<'_> {
 	///
 	/// # Errors
 	/// The borrowed variant will error if the following conditions are met:  
-	/// 1. the `any_data` field contains an [`std::os::fd::OwnedFd`] type, and  
+	/// 1. the `any_data` field contains an `std::os::fd::OwnedFd` type, and
 	/// 2. the maximum number of open files for the process is exceeded.
 	pub fn into_owned(self) -> Result<EventBodyOwned, AtspiError> {
 		match self {
@@ -487,10 +487,10 @@ impl<'a> EventBody<'_> {
 	/// With the borrowed variant, this method clones and allocates the `any_data` field.
 	///
 	/// # Panics
-	/// This method will panic if the `any_data` field contains an [`std::os::fd::OwnedFd`] type, and
+	/// This method will panic if the `any_data` field contains an `std::os::fd::OwnedFd` type, and
 	/// the maximum number of open files for the process is exceeded.
 	///
-	/// None of the types in [`crate::events`] use [`std::os::fd::OwnedFd`].
+	/// None of the types in [`crate::events`] use `std::os::fd::OwnedFd`.
 	/// Events on the AT-SPI bus *could, theoretically* send a file descriptor, but nothing in the current
 	/// specification describes that.
 	pub fn take_any_data(&mut self) -> OwnedValue {

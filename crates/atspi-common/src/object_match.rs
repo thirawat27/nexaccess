@@ -5,7 +5,7 @@ use std::{borrow::Borrow, collections::HashMap, marker::PhantomData};
 use serde::{Deserialize, Serialize};
 use zbus::{Signature, Type};
 
-use crate::{AtspiError, Interface, InterfaceSet, Role, State, StateSet};
+use crate::{AtspiError, Interface, InterfaceSet, Role, RoleSet, State, StateSet};
 
 /// Defines how an object-tree is to be traversed.
 /// Used in `CollectionProxy`.
@@ -163,6 +163,14 @@ impl ObjectMatchRuleBuilder {
 	#[must_use]
 	pub fn roles(mut self, roles: &[Role], mt: MatchType) -> Self {
 		self.roles = roles.into();
+		self.roles_mt = mt;
+		self
+	}
+
+	/// Insert a [`RoleSet`]
+	#[must_use]
+	pub fn role_set(mut self, roles: RoleSet, mt: MatchType) -> Self {
+		self.roles = roles.iter().collect();
 		self.roles_mt = mt;
 		self
 	}
