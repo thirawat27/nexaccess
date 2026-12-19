@@ -363,6 +363,50 @@ async fn a_page_of_another_process_is_found() {
 	std::fs::remove_dir_all(directory).unwrap();
 }
 
+/// A client that asks an object something because of an event does not read events meanwhile.
+async fn a_call_is_answered_while_many_events_wait() {
+	const EVENTS: usize = 5000;
+	set_session_accessibility(true).await.unwrap();
+	let reader = AccessibilityConnection::new().await.unwrap();
+	reader.register_event::<StateChangedEvent>().await.unwrap();
+	let sender = AccessibilityConnection::new().await.unwrap();
+	let mut events = std::pin::pin!(reader.event_stream());
+	for _ in 0..EVENTS {
+		sender.send_event(StateChangedEvent::default()).await.unwrap();
+	}
+	let root = reader.root_accessible_on_registry().await.unwrap();
+	let answer = async { Some(root.get_children().await.is_ok()) };
+	assert_eq!(future::or(answer, in_seconds(10)).await, Some(true));
+	let mut read = 0;
+	while read < EVENTS {
+		let next = future::or(events.next(), in_seconds(10)).await;
+		let Ok(Event::Object(ObjectEvents::StateChanged(event))) = next.expect("all events") else {
+			continue;
+		};
+		// Those of other tests come in between.
+		if Some(event.item.name_as_str().unwrap()) == sender.connection().unique_name().map(|n| n.as_str()) {
+			read += 1;
+		}
+	}
+}
+
+async fn in_seconds<T>(seconds: u64) -> Option<T> {
+	let (sender, receiver) = std::sync::mpsc::channel::<std::task::Waker>();
+	let start = Instant::now();
+	std::thread::spawn(move || {
+		std::thread::sleep(Duration::from_secs(seconds));
+		receiver.try_iter().for_each(std::task::Waker::wake);
+	});
+	future::poll_fn(|cx| {
+		if start.elapsed() >= Duration::from_secs(seconds) {
+			return std::task::Poll::Ready(None);
+		}
+		let _ = sender.send(cx.waker().clone());
+		std::task::Poll::Pending
+	})
+	.await
+}
+
 fn on_every_runtime<F: Future<Output = ()>>(test: impl Fn() -> F) {
 	future::block_on(test());
 	#[cfg(feature = "tokio")]
@@ -391,4 +435,10 @@ fn a_plug_learns_who_embeds_it() {
 #[ignore = "needs at-spi2-core and its own session bus"]
 fn well_known_names_lead_to_the_page_of_another_process() {
 	on_every_runtime(a_page_of_another_process_is_found);
+}
+
+#[test]
+#[ignore = "needs a session bus with at-spi2-core"]
+fn calls_are_answered_while_events_wait() {
+	on_every_runtime(a_call_is_answered_while_many_events_wait);
 }

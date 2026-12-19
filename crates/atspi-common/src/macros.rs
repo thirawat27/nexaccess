@@ -1186,3 +1186,75 @@ macro_rules! impl_event_type_properties_for_event {
 		}
 	};
 }
+
+/// Serde for an enum that goes over the bus as a number, for which `#[serde(remote = "Self")]` has
+/// derived the functions. A number that is newer than the enum is read as `$unknown`: an error
+/// would take everything that came with it along, such as all objects in the cache of an
+/// application. Serde's own `other` only does that for the last variant.
+macro_rules! impl_serde_with_unknown_numbers {
+	($type:ident, $unknown:expr) => {
+		impl serde::Serialize for $type {
+			fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+				$type::serialize(self, serializer)
+			}
+		}
+
+		impl<'de> serde::Deserialize<'de> for $type {
+			fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+				use serde::de::{
+					value::{StrDeserializer, U32Deserializer},
+					EnumAccess, Error, VariantAccess, Visitor,
+				};
+
+				struct Variant($type);
+
+				impl<'de> serde::Deserialize<'de> for Variant {
+					fn deserialize<D: serde::Deserializer<'de>>(
+						deserializer: D,
+					) -> Result<Self, D::Error> {
+						deserializer.deserialize_identifier(VariantVisitor)
+					}
+				}
+
+				struct VariantVisitor;
+
+				impl Visitor<'_> for VariantVisitor {
+					type Value = Variant;
+
+					fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+						formatter.write_str(concat!("a ", stringify!($type)))
+					}
+
+					fn visit_u64<E: Error>(self, number: u64) -> Result<Variant, E> {
+						let known = u32::try_from(number)
+							.ok()
+							.and_then(|number| $type::deserialize(U32Deserializer::<E>::new(number)).ok());
+						Ok(Variant(known.unwrap_or($unknown)))
+					}
+
+					fn visit_str<E: Error>(self, name: &str) -> Result<Variant, E> {
+						$type::deserialize(StrDeserializer::<E>::new(name)).map(Variant)
+					}
+				}
+
+				struct EnumVisitor;
+
+				impl<'de> Visitor<'de> for EnumVisitor {
+					type Value = $type;
+
+					fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+						formatter.write_str(concat!("a ", stringify!($type)))
+					}
+
+					fn visit_enum<A: EnumAccess<'de>>(self, data: A) -> Result<$type, A::Error> {
+						let (Variant(value), variant) = data.variant()?;
+						variant.unit_variant()?;
+						Ok(value)
+					}
+				}
+
+				deserializer.deserialize_enum(stringify!($type), &[], EnumVisitor)
+			}
+		}
+	};
+}

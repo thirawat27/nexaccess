@@ -23,7 +23,6 @@ mod node_attributes;
 mod paragraphs;
 mod rect;
 mod relations;
-mod sentences;
 #[cfg(feature = "simplified-api")]
 pub mod simplified;
 mod table;

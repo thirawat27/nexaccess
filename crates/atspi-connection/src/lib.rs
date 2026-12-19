@@ -29,6 +29,8 @@ use atspi_proxies::{
 
 #[cfg(feature = "wrappers")]
 use futures_lite::stream::{Stream, StreamExt};
+#[cfg(feature = "wrappers")]
+use std::num::NonZeroUsize;
 use std::ops::Deref;
 use zbus::{
 	fdo::DBusProxy,
@@ -40,6 +42,12 @@ use zbus::{message::Type as MessageType, MessageStream};
 
 #[cfg(feature = "p2p")]
 use crate::p2p::Peers;
+
+/// How many messages can wait for whoever reads the events. Once that many do, the connection reads
+/// nothing more, not even the answer to a call. With the 64 that are the default of zbus, a client
+/// that calls something because of an event would wait forever if 64 others came in meanwhile.
+#[cfg(feature = "wrappers")]
+const MAX_QUEUED: NonZeroUsize = NonZeroUsize::new(1 << 20).unwrap();
 
 /// A connection to the at-spi bus
 #[derive(Clone, Debug)]
@@ -120,6 +128,9 @@ impl AccessibilityConnection {
 	///
 	/// Monitor this stream to be notified and receive events on the a11y bus.
 	///
+	/// Events that come in while you do something else wait for you, about a million of them. Drop
+	/// the stream when you no longer read it: after that many, calls get no answer.
+	///
 	/// # Example
 	/// Basic use:
 	///
@@ -152,7 +163,9 @@ impl AccessibilityConnection {
 	/// ```
 	#[cfg(feature = "wrappers")]
 	pub fn event_stream(&self) -> impl Stream<Item = Result<Event, AtspiError>> {
-		MessageStream::from(self.registry.inner().connection()).filter_map(|res| {
+		let mut messages = MessageStream::from(self.registry.inner().connection());
+		messages.set_max_queued(MAX_QUEUED);
+		messages.filter_map(|res| {
 			let msg = match res {
 				Ok(m) => m,
 				Err(e) => return Some(Err(e.into())),

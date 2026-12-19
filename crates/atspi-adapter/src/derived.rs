@@ -16,6 +16,7 @@ use std::{
 use crate::{
     context::Context,
     filters::filtered_children,
+    paragraphs::Paragraphs,
     relations::{ReverseRelations, find_reverse_relations},
     table::TableModel,
 };
@@ -53,6 +54,7 @@ pub(crate) struct Derived {
     tables: HashMap<FullNodeId, Arc<TableModel>>,
     links: HashMap<FullNodeId, Arc<Links>>,
     children: HashMap<FullNodeId, Arc<Children>>,
+    paragraphs: HashMap<FullNodeId, Arc<Paragraphs>>,
     /// Kept by updates that change no relation, because a screen reader asks for the relations
     /// of the focus after nearly every update, and finding them takes a walk over the tree.
     reverse_relations: Option<Arc<ReverseRelations>>,
@@ -86,6 +88,15 @@ impl Context {
             .entry(text.id())
             .or_insert_with(|| Arc::new(find()));
         Arc::clone(links)
+    }
+
+    pub(crate) fn paragraphs(&self, text: &NodeRef<'_>) -> Arc<Paragraphs> {
+        let mut derived = self.derived.lock().unwrap();
+        let paragraphs = derived
+            .paragraphs
+            .entry(text.id())
+            .or_insert_with(|| Arc::new(Paragraphs::new(text)));
+        Arc::clone(paragraphs)
     }
 
     pub(crate) fn reverse_relations(&self, state: &TreeState) -> Arc<ReverseRelations> {

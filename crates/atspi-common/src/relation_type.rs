@@ -5,8 +5,10 @@ use zbus::Type;
 
 /// Describes a relationship between one object and another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, Hash)]
+#[serde(remote = "Self")]
 pub enum RelationType {
 	/// Not a meaningful relationship; clients should not normally encounter this value.
+	/// Also what a relation is read as that is newer than this list.
 	Null = 0,
 
 	/// Object is a label for one or more other objects.
@@ -120,4 +122,19 @@ pub enum RelationType {
 	/// in the target object(s).
 	/// Included in upstream [AT-SPI2-CORE](https://gitlab.gnome.org/GNOME/at-spi2-core) since 2.26.
 	ErrorFor,
+}
+
+impl_serde_with_unknown_numbers!(RelationType, RelationType::Null);
+
+#[cfg(test)]
+mod tests {
+	use super::RelationType;
+	use zbus::{wire::serialized::Context, wire::to_bytes, wire::LE};
+
+	#[test]
+	fn a_relation_that_is_not_known_does_not_hide_the_others() {
+		let encoded = to_bytes(Context::new(LE, 0), &vec![2u32, 1000]).unwrap();
+		let (decoded, _) = encoded.deserialize::<Vec<RelationType>>().unwrap();
+		assert_eq!(decoded, [RelationType::LabelledBy, RelationType::Null]);
+	}
 }

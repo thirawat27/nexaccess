@@ -6,6 +6,7 @@ use zbus::Type;
 use crate::AtspiError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, Hash)]
+#[serde(remote = "Self")]
 /// An accessible object role.
 ///
 /// To think of it in terms of HTML, any semantic element likely has a corollary in this enum.
@@ -15,6 +16,7 @@ use crate::AtspiError;
 #[repr(u32)]
 pub enum Role {
 	/// A role indicating an error condition, such as uninitialized Role data, or an error deserializing.
+	/// Also what a role is read as that is newer than this list.
 	Invalid,
 	/// Object is a label indicating the keyboard accelerators for the parent.
 	AcceleratorLabel,
@@ -329,6 +331,8 @@ pub enum Role {
 	/// An on/off switch.
 	Switch,
 }
+
+impl_serde_with_unknown_numbers!(Role, Role::Invalid);
 
 impl TryFrom<u32> for Role {
 	type Error = AtspiError;
@@ -656,5 +660,12 @@ pub mod tests {
 				from_role as u32
 			);
 		}
+	}
+
+	#[test]
+	fn a_role_that_is_not_known_is_invalid() {
+		let encoded = to_bytes(Context::new(LE, 0), &(HIGHEST_ROLE_VALUE + 1)).unwrap();
+		assert_eq!(encoded.deserialize::<Role>().unwrap().0, Role::Invalid);
+		assert!(Role::try_from(HIGHEST_ROLE_VALUE + 1).is_err());
 	}
 }

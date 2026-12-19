@@ -4,12 +4,27 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
-## nexaccess-atspi-proxies 0.5.1 - 2026-12-19
+## nexaccess-atspi 0.5.1 - 2026-12-19
 
-`nexaccess-atspi-proxies` 0.5.1. The other packages are unchanged and take it as it is, through
-`cargo update`. Nothing in the API is changed. Times are medians on a real accessibility bus.
+`nexaccess-atspi` 0.5.1, which brings `nexaccess-atspi-common` 0.4.1, `nexaccess-atspi-proxies`
+0.5.1 and `nexaccess-atspi-connection` 0.4.1, and `nexaccess-atspi-adapter` 0.6.1. The adapters
+`nexaccess-unix` and `nexaccess-macos` are unchanged; `cargo update` gives an application the new
+versions of the others. Nothing in the API is changed. Times are medians.
+
+### Fixed
+- `nexaccess-atspi-connection`: with more than 64 messages waiting in `event_stream`, every call on
+  the connection waited forever, because its answer was behind them. A client that asks an object
+  for its name because of an event ran into this when many events came at once. Now about a million
+  can wait, and with 20 000 waiting a call is answered in 0.4 ms.
+- `nexaccess-atspi-common`: an interface that is not in `Interface`, or a number that is not in
+  `Role` or `RelationType`, no longer makes everything that came with it unreadable, such as all
+  interfaces of an object or the whole cache of an application. Such an interface is left out, the
+  role is `Role::Invalid` and the relation `RelationType::Null`.
 
 ### Changed
+- `nexaccess-atspi-adapter`: reading a text of 10 000 lines by paragraph takes less than 0.001 ms
+  for each instead of 4.8 ms, and by sentence 0.001 ms instead of 6.6 ms. The first one after a
+  change of the text takes 1 ms.
 - `search::Search` asks up to 64 objects at the same time where it goes through them itself. All
   headings among 2 041 objects take 85 ms instead of 1 200 ms, the next one, 50 objects away,
   8.6 ms instead of 31 ms, and the previous one 6 ms instead of 31 ms. With a limit it starts with

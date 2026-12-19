@@ -9,7 +9,7 @@ use accesskit::{Point, Rect, ScrollHint};
 use accesskit_consumer::{NodeRef, TextPosition, TextRange};
 use atspi_common::{CoordType, Granularity, ScrollType};
 
-use crate::{Error, paragraphs::paragraph_around, sentences::sentence_around};
+use crate::Error;
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct WindowBounds {
@@ -66,23 +66,18 @@ pub(crate) fn text_position_from_offset<'a>(
     node.text_position_from_global_usv_index(index)
 }
 
+/// For paragraphs and sentences there is [`Paragraphs`](crate::paragraphs::Paragraphs).
 pub(crate) fn text_range_from_offset<'a>(
     node: &'a NodeRef,
     offset: i32,
     granularity: Granularity,
 ) -> Result<TextRange<'a>, Error> {
     let start_offset = text_position_from_offset(node, offset).ok_or(Error::IndexOutOfRange)?;
-    if granularity == Granularity::Sentence {
-        return sentence_around(node, start_offset).ok_or(Error::IndexOutOfRange);
-    }
-    if granularity == Granularity::Paragraph {
-        return paragraph_around(node, start_offset).ok_or(Error::IndexOutOfRange);
-    }
     let start = match granularity {
         Granularity::Char => start_offset,
         Granularity::Line if start_offset.is_line_start() => start_offset,
         Granularity::Line => start_offset.backward_to_line_start(),
-        Granularity::Paragraph | Granularity::Sentence => unreachable!("handled above"),
+        Granularity::Paragraph | Granularity::Sentence => unreachable!("not found by position"),
         Granularity::Word if start_offset.is_word_start() => start_offset,
         Granularity::Word => start_offset.backward_to_word_start(),
     };
@@ -90,7 +85,7 @@ pub(crate) fn text_range_from_offset<'a>(
         Granularity::Char if start_offset.is_document_end() => start_offset,
         Granularity::Char => start.forward_to_character_end(),
         Granularity::Line => start.forward_to_line_end(),
-        Granularity::Paragraph | Granularity::Sentence => unreachable!("handled above"),
+        Granularity::Paragraph | Granularity::Sentence => unreachable!("not found by position"),
         Granularity::Word => start.forward_to_word_end(),
     };
     let mut range = start.to_degenerate_range();

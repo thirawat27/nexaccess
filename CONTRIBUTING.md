@@ -113,6 +113,8 @@ Tried already, and not worth it:
 - Waking only the call that got its answer in `Search`, instead of polling all 64 of them: no
   difference (115 to 124 ms against 116 to 125 ms). The time goes into the calls themselves.
 - Asking 128 objects at the same time instead of 64: no difference. 16 and 32 are slower.
+- Comparing a text before and after typing in blocks of bytes instead of by character: no
+  difference in 10 000 lines, where it varies between 4 and 12 ms.
 - Reading events: 0.33 us for one, so there is nothing to win.
 - Registering objects on the bus: 20 401 of them are there 116 ms after the program starts. Asking
   for the introspection data of all of them meanwhile makes it look like 800 ms.
@@ -129,7 +131,7 @@ Tried already, and not worth it:
    `git tag nexaccess-unix-v0.3.8 && git push origin nexaccess-unix-v0.3.8`. Each adapter has its
    own versions and tags, `nexaccess-unix-v...` and `nexaccess-macos-v...`; if both are released,
    push a tag for each. If neither changed, use the package that did, as in
-   `nexaccess-atspi-proxies-v0.5.1`, and put its name in the heading in `CHANGELOG.md`.
+   `nexaccess-atspi-v0.5.1`, and put its name in the heading in `CHANGELOG.md`.
    The `CHANGELOG.md` and `NOTICE.md` of `nexaccess-macos` are those in `crates/macos`; the ones
    at the root are not copied into it.
 

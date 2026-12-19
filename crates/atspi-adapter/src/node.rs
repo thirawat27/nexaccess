@@ -1486,7 +1486,25 @@ impl PlatformNode {
         offset: i32,
         granularity: Granularity,
     ) -> Result<(String, i32, i32)> {
-        self.resolve_for_text(|node| {
+        self.resolve_for_text_with_context(|node, _, context| {
+            if let Granularity::Paragraph | Granularity::Sentence = granularity {
+                let paragraphs = context.paragraphs(&node);
+                let mut offset = usize::try_from(offset).map_err(|_| Error::IndexOutOfRange)?;
+                if offset > paragraphs.length() {
+                    return Err(Error::IndexOutOfRange);
+                }
+                // The end of the text belongs to the last paragraph, unless it is on a new line.
+                if offset == paragraphs.length() && !node.document_range().end().is_line_start() {
+                    offset = offset.saturating_sub(1);
+                }
+                let (text, range) = if granularity == Granularity::Paragraph {
+                    paragraphs.paragraph(offset)
+                } else {
+                    paragraphs.sentence(offset)
+                };
+                let to_i32 = |index: usize| index.try_into().map_err(|_| Error::TooManyCharacters);
+                return Ok((text.to_owned(), to_i32(range.start)?, to_i32(range.end)?));
+            }
             let range = text_range_from_offset(&node, offset, granularity)?;
             let text = range.text();
             let start = range

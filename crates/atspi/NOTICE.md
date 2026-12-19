@@ -62,6 +62,7 @@ All packages
 - An `ObjectRef` can have a well-known name, and `AtspiError` gives the error behind it.
 - New file `role_set.rs`: `RoleSet` from https://github.com/odilia-app/atspi/pull/358.
 - `Role::Switch` (130, at-spi2-core 2.56), as in https://github.com/odilia-app/atspi/pull/356.
+- Interfaces, roles and relations that are not known do not make what they came with unreadable.
 
 `nexaccess-atspi-proxies`
 - zbus 6 with the `proxy` feature instead of zbus 5 with `async-io`.
@@ -87,6 +88,7 @@ All packages
   connection, an application that does not answer is left out, and a well-known name that goes
   away no longer takes the other peers with it.
 - `remove_match_rule` removes the rule; upstream it added it again.
+- Calls are answered while many events wait in `event_stream`.
 
 `nexaccess-atspi-adapter`
 - `zvariant` 5 → `zbus` 6 wire types; depends on `nexaccess-atspi-common`.
@@ -98,10 +100,11 @@ All packages
   `relations.rs` and `table.rs`: what the Table, TableCell and Collection interfaces answer,
   relations in both directions, all actions, more states and attributes, locale, and inserting and
   deleting text. `node.rs`, `adapter.rs` and `context.rs` call them.
-- New files `hypertext.rs`, `multi_selection.rs` and `sentences.rs`: links in text, selecting all
-  items, rows or columns, and text by sentence (with `unicode-segmentation`).
-- New file `paragraphs.rs`: text by paragraph, which no longer uses the search of
-  `accesskit_consumer` that does not end if it meets a text run without text.
+- New files `hypertext.rs` and `multi_selection.rs`: links in text, and selecting all items, rows
+  or columns.
+- New file `paragraphs.rs`: text by sentence (with `unicode-segmentation`) and by paragraph, which
+  no longer uses the search of `accesskit_consumer` that does not end if it meets a text run
+  without text.
 - `TextAttributesChanged` events, from AccessKit commit `c186b6f`; `text_attributes.rs` is that
   of the commit, with the neighbours of a text run found through the public API of
   `accesskit_consumer` 0.39. `phf` is no longer needed.

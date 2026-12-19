@@ -143,6 +143,31 @@ impl Default for InterfaceSet {
 	}
 }
 
+/// An interface, or `None` for one that has no [`Interface`]. An application may have some of its
+/// own, which says nothing against those that are known.
+struct Known(Option<Interface>);
+
+impl<'de> Deserialize<'de> for Known {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		struct KnownVisitor;
+
+		impl Visitor<'_> for KnownVisitor {
+			type Value = Known;
+
+			fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+				formatter.write_str("the name of an interface")
+			}
+
+			fn visit_str<E: de::Error>(self, name: &str) -> Result<Known, E> {
+				let name = de::value::StrDeserializer::<E>::new(name);
+				Ok(Known(Interface::deserialize(name).ok()))
+			}
+		}
+
+		deserializer.deserialize_str(KnownVisitor)
+	}
+}
+
 impl<'de> de::Deserialize<'de> for InterfaceSet {
 	fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
 	where
@@ -161,10 +186,8 @@ impl<'de> de::Deserialize<'de> for InterfaceSet {
 			where
 				D: Deserializer<'de>,
 			{
-				match <Vec<Interface> as Deserialize>::deserialize(deserializer) {
-					Ok(interfaces) => Ok(InterfaceSet(BitFlags::from_iter(interfaces))),
-					Err(e) => Err(e),
-				}
+				let interfaces = <Vec<Known> as Deserialize>::deserialize(deserializer)?;
+				Ok(InterfaceSet(interfaces.into_iter().filter_map(|known| known.0).collect()))
 			}
 		}
 
@@ -285,6 +308,14 @@ mod tests {
 		let encoded = to_bytes(ctxt, &object).unwrap();
 		let (decoded, _) = encoded.deserialize::<InterfaceSet>().unwrap();
 		assert_eq!(object, decoded);
+	}
+
+	#[test]
+	fn interfaces_that_are_not_known_are_left_out() {
+		let names = vec!["org.a11y.atspi.Accessible", "org.example.New", "org.a11y.atspi.Text"];
+		let encoded = to_bytes(Context::new(LE, 0), &names).unwrap();
+		let (decoded, _) = encoded.deserialize::<InterfaceSet>().unwrap();
+		assert_eq!(decoded, InterfaceSet::new(Interface::Accessible | Interface::Text));
 	}
 
 	// The order of appearance of the interfaces is equal to the order in the enum.
