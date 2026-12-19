@@ -3,7 +3,7 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 //
-// Modified for nexaccess in 2026 (locale; forked from accesskit_unix 0.24.2). See NOTICE.md.
+// Modified for nexaccess in 2026 (locale, help text; forked from accesskit_unix 0.24.2). See NOTICE.md.
 
 use std::{
     collections::HashMap,
@@ -71,6 +71,12 @@ impl NodeAccessibleInterface {
     #[zbus(property)]
     fn accessible_id(&self) -> fdo::Result<String> {
         self.node.accessible_id().map_err(self.map_error())
+    }
+
+    /// AccessKit has no help text. Without the property, Odilia reads none of the object.
+    #[zbus(property)]
+    fn help_text(&self) -> &str {
+        ""
     }
 
     fn get_child_at_index(&self, index: i32) -> fdo::Result<(OwnedObjectAddress,)> {
@@ -202,6 +208,12 @@ impl RootAccessibleInterface {
         ""
     }
 
+    /// AccessKit has no help text. Without the property, Odilia reads none of the object.
+    #[zbus(property)]
+    fn help_text(&self) -> &str {
+        ""
+    }
+
     fn get_child_at_index(&self, index: i32) -> fdo::Result<(OwnedObjectAddress,)> {
         let index = index
             .try_into()
@@ -234,8 +246,16 @@ impl RootAccessibleInterface {
         self.root.role()
     }
 
+    fn get_localized_role_name(&self) -> &str {
+        ""
+    }
+
     fn get_state(&self) -> StateSet {
         self.root.state()
+    }
+
+    fn get_attributes(&self) -> HashMap<&str, String> {
+        HashMap::new()
     }
 
     fn get_application(&self) -> (OwnedObjectAddress,) {

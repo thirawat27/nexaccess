@@ -4,6 +4,20 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## nexaccess-unix 0.3.9 - 2026-12-19
+
+`nexaccess-unix` 0.3.9. The other packages are unchanged; `cargo update` gives an application the
+new version. Nothing in the API is changed.
+
+### Fixed
+- Odilia reads applications that use `nexaccess-unix`. They had no `HelpText`, and Odilia skips an
+  object if it cannot read that property. It is empty, as AccessKit has no help text.
+
+### Added
+- What else screen readers ask for and got an error: `GetPosition` and `GetSize` of Component,
+  `GetCharacterAtOffset` and `GetDefaultAttributeSet` of Text, and `GetAttributes` and
+  `GetLocalizedRoleName` of the application itself.
+
 ## nexaccess-atspi 0.5.3 - 2026-12-19
 
 `nexaccess-atspi` 0.5.3, which brings `nexaccess-atspi-connection` 0.4.3. The other packages are

@@ -16,15 +16,16 @@
 
 use accesskit::{
     Action, ActionData, ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, Node, NodeId,
-    Role, TreeId, TreeInfo, TreeUpdate,
+    Rect, Role, TreeId, TreeInfo, TreeUpdate,
 };
 use atspi::{
-    Granularity, MatchType, ObjectMatchRule, Role as AtspiRole, SortOrder, TreeTraversalType,
+    CoordType, Granularity, MatchType, ObjectMatchRule, Role as AtspiRole, SortOrder, TreeTraversalType,
     proxy::{
         accessible::AccessibleProxy,
         action::ActionProxy,
         bus::{BusProxy, StatusProxy},
         collection::CollectionProxy,
+        component::ComponentProxy,
         editable_text::EditableTextProxy,
         hyperlink::HyperlinkProxy,
         hypertext::HypertextProxy,
@@ -426,6 +427,7 @@ impl ActivationHandler for Text {
         link.set_url("https://example.org/");
         let mut input = node(Role::TextInput, &[20]);
         input.add_action(Action::SetValue);
+        input.set_bounds(Rect::new(10.0, 20.0, 110.0, 50.0));
         let nodes = [
             (0, window),
             (1, node(Role::Label, &[10, 3])),
@@ -534,5 +536,75 @@ fn links_sentences_and_the_clipboard_work_over_the_bus() {
         assert_eq!(clipboard.0.lock().unwrap().as_deref(), Some("cut "));
         assert!(editable.paste_text(6).await.unwrap());
         assert_eq!(*values.0.lock().unwrap(), ["me", "cut mecut "]);
+    });
+}
+
+/// What Odilia and Orca ask every object for. Odilia skips an object if one answer is an error.
+#[test]
+#[ignore = "needs at-spi2-core and its own session bus"]
+fn every_object_answers_what_screen_readers_ask() {
+    let _guard = ONE_AT_A_TIME.lock();
+    block_on(async {
+        let conn = connect().await;
+        let _adapter = Adapter::new(Text, Values::default(), Handler);
+        let window = window(&conn, "Text window").await;
+        let nodes = wait_for("the window's children", || async {
+            children(&conn, &window).await.ok().filter(|c| c.len() == 2)
+        })
+        .await;
+        let application = (window.0.clone(), ROOT.try_into().unwrap());
+
+        for (bus_name, path) in [&application, &window, &nodes[0], &nodes[1]] {
+            let object = AccessibleProxy::builder(&conn)
+                .destination(bus_name.as_str())
+                .path(path.as_str())
+                .build()
+                .await
+                .unwrap();
+            assert_eq!(object.help_text().await.unwrap(), "", "{path}");
+            assert_eq!(object.description().await.unwrap(), "", "{path}");
+            assert!(object.get_attributes().await.is_ok(), "{path}");
+            assert_eq!(object.get_localized_role_name().await.unwrap(), "");
+        }
+
+        let component = async |(bus_name, path): &ObjectRef| {
+            ComponentProxy::builder(&conn)
+                .destination(bus_name.clone())
+                .path(path.clone())
+                .build()
+                .await
+                .unwrap()
+        };
+        let input = component(&nodes[1]).await;
+        let extents = input.get_extents(CoordType::Window).await.unwrap();
+        assert_eq!(extents, (10, 20, 100, 30));
+        let position = input.get_position(CoordType::Window).await.unwrap();
+        assert_eq!(position, (10, 20));
+        assert_eq!(input.get_size().await.unwrap(), (100, 30));
+        // The window has no bounds, and all of them say so in the same way.
+        let window = component(&window).await;
+        let extents = window.get_extents(CoordType::Window).await.unwrap();
+        let position = window.get_position(CoordType::Window).await.unwrap();
+        let size = window.get_size().await.unwrap();
+        assert_eq!(extents, (-1, -1, -1, -1));
+        assert_eq!((position, size), ((-1, -1), (-1, -1)));
+
+        let text = TextProxy::builder(&conn)
+            .destination(nodes[1].0.as_str())
+            .path(nodes[1].1.as_str())
+            .build()
+            .await
+            .unwrap();
+        for (offset, character) in "cut me".char_indices() {
+            let found = text.get_character_at_offset(offset as i32).await.unwrap();
+            assert_eq!(found, character as i32);
+        }
+        assert_eq!(text.get_character_at_offset(6).await.unwrap(), 0, "the end");
+        assert!(text.get_character_at_offset(7).await.is_err());
+        assert!(text.get_character_at_offset(-1).await.is_err());
+        assert_eq!(
+            text.get_default_attribute_set().await.unwrap(),
+            text.get_default_attributes().await.unwrap()
+        );
     });
 }

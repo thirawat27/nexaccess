@@ -114,8 +114,8 @@ All packages
 
 `nexaccess-unix`
 - New files `collection.rs`, `table.rs` and `table_cell.rs` under `src/atspi/interfaces`: the
-  D-Bus side of those interfaces. Key bindings, locale, and inserting and deleting text in the
-  existing ones.
+  D-Bus side of those interfaces. Key bindings, locale, help text, position and size, single
+  characters, and inserting and deleting text in the existing ones.
 - New files `clipboard.rs` (`set_clipboard`, for the clipboard methods of EditableText) and
   `src/atspi/interfaces/hypertext.rs`.
 - Same public API otherwise, and same features (`async-io`, the default, and `tokio`) as `accesskit_unix` 0.24.2.

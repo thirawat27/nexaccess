@@ -2,6 +2,8 @@
 // Licensed under the Apache License, Version 2.0 (found in
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
+//
+// Modified for nexaccess in 2026 (position and size; forked from accesskit_unix 0.24.2). See NOTICE.md.
 
 use accesskit_atspi_common::{PlatformNode, Rect};
 use atspi::{CoordType, Layer, ScrollType};
@@ -53,6 +55,20 @@ impl ComponentInterface {
         self.node
             .extents(coord_type)
             .map(|rect| (rect,))
+            .map_err(self.map_error())
+    }
+
+    fn get_position(&self, coord_type: CoordType) -> fdo::Result<(i32, i32)> {
+        self.node
+            .extents(coord_type)
+            .map(|rect| (rect.x, rect.y))
+            .map_err(self.map_error())
+    }
+
+    fn get_size(&self) -> fdo::Result<(i32, i32)> {
+        self.node
+            .extents(CoordType::Window)
+            .map(|rect| (rect.width, rect.height))
             .map_err(self.map_error())
     }
 

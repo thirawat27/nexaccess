@@ -2,6 +2,9 @@
 // Licensed under the Apache License, Version 2.0 (found in
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
+//
+// Modified for nexaccess in 2026 (single characters, GetDefaultAttributeSet; forked from
+// accesskit_unix 0.24.2). See NOTICE.md.
 
 use accesskit_atspi_common::{PlatformNode, Rect};
 use atspi::{CoordType, Granularity, ScrollType};
@@ -44,6 +47,14 @@ impl TextInterface {
             .map_err(self.map_error())
     }
 
+    /// The Unicode number of the character, or 0 at the end of the text, as in GTK.
+    fn get_character_at_offset(&self, offset: i32) -> fdo::Result<i32> {
+        self.node
+            .string_at_offset(offset, Granularity::Char)
+            .map(|(text, _, _)| text.chars().next().map_or(0, |c| u32::from(c) as i32))
+            .map_err(self.map_error())
+    }
+
     fn get_text(&self, start_offset: i32, end_offset: i32) -> fdo::Result<String> {
         self.node
             .text(start_offset, end_offset)
@@ -71,6 +82,11 @@ impl TextInterface {
         self.node
             .default_text_attributes()
             .map_err(self.map_error())
+    }
+
+    /// The older name of `GetDefaultAttributes`.
+    fn get_default_attribute_set(&self) -> fdo::Result<HashMap<&'static str, String>> {
+        self.get_default_attributes()
     }
 
     fn get_character_extents(&self, offset: i32, coord_type: CoordType) -> fdo::Result<Rect> {
