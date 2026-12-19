@@ -39,6 +39,9 @@ jobs:
         with:
           save-if: ${{ github.event_name != 'pull_request' }}
 
+      - name: The versions in the documents
+        run: python3 .github/release.py check
+
       - name: Test
         run: cargo test --workspace
 

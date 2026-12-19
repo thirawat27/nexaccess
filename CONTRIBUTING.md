@@ -103,24 +103,24 @@ Roughly in order of how much they help VoiceOver users:
   `AXLinkedUIElements` and `AXDetailsElements` attributes.
 - **Text editing**: insert and delete through `setAccessibilityValue:`.
 - **Live regions**: `AXARIALive`, `AXARIAAtomic` and announcements for updates.
-- **objc2 0.6**: upstream uses objc2 0.5 and objc2-app-kit 0.2. Moving to 0.6 / 0.3 removes the
-  `downcast_ref` copy in `node.rs`, but touches every `declare_class!`; do it in its own change.
 
 ## Releasing
 
 1. Raise the version of each package that changed, in its `Cargo.toml` and where others depend on
    it, and update `CHANGELOG.md`, `NOTICE.md` (copy both to the packages) and the versions in the
-   READMEs.
+   READMEs. The entry in `CHANGELOG.md` says `unreleased` until the release, then the date, and the
+   `tag` in the READMEs changes with it.
 2. Merge that to `main`.
-3. Tag it with the new version and push the tag: `git tag v0.4.0 && git push origin v0.4.0`. One
-   tag for the whole repository; it must be the version of `nexaccess-unix` or of
-   `nexaccess-macos`, whichever is released (the higher if both are). Give a package that is
-   released alone the next version of the project, so that tags never repeat.
+3. Check it with `python3 .github/release.py check v0.6.0`, then tag it with the new version and
+   push the tag: `git tag v0.6.0 && git push origin v0.6.0`. One tag for the whole repository; it
+   must be the version of `nexaccess-unix` or of `nexaccess-macos`, whichever is released (the
+   higher if both are), and higher than every tag before it, also when that skips versions of the
+   package: after v0.5.0 of `nexaccess-macos`, `nexaccess-unix` goes from 0.3.7 to 0.5.1 or 0.6.0.
    The `CHANGELOG.md` and `NOTICE.md` of `nexaccess-macos` are those in `crates/macos`; the ones
    at the root are not copied into it.
 
 The release workflow then runs CI and publishes to crates.io every package whose version is not
-there yet. It needs the repository secret `CARGO_REGISTRY_TOKEN`. Started by hand, it does all of
+there yet, and makes the GitHub release from `CHANGELOG.md`. It needs the repository secret `CARGO_REGISTRY_TOKEN`. Started by hand, it does all of
 this except publishing. If it fails halfway, run it again: it continues with what is missing.
 
 ## Licence of contributions

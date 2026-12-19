@@ -2,7 +2,7 @@ name: Release
 
 # Publishes to crates.io when a tag such as v0.4.0 is pushed. The tag names the version of
 # nexaccess-unix or of nexaccess-macos; every package whose version is not on crates.io yet is
-# published with it.
+# published with it. Then makes the GitHub release, with the entry of CHANGELOG.md as its text.
 # Needs the repository secret CARGO_REGISTRY_TOKEN. Run by hand, it does everything but publish.
 on:
   push:
@@ -46,6 +46,10 @@ jobs:
           if ! git merge-base --is-ancestor HEAD origin/main; then
             echo "::error::$GITHUB_REF_NAME is not on main"; exit 1
           fi
+
+      - name: The documents are ready and the version is higher than any before it
+        if: github.event_name == 'push'
+        run: python3 .github/release.py check "$GITHUB_REF_NAME"
 
       - name: The token is there
         if: github.event_name == 'push'
@@ -97,3 +101,25 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: cargo publish --locked --no-verify $PACKAGES
+
+  release:
+    name: Make the GitHub release
+    needs: publish
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Make it, unless it is there already
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 .github/release.py notes "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "nexaccess ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
