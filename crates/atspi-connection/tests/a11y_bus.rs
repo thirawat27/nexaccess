@@ -191,7 +191,8 @@ async fn names_change_while_an_application_is_reached() {
 	})
 	.await;
 	let kept = BusName::try_from(kept).unwrap();
-	let peer = a11y.get_peer(&kept).expect("the name is known");
+	wait_for("the name to be known", || a11y.get_peer(&kept).is_some()).await;
+	let peer = a11y.get_peer(&kept).unwrap();
 	assert_eq!(peer.unique_name().as_str(), slow_name.as_str());
 	assert!(a11y.get_peer(&BusName::try_from(given_up).unwrap()).is_none());
 	std::fs::remove_dir_all(directory).unwrap();
@@ -242,15 +243,20 @@ async fn atspi_bus(session: &Connection) -> zbus::Proxy<'_> {
 		.unwrap()
 }
 
-/// Waits a moment for a state change, and says which it was.
+/// Waits a moment for a state change from `sender`, and says which it was. Those of other tests come
+/// in between.
 async fn next_change(
 	events: &mut (impl StreamExt<Item = Result<Event, nexaccess_atspi_connection::common::AtspiError>>
 	          + Unpin),
+	sender: &AccessibilityConnection,
 ) -> Option<State> {
+	let sender = sender.connection().unique_name().unwrap().as_str();
 	let next = async {
 		loop {
 			if let Some(Ok(Event::Object(ObjectEvents::StateChanged(event)))) = events.next().await {
-				return Some(event.state);
+				if event.item.name_as_str() == Some(sender) {
+					return Some(event.state);
+				}
 			}
 		}
 	};
@@ -284,11 +290,11 @@ async fn events_start_and_stop() {
 
 	receiver.register_event::<StateChangedEvent>().await.unwrap();
 	sender.send_event(event(State::Busy)).await.unwrap();
-	assert_eq!(next_change(&mut events).await, Some(State::Busy));
+	assert_eq!(next_change(&mut events, &sender).await, Some(State::Busy));
 
 	receiver.deregister_event::<StateChangedEvent>().await.unwrap();
 	sender.send_event(event(State::Focused)).await.unwrap();
-	assert_eq!(next_change(&mut events).await, None, "deregistered, so nothing should arrive");
+	assert_eq!(next_change(&mut events, &sender).await, None, "deregistered, so nothing should arrive");
 }
 
 struct Plug(std::sync::mpsc::Sender<String>);
@@ -303,12 +309,17 @@ impl Plug {
 async fn a_socket_embeds_a_plug() {
 	set_session_accessibility(true).await.unwrap();
 	let socket = AccessibilityConnection::new().await.unwrap();
-	let plug = AccessibilityConnection::new().await.unwrap();
+	let bus: String = {
+		let session = Connection::session().await.unwrap();
+		atspi_bus(&session).await.call("GetAddress", &()).await.unwrap()
+	};
 	let (sender, received) = std::sync::mpsc::channel();
-	plug.connection().object_server().at(ROOT, Plug(sender)).await.unwrap();
+	// Served from the start: zbus leaves a call unanswered that comes before it listens.
+	let plug =
+		Builder::address(bus.as_str()).serve_at(ROOT, Plug(sender)).build().await.unwrap();
 
 	let proxy = SocketProxy::builder(socket.connection())
-		.destination(bus_name(plug.connection()))
+		.destination(bus_name(&plug))
 		.build()
 		.await
 		.unwrap();

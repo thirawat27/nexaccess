@@ -14,7 +14,7 @@ use accesskit_atspi_common::{
     WindowEvent,
 };
 use atspi::{
-    Interface, InterfaceSet, ObjectRefOwned,
+    Interface, InterfaceSet, ObjectRef, ObjectRefOwned,
     events::EventBodyBorrowed,
     proxy::{bus::BusProxy, socket::SocketProxy},
 };
@@ -25,6 +25,7 @@ use std::{
 use zbus::{
     Address, Connection, Result,
     connection::Builder,
+    fdo::DBusProxy,
     names::{BusName, InterfaceName, MemberName, OwnedUniqueName},
     Str, Variant as Value,
 };
@@ -42,15 +43,21 @@ impl Bus {
             _ => BusProxy::new(session_bus).await?.get_address().await?,
         };
         let address: Address = address.as_str().try_into()?;
+        let node = PlatformRoot::new(get_or_init_app_context());
         // zbus 6 drives the connection on the runtime itself: no executor to tick.
-        let conn = Builder::address(address).build().await?;
+        // zbus leaves calls unanswered until its object server listens. With an interface from the
+        // start, it listens before the first of them.
+        let conn = Builder::address(address)
+            .serve_at(ObjectId::Root.path(), ApplicationInterface(node.clone()))
+            .build()
+            .await?;
         let socket_proxy = SocketProxy::new(&conn).await?;
         let mut bus = Bus {
             conn,
             socket_proxy,
             desktop: Arc::new(OnceLock::new()),
         };
-        bus.register_root_node().await?;
+        bus.register_root_node(node).await?;
         Ok(bus)
     }
 
@@ -58,48 +65,44 @@ impl Bus {
         self.conn.unique_name().unwrap()
     }
 
-    async fn register_root_node(&mut self) -> Result<()> {
-        let node = PlatformRoot::new(get_or_init_app_context());
-        let path = ObjectId::Root.path();
+    async fn register_root_node(&mut self, node: PlatformRoot) -> Result<()> {
+        let object_server = self.conn.object_server();
+        object_server
+            .at(
+                ObjectId::Root.path(),
+                RootAccessibleInterface::new(
+                    self.unique_name().to_owned(),
+                    node.clone(),
+                    Arc::clone(&self.desktop),
+                ),
+            )
+            .await?;
+        object_server
+            .at(
+                cache_path(),
+                CacheInterface::new(
+                    self.unique_name().to_owned(),
+                    node,
+                    Arc::clone(&self.desktop),
+                ),
+            )
+            .await?;
 
-        if self
-            .conn
-            .object_server()
-            .at(path.clone(), ApplicationInterface(node.clone()))
-            .await?
-            // zbus 6 hands back the existing interface instead of returning false.
-            .is_none()
-        {
-            let desktop = self
-                .socket_proxy
-                .embed(&(self.unique_name().as_str(), ObjectId::Root.path().into()))
-                .await?;
-            let _ = self.desktop.set(desktop);
-
-            self.conn
-                .object_server()
-                .at(
-                    path,
-                    RootAccessibleInterface::new(
-                        self.unique_name().to_owned(),
-                        node.clone(),
-                        Arc::clone(&self.desktop),
-                    ),
-                )
-                .await?;
-
-            self.conn
-                .object_server()
-                .at(
-                    cache_path(),
-                    CacheInterface::new(
-                        self.unique_name().to_owned(),
-                        node,
-                        Arc::clone(&self.desktop),
-                    ),
-                )
-                .await?;
+        // The desktop is the root of the registry. If that doesn't run yet, `embed` starts it.
+        let registry = self.socket_proxy.inner().destination().to_owned();
+        let bus = DBusProxy::new(&self.conn).await?;
+        if let Ok(registry) = bus.get_name_owner(registry).await {
+            let _ = self
+                .desktop
+                .set(ObjectRef::new_owned(registry.into_inner(), ObjectId::Root.path()));
         }
+
+        // Last, since screen readers ask for all of this as soon as the registry tells them.
+        let desktop = self
+            .socket_proxy
+            .embed(&(self.unique_name().as_str(), ObjectId::Root.path().into()))
+            .await?;
+        let _ = self.desktop.set(desktop);
 
         Ok(())
     }

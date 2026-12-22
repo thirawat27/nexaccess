@@ -66,6 +66,8 @@ jobs:
         run: |
           dbus-run-session -- cargo test -p nexaccess-unix --test a11y_bus -- --ignored
           dbus-run-session -- cargo test -p nexaccess-unix --no-default-features --features tokio --test a11y_bus -- --ignored
+          dbus-run-session -- cargo test -p nexaccess-unix --test early_calls -- --ignored
+          dbus-run-session -- cargo test -p nexaccess-unix --no-default-features --features tokio --test early_calls -- --ignored
 
       - name: Connect to a real accessibility bus
         run: |
