@@ -3,9 +3,9 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 //
-// Modified for nexaccess in 2026 (finds text runs by itself; from accesskit c186b6f). See NOTICE.md.
+// Modified for nexaccess in 2026 (finds text runs by itself, headings have text; from accesskit c186b6f and af860fa). See NOTICE.md.
 
-use accesskit::{Color, Role, TextAlign, TextDecorationStyle};
+use accesskit::{Color, Node, Role, TextAlign, TextDecorationStyle};
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef};
 use std::collections::HashMap;
 
@@ -77,6 +77,22 @@ impl AttributeValue for Underline {
     }
 }
 
+#[derive(PartialEq)]
+enum Invalid {
+    Spelling,
+    Grammar,
+}
+
+impl AttributeValue for Invalid {
+    fn to_attribute_string(&self) -> String {
+        match self {
+            Self::Spelling => "spelling",
+            Self::Grammar => "grammar",
+        }
+        .into()
+    }
+}
+
 fn style(node: &NodeRef) -> Option<Italic> {
     node.is_italic().then_some(Italic)
 }
@@ -90,6 +106,28 @@ fn underline(node: &NodeRef) -> Option<Underline> {
         TextDecorationStyle::Double => Underline::Double,
         _ => Underline::Single,
     })
+}
+
+/// Whether `node` or something it is in has `flag`, as `NodeRef::is_italic` finds it.
+fn inherited_flag(node: &NodeRef, flag: fn(&Node) -> bool) -> bool {
+    let mut current = Some(*node);
+    while let Some(node) = current {
+        if flag(node.data()) {
+            return true;
+        }
+        current = node.parent();
+    }
+    false
+}
+
+fn invalid(node: &NodeRef) -> Option<Invalid> {
+    if inherited_flag(node, Node::is_spelling_error) {
+        Some(Invalid::Spelling)
+    } else if inherited_flag(node, Node::is_grammar_error) {
+        Some(Invalid::Grammar)
+    } else {
+        None
+    }
 }
 
 macro_rules! text_attributes {
@@ -136,7 +174,8 @@ text_attributes! {
     ("bg-color", NodeRef::background_color),
     ("fg-color", NodeRef::foreground_color),
     ("language", NodeRef::language),
-    ("justification", NodeRef::text_align)
+    ("justification", NodeRef::text_align),
+    ("invalid", invalid)
 }
 
 /// A filter for the text runs of a node.
@@ -148,6 +187,48 @@ fn text_runs_of(root_id: FullNodeId) -> impl Fn(&NodeRef) -> FilterResult {
             FilterResult::ExcludeNode
         }
     }
+}
+
+/// Whether `node` has the Text interface. Unlike `NodeRef::supports_text_ranges`, this includes
+/// headings with text runs: Orca takes the words of a heading from there.
+pub(crate) fn supports_text(node: &NodeRef) -> bool {
+    node.supports_text_ranges()
+        || (matches!(node.role(), Role::Heading | Role::DocSubtitle)
+            && node.filtered_children(text_runs_of(node.id())).next().is_some())
+}
+
+/// The part of `start..end`, offsets in the text of `root`, around `run` where the spelling and
+/// grammar marks are the same. `accesskit_consumer` doesn't look at those for its format runs.
+pub(crate) fn range_with_same_marks(
+    root: &NodeRef,
+    run: &NodeRef,
+    start: usize,
+    end: usize,
+) -> (usize, usize) {
+    if root.is_password_input() {
+        // Its text is masked, so the offsets aren't those of the runs.
+        return (start, end);
+    }
+    let wanted = invalid(run);
+    let mut range_start = start;
+    let mut found = false;
+    let mut run_end = 0;
+    for other in root.filtered_children(text_runs_of(root.id())) {
+        let run_start = run_end;
+        run_end += other.data().value().unwrap_or_default().chars().count();
+        if run_start >= end && found {
+            break;
+        }
+        if other.id() == run.id() {
+            found = true;
+        } else if run_end > start && invalid(&other) != wanted {
+            if found {
+                return (range_start, run_start.min(end));
+            }
+            range_start = run_end.max(start);
+        }
+    }
+    (range_start, end)
 }
 
 /// Whether the children that only `parent` has, and not `other_parent`, look different from the

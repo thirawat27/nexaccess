@@ -3,8 +3,8 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 
-// Modified for nexaccess-macos: the `column`, `table`, `outline` and `rotor`
-// modules, and an empty crate on other systems. See NOTICE.md.
+// Modified for nexaccess-macos: the `column`, `table`, `outline`, `rotor` and
+// `search` modules, and an empty crate on other systems. See NOTICE.md.
 
 // Empty where AppKit doesn't exist, so that a workspace with it builds on every system.
 #![cfg(target_os = "macos")]
@@ -16,6 +16,7 @@ mod filters;
 mod node;
 mod outline;
 mod rotor;
+mod search;
 mod table;
 mod util;
 

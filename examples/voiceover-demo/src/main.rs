@@ -150,7 +150,8 @@ impl State {
         let title_bounds = row(LINE);
         let mut title = Node::new(Role::Heading);
         title.set_label("nexaccess-macos demo");
-        title.set_level(1);
+        // Levels count from 0: this is a heading of level 1.
+        title.set_level(0);
         title.set_bounds(title_bounds);
 
         // A navigation landmark with one link, for the links and landmarks rotors.
@@ -168,7 +169,7 @@ impl State {
         let people_bounds = row(LINE);
         let mut people = Node::new(Role::Heading);
         people.set_label("People");
-        people.set_level(2);
+        people.set_level(1);
         people.set_bounds(people_bounds);
 
         //  | Name      | Age |
@@ -221,7 +222,7 @@ impl State {
         let controls_bounds = row(LINE);
         let mut controls = Node::new(Role::Heading);
         controls.set_label("Controls");
-        controls.set_level(2);
+        controls.set_level(1);
         controls.set_bounds(controls_bounds);
 
         let details_bounds = row(LINE);
@@ -269,16 +270,16 @@ impl State {
             node.set_bounds(row(LINE));
             node
         };
-        let mut src = tree_item("src", 1, Some(self.src_expanded));
+        let mut src = tree_item("src", 0, Some(self.src_expanded));
         let mut tree_nodes = Vec::new();
         if self.src_expanded {
-            tree_nodes.push((MAIN_RS, tree_item("main.rs", 2, None)));
-            tree_nodes.push((LIB_RS, tree_item("lib.rs", 2, None)));
+            tree_nodes.push((MAIN_RS, tree_item("main.rs", 1, None)));
+            tree_nodes.push((LIB_RS, tree_item("lib.rs", 1, None)));
             src.set_children(vec![MAIN_RS, LIB_RS]);
         }
-        let mut docs = tree_item("docs", 1, Some(self.docs_expanded));
+        let mut docs = tree_item("docs", 0, Some(self.docs_expanded));
         if self.docs_expanded {
-            tree_nodes.push((GUIDE_MD, tree_item("guide.md", 2, None)));
+            tree_nodes.push((GUIDE_MD, tree_item("guide.md", 1, None)));
             docs.set_children(vec![GUIDE_MD]);
         }
         let mut files = Node::new(Role::Tree);

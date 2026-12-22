@@ -14,15 +14,16 @@ use accesskit::{
 };
 use nexaccess_macos::Adapter;
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
-use objc2::{AnyThread, msg_send};
+use objc2::runtime::{AnyObject, Sel};
+use objc2::{AnyThread, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibilityCustomAction, NSAccessibilityCustomRotor, NSAccessibilityCustomRotorItemResult,
     NSAccessibilityCustomRotorSearchDirection, NSAccessibilityCustomRotorSearchParameters,
-    NSAccessibilityCustomRotorType,
+    NSAccessibilityCustomRotorType, NSAccessibilityMarkedMisspelledTextAttribute,
 };
 use objc2_foundation::{
-    NSArray, NSInteger, NSNumber, NSObject, NSPoint, NSRange, NSRect, NSString, ns_string,
+    NSArray, NSAttributedString, NSDictionary, NSInteger, NSNumber, NSObject, NSPoint, NSRange,
+    NSRect, NSString, ns_string,
 };
 
 use crate::harness::{Test, tests};
@@ -55,6 +56,15 @@ pub const TESTS: &[Test] = tests![
     text_is_inserted_at_the_selection,
     lines_are_counted_past_runs_without_text,
     a_view_without_a_window_has_no_place_on_the_screen,
+    outline_rows_know_their_level,
+    an_element_knows_its_language,
+    links_and_groups_have_a_description,
+    only_text_answers_for_text_and_only_settable_values_can_be_set,
+    all_of_the_text_is_visible,
+    a_disabled_control_lists_a_press_it_refuses,
+    a_splitter_that_can_be_moved_has_a_number_and_a_text,
+    misspelled_text_is_marked,
+    web_content_is_searched_by_predicate,
 ];
 
 const ROOT: NodeId = NodeId(0);
@@ -108,23 +118,23 @@ fn tree() -> TreeUpdate {
     merged.set_column_span(2);
 
     let mut heading = node(Role::Heading, "heading", Some("Section"), &[]);
-    heading.set_level(2);
+    heading.set_level(1);
 
     // Files
     //   src (expanded)
     //     main.rs
     //   docs (collapsed)
     let mut src = node(Role::TreeItem, "src", Some("src"), &[MAIN_RS]);
-    src.set_level(1);
+    src.set_level(0);
     src.set_expanded(true);
     let mut main_rs = node(Role::TreeItem, "main.rs", Some("main.rs"), &[]);
-    main_rs.set_level(2);
+    main_rs.set_level(1);
     let mut docs = node(Role::TreeItem, "docs", Some("docs"), &[]);
-    docs.set_level(1);
+    docs.set_level(0);
     docs.set_expanded(false);
 
     let mut notes = node(Role::Heading, "notes", Some("Notes"), &[]);
-    notes.set_level(3);
+    notes.set_level(2);
 
     TreeUpdate {
         nodes: vec![
@@ -375,6 +385,7 @@ fn a_heading_exposes_its_level_as_its_value() {
     let value: Option<Retained<AnyObject>> = unsafe { msg_send![&*heading, accessibilityValue] };
     let value = value.expect("a value");
     let number: &NSNumber = unsafe { &*(Retained::as_ptr(&value) as *const NSNumber) };
+    // AccessKit counts levels from 0, VoiceOver from 1.
     assert_eq!(number.doubleValue(), 2.0);
 }
 
@@ -735,4 +746,244 @@ fn a_view_without_a_window_has_no_place_on_the_screen() {
     let point = NSPoint::new(1.0, 1.0);
     let range: NSRange = unsafe { msg_send![&*text, accessibilityRangeForPosition: point] };
     assert_eq!(range, NSRange::new(0, 0));
+}
+
+fn outline_rows_know_their_level() {
+    let fixture = Fixture::new();
+    let level = |id: &str| -> NSInteger {
+        unsafe { msg_send![&*fixture.find(id), accessibilityDisclosureLevel] }
+    };
+    assert_eq!([level("src"), level("main.rs"), level("docs")], [0, 1, 0]);
+}
+
+/// Web content in Portuguese, with controls that can't be used and a misspelled word.
+struct Page;
+
+impl ActivationHandler for Page {
+    fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
+        let ids = |ids: &[u64]| ids.iter().copied().map(NodeId).collect::<Vec<_>>();
+        let mut page = node(
+            Role::RootWebArea,
+            "page",
+            Some("Inbox"),
+            &ids(&[1, 2, 5, 6, 7, 8, 9]),
+        );
+        page.set_language("pt-BR");
+        let mut save = node(Role::Button, "save", Some("Salvar"), &[]);
+        save.set_disabled();
+        let mut send = node(Role::Button, "send", Some("Enviar"), &[]);
+        send.add_action(Action::Click);
+        send.set_disabled();
+        let splitter = |id, action: Option<Action>| {
+            let mut splitter = node(Role::Splitter, id, None, &[]);
+            splitter.set_numeric_value(0.3);
+            splitter.set_value("30 percent");
+            if let Some(action) = action {
+                splitter.add_action(action);
+            }
+            splitter
+        };
+        let run = |text: &str, misspelled: bool| {
+            let mut run = Node::new(Role::TextRun);
+            run.set_value(text);
+            run.set_character_lengths(vec![1; text.len()]);
+            if misspelled {
+                run.set_is_spelling_error();
+            }
+            run
+        };
+        let mut heading = node(Role::Heading, "heading", Some("Mail"), &[]);
+        heading.set_level(0);
+        Some(TreeUpdate {
+            nodes: vec![
+                (ROOT, page),
+                (NodeId(1), heading),
+                (
+                    NodeId(2),
+                    node(Role::Group, "group", Some("Messages"), &ids(&[3, 4])),
+                ),
+                (NodeId(3), node(Role::Link, "first", Some("First"), &[])),
+                (NodeId(4), node(Role::Link, "second", Some("Second"), &[])),
+                (NodeId(5), save),
+                (NodeId(6), send),
+                (NodeId(7), splitter("movable", Some(Action::Focus))),
+                (NodeId(8), splitter("fixed", None)),
+                (
+                    NodeId(9),
+                    node(Role::TextInput, "text", Some("Subject"), &ids(&[11, 12])),
+                ),
+                (NodeId(11), run("good ", false)),
+                (NodeId(12), run("baad", true)),
+            ],
+            tree: Some(TreeInfo::new(ROOT)),
+            tree_id: TreeId::ROOT,
+            focus: ROOT,
+        })
+    }
+}
+
+fn attribute(element: &NSObject, name: &NSString) -> Option<String> {
+    let value: Option<Retained<NSString>> =
+        unsafe { msg_send![element, accessibilityAttributeValue: name] };
+    value.map(|value| value.to_string())
+}
+
+fn an_element_knows_its_language() {
+    // VoiceOver chooses the voice by it. The button has it from the page.
+    let fixture = Fixture::with(Page);
+    let button = fixture.find("save");
+    assert!(attribute_names(&button).contains(&"AXLanguage".to_string()));
+    assert_eq!(
+        attribute(&button, ns_string!("AXLanguage")).as_deref(),
+        Some("pt-BR")
+    );
+    let fixture = Fixture::new();
+    let button = fixture.find("more");
+    assert!(!attribute_names(&button).contains(&"AXLanguage".to_string()));
+    assert_eq!(attribute(&button, ns_string!("AXLanguage")), None);
+}
+
+fn links_and_groups_have_a_description() {
+    let fixture = Fixture::with(Page);
+    let description = |id: &str| {
+        let element = fixture.find(id);
+        let value = attribute(&element, ns_string!("AXDescription"));
+        let is_listed = attribute_names(&element).contains(&"AXDescription".to_string());
+        assert_eq!(is_listed, value.is_some());
+        value
+    };
+    assert_eq!(description("first").as_deref(), Some("First"));
+    assert_eq!(description("group").as_deref(), Some("Messages"));
+    // VoiceOver would say the name of the field twice.
+    assert_eq!(description("text"), None);
+    assert_eq!(description("save"), None);
+}
+
+fn only_text_answers_for_text_and_only_settable_values_can_be_set() {
+    let fixture = Fixture::with(Page);
+    let responds = |id: &str, selector: Sel| -> bool {
+        unsafe { msg_send![&*fixture.find(id), respondsToSelector: selector] }
+    };
+    for selector in [
+        sel!(accessibilityStringForRange:),
+        sel!(accessibilityRangeForLine:),
+        sel!(accessibilityNumberOfCharacters),
+        sel!(setAccessibilityValue:),
+    ] {
+        assert!(responds("text", selector), "{selector}");
+        assert!(!responds("save", selector), "{selector}");
+    }
+    assert!(responds("save", sel!(accessibilityRole)));
+    assert!(!responds("save", sel!(noSuchMethod)));
+}
+
+fn all_of_the_text_is_visible() {
+    let fixture = Fixture::with(Page);
+    let visible = |id: &str| -> NSRange {
+        unsafe { msg_send![&*fixture.find(id), accessibilityVisibleCharacterRange] }
+    };
+    assert_eq!(visible("text"), NSRange::new(0, 9));
+    assert_eq!(visible("save"), NSRange::new(0, 0));
+}
+
+fn a_disabled_control_lists_a_press_it_refuses() {
+    // VoiceOver says "dimmed" for a disabled control only if it has a press.
+    let fixture = Fixture::with(Page);
+    let lists_press = |id: &str| -> bool {
+        let press = sel!(accessibilityPerformPress);
+        unsafe { msg_send![&*fixture.find(id), isAccessibilitySelectorAllowed: press] }
+    };
+    for id in ["save", "send"] {
+        assert!(lists_press(id), "{id}");
+        let pressed: bool = unsafe { msg_send![&*fixture.find(id), accessibilityPerformPress] };
+        assert!(!pressed, "{id}");
+    }
+    assert!(!lists_press("fixed"));
+    assert!(fixture.requests().is_empty());
+}
+
+fn a_splitter_that_can_be_moved_has_a_number_and_a_text() {
+    let fixture = Fixture::with(Page);
+    let splitter = fixture.find("movable");
+    assert_eq!(number(&splitter), 0.3);
+    let text = |element: &NSObject| {
+        string(element, |e| unsafe {
+            msg_send![e, accessibilityValueDescription]
+        })
+    };
+    assert_eq!(text(&splitter), "30 percent");
+    assert_eq!(text(&fixture.find("fixed")), "");
+}
+
+fn misspelled_text_is_marked() {
+    let fixture = Fixture::with(Page);
+    let text: Option<Retained<NSAttributedString>> = unsafe {
+        msg_send![&*fixture.find("text"), accessibilityAttributedStringForRange: NSRange::new(0, 9)]
+    };
+    let text = text.expect("a text");
+    let is_marked = |index: usize| {
+        let name = unsafe { NSAccessibilityMarkedMisspelledTextAttribute };
+        let no_range: *mut NSRange = std::ptr::null_mut();
+        let value: Option<Retained<AnyObject>> =
+            unsafe { msg_send![&*text, attribute: name, atIndex: index, effectiveRange: no_range] };
+        value.is_some()
+    };
+    assert!(!is_marked(0));
+    assert!(is_marked(5));
+}
+
+fn web_content_is_searched_by_predicate() {
+    let fixture = Fixture::with(Page);
+    let page = fixture.find("page");
+    let names = |element: &NSObject| -> Vec<String> {
+        let names: Option<Retained<NSArray<NSString>>> =
+            unsafe { msg_send![element, accessibilityParameterizedAttributeNames] };
+        let names = names.map(|names| names.to_vec()).unwrap_or_default();
+        names.iter().map(|name| name.to_string()).collect()
+    };
+    let attribute = ns_string!("AXUIElementsForSearchPredicate");
+    assert!(names(&page).contains(&attribute.to_string()));
+    assert!(!names(&fixture.find("save")).contains(&attribute.to_string()));
+
+    let first = fixture.find("first");
+    let limit = NSNumber::new_isize(1);
+    let no_limit = NSNumber::new_isize(-1);
+    let search = |parameters: &[(&NSString, &AnyObject)]| {
+        let (keys, values): (Vec<&NSString>, Vec<&AnyObject>) = parameters.iter().copied().unzip();
+        let parameters = NSDictionary::from_slices(&keys, &values);
+        identifiers(unsafe {
+            msg_send![&*page, accessibilityAttributeValue: attribute, forParameter: &*parameters]
+        })
+    };
+    let key = ns_string!("AXSearchKey");
+    let links = ns_string!("AXLinkSearchKey");
+    assert_eq!(
+        search(&[(key, links), (ns_string!("AXResultsLimit"), &no_limit)]),
+        ["first", "second"]
+    );
+    assert_eq!(
+        search(&[(key, links), (ns_string!("AXResultsLimit"), &limit)]),
+        ["first"]
+    );
+    assert_eq!(
+        search(&[(key, links), (ns_string!("AXStartElement"), &first)]),
+        ["second"]
+    );
+    let either = NSArray::from_slice(&[ns_string!("AXHeadingLevel1SearchKey"), links]);
+    assert_eq!(
+        search(&[
+            (key, &either),
+            (ns_string!("AXDirection"), ns_string!("AXDirectionPrevious")),
+        ]),
+        ["second", "first", "heading"]
+    );
+    let parameters = NSDictionary::from_slices(&[key], &[links]);
+    let count: Option<Retained<NSNumber>> = unsafe {
+        msg_send![
+            &*page,
+            accessibilityAttributeValue: ns_string!("AXUIElementCountForSearchPredicate"),
+            forParameter: &*parameters
+        ]
+    };
+    assert_eq!(count.map(|count| count.as_isize()), Some(2));
 }

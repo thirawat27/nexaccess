@@ -15,7 +15,7 @@ use crate::{
     context::{ActionHandlerNoMut, ActionHandlerWrapper, AppContext, Context},
     filters::{Scope, filter, filtered_parent, node_filter, scoped_children},
     node::{NodeIdOrRoot, NodeWrapper, PlatformNode, PlatformRoot},
-    text_attributes::{changed_children_differ_from_neighbors, text_attributes_differ},
+    text_attributes::{changed_children_differ_from_neighbors, supports_text, text_attributes_differ},
     util::WindowBounds,
 };
 use accesskit::{ActionHandler, Role, TreeUpdate};
@@ -134,7 +134,7 @@ impl<'a> AdapterChangeHandler<'a> {
     }
 
     fn emit_text_change_if_needed_parent(&mut self, old_node: &NodeRef, new_node: &NodeRef) {
-        if !new_node.supports_text_ranges() || !old_node.supports_text_ranges() {
+        if !supports_text(new_node) || !supports_text(old_node) {
             return;
         }
         let id = new_node.id();
@@ -208,7 +208,7 @@ impl<'a> AdapterChangeHandler<'a> {
     }
 
     fn emit_text_attributes_change_if_needed(&mut self, old_node: &NodeRef, new_node: &NodeRef) {
-        let (old_root, new_root) = if new_node.supports_text_ranges() {
+        let (old_root, new_root) = if supports_text(new_node) {
             (*old_node, *new_node)
         } else if let Role::TextRun | Role::GenericContainer = new_node.role() {
             match (
@@ -221,8 +221,8 @@ impl<'a> AdapterChangeHandler<'a> {
         } else {
             return;
         };
-        if !old_root.supports_text_ranges()
-            || !new_root.supports_text_ranges()
+        if !supports_text(&old_root)
+            || !supports_text(&new_root)
             || self.text_attributes_changed.contains(&new_root.id())
         {
             return;
@@ -239,7 +239,7 @@ impl<'a> AdapterChangeHandler<'a> {
     }
 
     fn emit_text_selection_change(&self, old_node: Option<&NodeRef>, new_node: &NodeRef) {
-        if !new_node.supports_text_ranges() {
+        if !supports_text(new_node) {
             return;
         }
         let Some(old_node) = old_node else {

@@ -3,7 +3,8 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 
-// Modified for nexaccess-macos: the crate is `nexaccess_macos`. See NOTICE.md.
+// Modified for nexaccess-macos: the crate is `nexaccess_macos`, and
+// native subviews. See NOTICE.md.
 
 use std::{
     ffi::c_void,
@@ -12,11 +13,11 @@ use std::{
 };
 
 use nexaccess_macos::SubclassingAdapter;
-use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject};
-use objc2_app_kit::NSView;
-use objc2_foundation::{NSArray, NSObject, NSPoint, NSString};
+use objc2::{MainThreadOnly, Message, define_class, msg_send};
+use objc2_app_kit::{NSAccessibility, NSView};
+use objc2_foundation::{MainThreadMarker, NSArray, NSObject, NSPoint, NSRect, NSSize, NSString};
 
 use crate::harness::{Test, tests};
 use crate::util::*;
@@ -30,6 +31,7 @@ pub const TESTS: &[Test] = tests![
     observers_can_be_removed_after_dropping,
     an_observed_view_can_get_a_new_adapter,
     a_view_observed_before_the_adapter_is_rejected,
+    native_subviews_are_next_to_the_nodes,
 ];
 
 fn adapter_for(view: &NSView) -> (SubclassingAdapter, Rc<HandlerEvents>) {
@@ -177,4 +179,61 @@ fn a_view_observed_before_the_adapter_is_rejected() {
     stop_observing(&view, observation);
     assert_eq!(class_name(&view), "NSView");
     query_accessibility_without_adapter(&view);
+}
+
+define_class!(
+    // SAFETY: NSView has no requirements for subclasses that these methods break.
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NexaccessTestWebView"]
+    struct WebView;
+
+    impl WebView {
+        #[unsafe(method(isAccessibilityElement))]
+        fn is_element(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method_id(accessibilityHitTest:))]
+        fn hit_test(&self, _point: NSPoint) -> Option<Retained<AnyObject>> {
+            Some(self.retain().into())
+        }
+    }
+);
+
+fn native_subviews_are_next_to_the_nodes() {
+    let view = new_view();
+    let (_adapter, _) = adapter_for(&view);
+    let children = || -> Vec<Retained<NSObject>> {
+        let children: Option<Retained<NSArray<NSObject>>> =
+            unsafe { msg_send![&*view, accessibilityChildren] };
+        children
+            .map(|children| children.to_vec())
+            .unwrap_or_default()
+    };
+    let hit_test = |x, y| -> *mut NSObject {
+        unsafe { msg_send![&*view, accessibilityHitTest: NSPoint::new(x, y)] }
+    };
+    let nodes = children().len();
+
+    // A web view, say, in a plain container.
+    let container = new_view();
+    let web_view: Retained<WebView> =
+        unsafe { msg_send![WebView::alloc(MainThreadMarker::new().unwrap()), init] };
+    let frame = NSRect::new(NSPoint::new(10., 10.), NSSize::new(20., 20.));
+    container.setAccessibilityFrame(frame);
+    web_view.setAccessibilityFrame(frame);
+    container.addSubview(&web_view);
+    view.addSubview(&container);
+    let web_view_object: *const NSObject = Retained::as_ptr(&web_view).cast();
+
+    let with_web_view = children();
+    assert_eq!(with_web_view.len(), nodes + 1);
+    assert_eq!(Retained::as_ptr(&with_web_view[nodes]), web_view_object);
+    assert_eq!(hit_test(15., 15.).cast_const(), web_view_object);
+    assert_ne!(hit_test(5., 5.).cast_const(), web_view_object);
+
+    container.setHidden(true);
+    assert_eq!(children().len(), nodes);
+    assert_ne!(hit_test(15., 15.).cast_const(), web_view_object);
 }

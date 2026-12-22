@@ -114,7 +114,7 @@ Patch each from its own tag; each shim is empty on the other systems:
 ```toml
 [patch.crates-io]
 accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "nexaccess-unix-v0.3.9" }
-accesskit_macos = { git = "https://github.com/thirawat27/nexaccess", tag = "nexaccess-macos-v0.5.0" }
+accesskit_macos = { git = "https://github.com/thirawat27/nexaccess", tag = "nexaccess-macos-v0.5.1" }
 ```
 
 ## macOS
@@ -125,7 +125,7 @@ ones, or patch it in under `accesskit_winit` and eframe:
 
 ```toml
 [patch.crates-io]
-accesskit_macos = { git = "https://github.com/thirawat27/nexaccess", tag = "nexaccess-macos-v0.5.0" }
+accesskit_macos = { git = "https://github.com/thirawat27/nexaccess", tag = "nexaccess-macos-v0.5.1" }
 ```
 
 Cargo then builds the forwarding shim [`shim/accesskit_macos`](shim/accesskit_macos) (version
@@ -151,6 +151,11 @@ nexaccess-macos = "0.5"
 | Headings                              | VoiceOver says "Heading"      | "heading level 2" (`AXHeading` role, level as value)                |
 | Landmarks                             | VoiceOver says "group"        | "navigation", "main", "search" and the others                       |
 | Rotor (VO-U)                          | no                            | headings, links, landmarks and form controls of the window          |
+| Web content (`RootWebArea`)           | no searches                   | `AXUIElementsForSearchPredicate`, with which VoiceOver finds the next heading, link, table and so on |
+| Language                              | of text only                  | `AXLanguage` of every element, by which VoiceOver chooses the voice |
+| Disabled controls without `Click`     | "no action available"         | a press that is listed and refused, as `NSButton` has, for "dimmed" |
+| Native views in the view              | hidden                        | next to the AccessKit elements, with `SubclassingAdapter`           |
+| Added elements                        | not told                      | one `AXLayoutChanged` for each update                               |
 
 Where a program leaves out `row_index`, `column_index`, spans or counts, they are worked out from
 the tree (see [`table.rs`](crates/macos/src/table.rs)). [crates/macos/NOTICE.md](crates/macos/NOTICE.md)

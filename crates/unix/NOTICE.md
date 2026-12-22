@@ -110,6 +110,10 @@ All packages
 - `TextAttributesChanged` events, from AccessKit commit `c186b6f`; `text_attributes.rs` is that
   of the commit, with the neighbours of a text run found through the public API of
   `accesskit_consumer` 0.39. `phf` is no longer needed.
+- Spelling and grammar errors as the text attribute `invalid`, after AccessKit commit `af860fa`,
+  found through the public API of `accesskit_consumer` 0.39.
+- The `Text` interface for headings and subtitles with text runs, and the attribute `valuetext` for
+  combo boxes.
 - Children are compared through sets instead of one by one.
 
 `nexaccess-unix`

@@ -4,6 +4,21 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## nexaccess-atspi-adapter 0.6.2 - unreleased
+
+`nexaccess-atspi-adapter` 0.6.2. The other packages for Linux are unchanged; `cargo update` gives an
+application the new version. Nothing in the API is changed.
+
+### Fixed
+- Orca can read a heading by character and word. A heading or a subtitle with text runs has the
+  `Text` interface (AccessKit #854).
+- Orca reads the value of a combo box whose text is not in a text field, and is told when it
+  changes. It is in the attribute `valuetext` (AccessKit #824).
+
+### Added
+- Spelling and grammar errors are the text attribute `invalid`, `spelling` or `grammar`, and a run of
+  attributes ends where an error does (from AccessKit commit `af860fa`).
+
 ## nexaccess-unix 0.3.9 - 2026-12-19
 
 `nexaccess-unix` 0.3.9. The other packages are unchanged; `cargo update` gives an application the

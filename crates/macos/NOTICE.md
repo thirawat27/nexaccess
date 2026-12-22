@@ -34,6 +34,7 @@ modified for nexaccess-macos. In summary:
 - `src/table.rs` (new): table geometry, from explicit indices or worked out from the tree.
 - `src/outline.rs` (new): the visible rows of a tree, and which row discloses which.
 - `src/rotor.rs` (new): what each custom rotor lists, and the search from the VoiceOver cursor.
+- `src/search.rs` (new): what the searches in web content find, with the keys of WebKit and Chromium.
 - `src/column.rs` (new): column objects for tables, which AccessKit has no nodes for.
 - `src/node.rs`: tables (`accessibilityRowCount`, `accessibilityColumnCount`,
   `accessibilityCellForColumn:row:`, `accessibilityRowIndexRange`, `accessibilityColumnIndexRange`,
@@ -52,14 +53,20 @@ modified for nexaccess-macos. In summary:
   `Heading`; role descriptions for landmarks; `accessibilityAttributeNames`, which lists the
   attributes only `accessibilityAttributeValue:` answers for; toggles as 0, 1 and 2
   (`Value::Toggled`, from AccessKit commit `82f3f8e`); `accessibilityValueDescription`;
-  `setAccessibilitySelectedText:`. `isAccessibilitySelectorAllowed:` answers for all of them.
+  `setAccessibilitySelectedText:`; `AXLanguage` and `AXDescription`; searches in web content
+  (`accessibilityParameterizedAttributeNames`, `accessibilityAttributeValue:forParameter:`);
+  `accessibilityVisibleCharacterRange`; misspelled text in attributed strings; the press of disabled
+  controls; the values of splitters. `isAccessibilitySelectorAllowed:` answers for all of them, and
+  `respondsToSelector:` for text and for setting the value.
 - `src/event.rs`: notifications when a node expands or collapses (`AXExpandedChanged`, and
-  `AXRowExpanded`, `AXRowCollapsed` and `AXRowCountChanged` for outline rows), and
-  announcements when the value of a live region changes.
+  `AXRowExpanded`, `AXRowCollapsed` and `AXRowCountChanged` for outline rows), one
+  `AXLayoutChanged` for an update that adds nodes, and announcements when the value of a live region
+  changes. `src/adapter.rs`: the same notification when the first tree replaces the placeholder.
+- `src/subclass.rs`: the native subviews of the view, after the AccessKit nodes and in hit tests.
 - `src/util.rs`, `src/adapter.rs`: a view without a window has no place on the screen, where
   upstream panics; line numbers and the character at a position with text runs without text.
 - `src/context.rs`: `Context::platform_nodes`, a helper, and the column objects of tables.
-- `src/lib.rs`: the `column`, `table`, `outline` and `rotor` modules, and the crate is empty
+- `src/lib.rs`: the `column`, `table`, `outline`, `rotor` and `search` modules, and the crate is empty
   on systems other than macOS, where upstream doesn't build; its dependencies are macOS-only
   too. The integration tests do nothing there.
 - Tests: the `nexaccess_features` suite in `tests/integration`.

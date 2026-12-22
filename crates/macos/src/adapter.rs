@@ -3,11 +3,12 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 
-// Modified for nexaccess-macos: no hit test without a window. See NOTICE.md.
+// Modified for nexaccess-macos: no hit test without a window, and a notification
+// when the first tree replaces the placeholder. See NOTICE.md.
 
 use crate::{
     context::{ActionHandlerNoMut, ActionHandlerWrapper, Context},
-    event::{EventGenerator, QueuedEvents, focus_event},
+    event::{EventGenerator, QueuedEvent, QueuedEvents, focus_event},
     filters::filter,
     node::can_be_focused,
     util::*,
@@ -131,17 +132,22 @@ impl Adapter {
                     Rc::clone(action_handler),
                     placeholder_context.mtm,
                 );
-                let result = context.tree.borrow().state().focus().map(|node| {
-                    QueuedEvents::new(Rc::clone(&context), vec![focus_event(node.id())])
-                });
+                let mut events = vec![QueuedEvent::LayoutChanged];
+                if let Some(node) = context.tree.borrow().state().focus() {
+                    events.push(focus_event(node.id()));
+                }
+                let result = QueuedEvents::new(Rc::clone(&context), events);
                 self.state = State::Active(context);
-                result
+                Some(result)
             }
             State::Active(context) => {
-                let mut event_generator = EventGenerator::new(context.clone());
+                let mut event_generator = EventGenerator::default();
                 let mut tree = context.tree.borrow_mut();
                 tree.update_and_process_changes(update_factory(), &mut event_generator);
-                Some(event_generator.into_result())
+                Some(QueuedEvents::new(
+                    context.clone(),
+                    event_generator.into_events(),
+                ))
             }
         }
     }
@@ -165,10 +171,13 @@ impl Adapter {
                 None
             }
             State::Active(context) => {
-                let mut event_generator = EventGenerator::new(context.clone());
+                let mut event_generator = EventGenerator::default();
                 let mut tree = context.tree.borrow_mut();
                 tree.update_host_focus_state_and_process_changes(is_focused, &mut event_generator);
-                Some(event_generator.into_result())
+                Some(QueuedEvents::new(
+                    context.clone(),
+                    event_generator.into_events(),
+                ))
             }
         }
     }

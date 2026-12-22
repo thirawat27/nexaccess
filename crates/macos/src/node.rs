@@ -4,7 +4,8 @@
 // the LICENSE-MIT file), at your option.
 
 // Modified for nexaccess-macos: tables, expand/collapse, custom actions, the title UI element,
-// AXInvalid, heading levels, outline rows, custom rotors and table columns. See NOTICE.md.
+// AXInvalid, heading levels, outline rows, custom rotors, table columns, AXLanguage,
+// AXDescription, searches in web content and dimmed controls. See NOTICE.md.
 
 // Derived from Chromium's accessibility abstraction.
 // Copyright 2018 The Chromium Authors. All rights reserved.
@@ -26,7 +27,7 @@ use objc2::{
 };
 use objc2_app_kit::*;
 use objc2_foundation::{
-    NSArray, NSAttributedString, NSCopying, NSInteger, NSMutableAttributedString,
+    NSArray, NSAttributedString, NSCopying, NSDictionary, NSInteger, NSMutableAttributedString,
     NSMutableDictionary, NSNumber, NSObject, NSObjectProtocol, NSPoint, NSRange, NSRect, NSString,
     NSURL, ns_string,
 };
@@ -36,11 +37,15 @@ use crate::{
     column::{self, PlatformColumn},
     context::Context,
     filters::filter,
-    outline, rotor, table,
+    outline, rotor,
+    search::Search,
+    table,
     util::*,
 };
 
 const SCROLL_TO_VISIBLE_ACTION: &str = "AXScrollToVisible";
+const ELEMENTS_FOR_SEARCH: &str = "AXUIElementsForSearchPredicate";
+const ELEMENT_COUNT_FOR_SEARCH: &str = "AXUIElementCountForSearchPredicate";
 
 fn ns_role(node: &NodeRef) -> &'static NSAccessibilityRole {
     let role = node.role();
@@ -314,6 +319,60 @@ fn can_replace_selected_text(node: &NodeRef) -> bool {
         && node.supports_action(Action::ReplaceSelectedText, &filter)
 }
 
+/// Whether `node` is a disabled control that would be pressed if it weren't.
+///
+/// A disabled `NSButton` still lists the press, which is how VoiceOver knows to say "dimmed"; it
+/// says "no action available" for a control without actions. Programs often leave `Click` out of a
+/// disabled control.
+fn is_dimmed_control(node: &NodeRef) -> bool {
+    if !node.is_disabled() {
+        return false;
+    }
+    let role = ns_role(node);
+    unsafe {
+        [
+            NSAccessibilityButtonRole,
+            NSAccessibilityCheckBoxRole,
+            NSAccessibilityLinkRole,
+            NSAccessibilityMenuItemRole,
+            NSAccessibilityPopUpButtonRole,
+            NSAccessibilityRadioButtonRole,
+        ]
+        .contains(&role)
+    }
+}
+
+/// Whether `node` or something it is in is marked as a spelling error, as the consumer finds the
+/// other text attributes.
+fn is_spelling_error(node: &NodeRef) -> bool {
+    let mut current = Some(*node);
+    while let Some(node) = current {
+        if node.data().is_spelling_error() {
+            return true;
+        }
+        current = node.parent();
+    }
+    false
+}
+
+/// The methods for text, which only a node with text has.
+fn is_text_selector(selector: Sel) -> bool {
+    selector == sel!(accessibilityNumberOfCharacters)
+        || selector == sel!(accessibilitySelectedText)
+        || selector == sel!(accessibilitySelectedTextRange)
+        || selector == sel!(accessibilityVisibleCharacterRange)
+        || selector == sel!(accessibilityInsertionPointLineNumber)
+        || selector == sel!(accessibilityRangeForLine:)
+        || selector == sel!(accessibilityRangeForPosition:)
+        || selector == sel!(accessibilityStringForRange:)
+        || selector == sel!(accessibilityAttributedStringForRange:)
+        || selector == sel!(accessibilityFrameForRange:)
+        || selector == sel!(accessibilityLineForIndex:)
+        || selector == sel!(accessibilityRangeForIndex:)
+        || selector == sel!(accessibilityStyleRangeForIndex:)
+        || selector == sel!(setAccessibilitySelectedTextRange:)
+}
+
 #[derive(PartialEq)]
 pub(crate) enum Value {
     Number(f64),
@@ -338,6 +397,17 @@ impl NodeWrapper<'_> {
             return None;
         }
         self.0.label()
+    }
+
+    /// What VoiceOver reads links and groups by. Other elements it reads by their title, and it
+    /// would say the name of a text field or slider twice if they had both.
+    fn ax_description(&self) -> Option<String> {
+        let role = ns_role(self.0);
+        if unsafe { role == NSAccessibilityLinkRole || role == NSAccessibilityGroupRole } {
+            self.title()
+        } else {
+            None
+        }
     }
 
     pub(crate) fn label(&self) -> Option<String> {
@@ -372,8 +442,9 @@ impl NodeWrapper<'_> {
         }
         if self.0.role() == Role::Heading && self.0.value().is_none() {
             // As in Chromium and WebKit, VoiceOver reads a heading's level from its value.
+            // AccessKit counts levels from 0.
             if let Some(level) = self.0.level() {
-                return Some(Value::Number(level as f64));
+                return Some(Value::Number(level as f64 + 1.0));
             }
         }
         if self.value_description().is_none() {
@@ -390,14 +461,16 @@ impl NodeWrapper<'_> {
     /// What VoiceOver reads instead of the number that is the value of such a control, as in
     /// Chromium and WebKit.
     pub(crate) fn value_description(&self) -> Option<String> {
-        let has_range = matches!(
-            self.0.role(),
+        let has_range = match self.0.role() {
             Role::Meter
-                | Role::ProgressIndicator
-                | Role::ScrollBar
-                | Role::Slider
-                | Role::SpinButton
-        );
+            | Role::ProgressIndicator
+            | Role::ScrollBar
+            | Role::Slider
+            | Role::SpinButton => true,
+            // Only a focusable splitter can be moved.
+            Role::Splitter => self.0.is_focusable(&filter),
+            _ => false,
+        };
         if !has_range || self.0.numeric_value().is_none() {
             return None;
         }
@@ -735,7 +808,7 @@ define_class!(
         #[unsafe(method(accessibilityPerformPress))]
         fn press(&self) -> bool {
             self.resolve_with_context(|node, tree, context| {
-                let clickable = node.is_clickable(&filter);
+                let clickable = node.is_clickable(&filter) && !node.is_disabled();
                 if clickable {
                     if let Some((target_node, target_tree)) = tree.state().locate_node(node.id()) {
                         context.do_action(ActionRequest {
@@ -829,6 +902,20 @@ define_class!(
                     }
                 }
                 NSRange::new(0, 0)
+            })
+            .unwrap_or_else(|| NSRange::new(0, 0))
+        }
+
+        // VoiceOver reads the previous word from this. All of the text, since AccessKit doesn't
+        // say which part is scrolled into view.
+        #[unsafe(method(accessibilityVisibleCharacterRange))]
+        fn visible_character_range(&self) -> NSRange {
+            self.resolve(|node| {
+                if node.supports_text_ranges() {
+                    to_ns_range(&node.document_range())
+                } else {
+                    NSRange::new(0, 0)
+                }
             })
             .unwrap_or_else(|| NSRange::new(0, 0))
         }
@@ -968,6 +1055,12 @@ define_class!(
                                 attrs.insert(
                                     unsafe { NSAccessibilityStrikethroughColorTextAttribute },
                                     &to_color_attribute(deco.color)
+                                );
+                            }
+                            if is_spelling_error(node) {
+                                attrs.insert(
+                                    unsafe { NSAccessibilityMarkedMisspelledTextAttribute },
+                                    &NSNumber::new_bool(true)
                                 );
                             }
                             if let Some(language) = node.language() {
@@ -1158,6 +1251,12 @@ define_class!(
                     return Some(NSString::from_str(node.braille_role_description().unwrap()))
                 } else if attr == ns_string!("AXDOMIdentifier") && node.has_html_id() {
                     return Some(NSString::from_str(node.html_id().unwrap()))
+                } else if attr == ns_string!("AXLanguage") {
+                    return node.language().map(NSString::from_str);
+                } else if attr == ns_string!("AXDescription") {
+                    return NodeWrapper(node)
+                        .ax_description()
+                        .map(|description| NSString::from_str(&description));
                 } else if attr == ns_string!("AXInvalid") {
                     if let Some(invalid) = node.data().invalid() {
                         return Some(NSString::from_str(match invalid {
@@ -1191,8 +1290,55 @@ define_class!(
                 if node.data().invalid().is_some() {
                     result.push(ns_string!("AXInvalid").copy());
                 }
+                if node.language().is_some() {
+                    result.push(ns_string!("AXLanguage").copy());
+                }
+                if NodeWrapper(node).ax_description().is_some() {
+                    result.push(ns_string!("AXDescription").copy());
+                }
             });
             NSArray::from_retained_slice(&result)
+        }
+
+        // Searches in web content (nexaccess-macos).
+
+        #[unsafe(method_id(accessibilityParameterizedAttributeNames))]
+        fn parameterized_attribute_names(&self) -> Retained<NSArray<NSString>> {
+            let names: Option<Retained<NSArray<NSString>>> =
+                unsafe { msg_send![super(self), accessibilityParameterizedAttributeNames] };
+            let mut names = names.map(|names| names.to_vec()).unwrap_or_default();
+            if self.is_web_area() {
+                names.push(ns_string!(ELEMENTS_FOR_SEARCH).copy());
+                names.push(ns_string!(ELEMENT_COUNT_FOR_SEARCH).copy());
+            }
+            NSArray::from_retained_slice(&names)
+        }
+
+        #[unsafe(method_id(accessibilityAttributeValue:forParameter:))]
+        fn parameterized_attribute_value(
+            &self,
+            attr: &NSString,
+            parameter: Option<&AnyObject>,
+        ) -> Option<Retained<AnyObject>> {
+            if attr == ns_string!(ELEMENTS_FOR_SEARCH) {
+                let elements = self.search(parameter, |context, found| {
+                    let found = found
+                        .into_iter()
+                        .map(|id| context.get_or_create_platform_node(id))
+                        .collect::<Vec<_>>();
+                    NSArray::from_retained_slice(&found)
+                });
+                elements.map(|elements| Retained::into_super(Retained::into_super(elements)))
+            } else if attr == ns_string!(ELEMENT_COUNT_FOR_SEARCH) {
+                let count = self.search(parameter, |_, found| NSNumber::new_usize(found.len()));
+                count.map(|count| {
+                    Retained::into_super(Retained::into_super(Retained::into_super(count)))
+                })
+            } else {
+                unsafe {
+                    msg_send![super(self), accessibilityAttributeValue: attr, forParameter: parameter]
+                }
+            }
         }
 
         #[unsafe(method_id(accessibilityRows))]
@@ -1422,8 +1568,8 @@ define_class!(
 
         #[unsafe(method(accessibilityDisclosureLevel))]
         fn disclosure_level(&self) -> NSInteger {
-            // AccessKit levels start at 1, NSAccessibility disclosure levels at 0.
-            self.resolve(|node| node.level().map_or(0, |level| level.saturating_sub(1) as NSInteger))
+            // Both AccessKit and NSAccessibility count these levels from 0.
+            self.resolve(|node| node.level().map_or(0, |level| level as NSInteger))
                 .unwrap_or(0)
         }
 
@@ -1621,6 +1767,20 @@ define_class!(
             });
         }
 
+        // AppKit doesn't ask `isAccessibilitySelectorAllowed:` about these, so without this every
+        // element would have text and a value that can be set.
+        #[unsafe(method(respondsToSelector:))]
+        fn responds_to_selector(&self, selector: Sel) -> bool {
+            if is_text_selector(selector)
+                || selector == sel!(setAccessibilitySelectedText:)
+                || selector == sel!(setAccessibilityValue:)
+            {
+                unsafe { msg_send![self, isAccessibilitySelectorAllowed: selector] }
+            } else {
+                unsafe { msg_send![super(self), respondsToSelector: selector] }
+            }
+        }
+
         #[unsafe(method(isAccessibilitySelectorAllowed:))]
         fn is_selector_allowed(&self, selector: Sel) -> bool {
             self.resolve(|node| {
@@ -1628,7 +1788,7 @@ define_class!(
                     return node.is_focusable(&filter);
                 }
                 if selector == sel!(accessibilityPerformPress) {
-                    return node.is_clickable(&filter);
+                    return node.is_clickable(&filter) || is_dimmed_control(node);
                 }
                 if selector == sel!(accessibilityPerformIncrement) {
                     return node.supports_increment(&filter);
@@ -1636,20 +1796,7 @@ define_class!(
                 if selector == sel!(accessibilityPerformDecrement) {
                     return node.supports_decrement(&filter);
                 }
-                if selector == sel!(accessibilityNumberOfCharacters)
-                    || selector == sel!(accessibilitySelectedText)
-                    || selector == sel!(accessibilitySelectedTextRange)
-                    || selector == sel!(accessibilityInsertionPointLineNumber)
-                    || selector == sel!(accessibilityRangeForLine:)
-                    || selector == sel!(accessibilityRangeForPosition:)
-                    || selector == sel!(accessibilityStringForRange:)
-                    || selector == sel!(accessibilityAttributedStringForRange:)
-                    || selector == sel!(accessibilityFrameForRange:)
-                    || selector == sel!(accessibilityLineForIndex:)
-                    || selector == sel!(accessibilityRangeForIndex:)
-                    || selector == sel!(accessibilityStyleRangeForIndex:)
-                    || selector == sel!(setAccessibilitySelectedTextRange:)
-                {
+                if is_text_selector(selector) {
                     return node.supports_text_ranges();
                 }
                 if selector == sel!(setAccessibilitySelectedText:) {
@@ -1755,6 +1902,13 @@ define_class!(
                         || node.has_braille_role_description()
                         || node.has_html_id()
                         || node.data().invalid().is_some()
+                        || node.language().is_some()
+                        || NodeWrapper(node).ax_description().is_some()
+                }
+                if selector == sel!(accessibilityParameterizedAttributeNames)
+                    || selector == sel!(accessibilityAttributeValue:forParameter:)
+                {
+                    return node.role() == Role::RootWebArea;
                 }
                 if selector == sel!(accessibilityURL) {
                     return node.supports_url();
@@ -1854,11 +2008,9 @@ impl PlatformNode {
             .currentItem()
             .and_then(|item| item.targetElement())
             .and_then(|target| {
-                let object: &NSObject = unsafe { &*(Retained::as_ptr(&target) as *const NSObject) };
-                let node = object.downcast_ref::<PlatformNode>()?;
-                // A node of another window is not a place in this one.
-                Weak::ptr_eq(&node.ivars().context, &self.ivars().context)
-                    .then_some(node.ivars().node_id)
+                let object: &AnyObject =
+                    unsafe { &*(Retained::as_ptr(&target) as *const AnyObject) };
+                self.node_id_in_same_window(object)
             });
         let forward =
             parameters.searchDirection() == NSAccessibilityCustomRotorSearchDirection::Next;
@@ -1875,6 +2027,66 @@ impl PlatformNode {
             ]
         };
         Some(result)
+    }
+
+    fn is_web_area(&self) -> bool {
+        self.resolve(|node| node.role() == Role::RootWebArea)
+            .unwrap_or(false)
+    }
+
+    /// The node of `object`, if it is one of the same window. A node of another window is not a place
+    /// in this one.
+    fn node_id_in_same_window(&self, object: &AnyObject) -> Option<FullNodeId> {
+        let node = object.downcast_ref::<PlatformNode>()?;
+        Weak::ptr_eq(&node.ivars().context, &self.ivars().context).then_some(node.ivars().node_id)
+    }
+
+    /// What `f` makes of the results of the search that `parameters` ask for, in a web area.
+    fn search<T>(
+        &self,
+        parameters: Option<&AnyObject>,
+        f: impl FnOnce(&Rc<Context>, Vec<FullNodeId>) -> T,
+    ) -> Option<T> {
+        if !self.is_web_area() {
+            return None;
+        }
+        let search = self.search_from(parameters?.downcast_ref::<NSDictionary>()?);
+        self.resolve_with_context(|node, _, context| f(context, search.run(node)))
+    }
+
+    /// The search that `parameters` ask for. `AXVisibleOnly` needs nothing here: what is hidden or
+    /// clipped away is filtered out already.
+    fn search_from(&self, parameters: &NSDictionary) -> Search {
+        let get = |key: &NSString| parameters.objectForKey(key);
+        let string = |key| Some(get(key)?.downcast_ref::<NSString>()?.to_string());
+        let keys = get(ns_string!("AXSearchKey"))
+            .map(|keys| {
+                if let Some(keys) = keys.downcast_ref::<NSArray>() {
+                    keys.to_vec()
+                        .iter()
+                        .filter_map(|key| Some(key.downcast_ref::<NSString>()?.to_string()))
+                        .collect()
+                } else {
+                    let key = keys.downcast_ref::<NSString>();
+                    key.map(|key| key.to_string()).into_iter().collect()
+                }
+            })
+            .unwrap_or_default();
+        Search {
+            keys,
+            start: get(ns_string!("AXStartElement"))
+                .and_then(|start| self.node_id_in_same_window(&start)),
+            forward: string(ns_string!("AXDirection"))
+                .is_none_or(|direction| direction == "AXDirectionNext"),
+            // -1 means no limit.
+            limit: get(ns_string!("AXResultsLimit"))
+                .and_then(|limit| Some(limit.downcast_ref::<NSNumber>()?.as_isize()))
+                .and_then(|limit| limit.try_into().ok()),
+            children_only: get(ns_string!("AXImmediateDescendantsOnly"))
+                .and_then(|only| Some(only.downcast_ref::<NSNumber>()?.as_bool()))
+                .unwrap_or(false),
+            text: string(ns_string!("AXSearchText")).unwrap_or_default(),
+        }
     }
 
     fn table_headers(&self, role: Role) -> Option<Retained<NSArray<PlatformNode>>> {

@@ -109,7 +109,7 @@ fn is_form_control(role: Role) -> bool {
 }
 
 /// The nodes under `root` (`root` included) that VoiceOver can reach, in document order.
-fn document_order<'a>(root: &NodeRef<'a>) -> Vec<NodeRef<'a>> {
+pub(crate) fn document_order<'a>(root: &NodeRef<'a>) -> Vec<NodeRef<'a>> {
     fn visit<'a>(node: &NodeRef<'a>, out: &mut Vec<NodeRef<'a>>) {
         out.push(*node);
         for child in node.filtered_children(filter) {

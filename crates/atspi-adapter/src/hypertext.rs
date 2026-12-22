@@ -10,7 +10,10 @@
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef};
 use std::{ops::Range, sync::Arc};
 
-use crate::{Error, PlatformNode, Result, context::Context, derived::Links, filters::node_filter};
+use crate::{
+    Error, PlatformNode, Result, context::Context, derived::Links, filters::node_filter,
+    text_attributes::supports_text,
+};
 
 /// The links in the text of `node`, in order. A screen reader asks for them one at a time,
 /// and each time the whole text would be walked, so they are kept until the tree changes.
@@ -53,7 +56,7 @@ fn link_around(run: &NodeRef<'_>, text: &NodeRef<'_>) -> Option<FullNodeId> {
 fn range_in_text(link: &NodeRef<'_>, context: &Context) -> Option<Range<usize>> {
     let mut ancestor = link.parent();
     while let Some(node) = ancestor {
-        if node.supports_text_ranges() {
+        if supports_text(&node) {
             return links(&node, context)
                 .iter()
                 .find(|(id, _)| *id == link.id())
@@ -71,7 +74,7 @@ fn to_i32(value: usize) -> Result<i32> {
 impl PlatformNode {
     fn with_links<T>(&self, f: impl FnOnce(&Links) -> Result<T>) -> Result<T> {
         self.resolve_with_context(|node, _, context| {
-            if node.supports_text_ranges() {
+            if supports_text(&node) {
                 f(&links(&node, context))
             } else {
                 Err(Error::UnsupportedInterface)

@@ -3,6 +3,9 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 
+// Modified for nexaccess-macos: the native subviews of the view, next to the AccessKit
+// nodes. See NOTICE.md.
+
 use accesskit::{ActionHandler, ActivationHandler, TreeUpdate};
 use objc2::{
     AnyThread, DefinedClass, define_class,
@@ -15,7 +18,7 @@ use objc2::{
     runtime::{AnyClass, AnyObject, ClassBuilder, Sel},
     sel,
 };
-use objc2_app_kit::{NSView, NSWindow};
+use objc2_app_kit::{NSAccessibility, NSAccessibilityUnignoredChildren, NSView, NSWindow};
 use objc2_foundation::{NSArray, NSObject, NSPoint};
 use std::{
     cell::RefCell,
@@ -112,15 +115,59 @@ unsafe extern "C" fn superclass(this: &NSView, _cmd: Sel) -> Option<&AnyClass> {
     prev_class.superclass()
 }
 
+/// The visible native views in `view`, such as a web view the program shows on top of what it draws
+/// itself. AccessKit knows nothing of them.
+fn native_subviews(view: &NSView) -> Vec<Retained<NSView>> {
+    let mut subviews = view.subviews().to_vec();
+    subviews.retain(|subview| !subview.isHidden());
+    subviews
+}
+
+/// The element at `point` (on the screen) in the native views in `view`, the topmost first.
+fn native_hit_test(view: &NSView, point: NSPoint) -> Option<Retained<AnyObject>> {
+    native_subviews(view).into_iter().rev().find_map(|subview| {
+        let frame = subview.accessibilityFrame();
+        let is_inside = point.x >= frame.origin.x
+            && point.x < frame.origin.x + frame.size.width
+            && point.y >= frame.origin.y
+            && point.y < frame.origin.y + frame.size.height;
+        if !is_inside {
+            None
+        } else if subview.isAccessibilityElement() {
+            unsafe { msg_send![&*subview, accessibilityHitTest: point] }
+        } else {
+            // A plain container, which may let the point through to the view below it.
+            native_hit_test(&subview, point)
+        }
+    })
+}
+
 unsafe extern "C" fn children(this: &NSView, _cmd: Sel) -> *mut NSArray<NSObject> {
     let Some(associated) = associated_object(this) else {
         return unsafe { msg_send![super(this, prev_class(this)), accessibilityChildren] };
     };
     let mut state = associated.ivars().state.borrow_mut();
     let state_mut = &mut *state;
-    state_mut
+    let nodes = state_mut
         .adapter
-        .view_children(&mut *state_mut.activation_handler)
+        .view_children(&mut *state_mut.activation_handler);
+    // The native views may ask this one for something.
+    drop(state);
+    let subviews = native_subviews(this);
+    if subviews.is_empty() {
+        return nodes;
+    }
+    let mut children = unsafe { nodes.as_ref() }
+        .map(|nodes| nodes.to_vec())
+        .unwrap_or_default();
+    let subviews = NSArray::from_retained_slice(&subviews);
+    // Plain containers are left out, for what they contain. SAFETY: views are objects.
+    let subviews = unsafe {
+        let subviews = NSAccessibilityUnignoredChildren(subviews.cast_unchecked());
+        Retained::cast_unchecked::<NSArray<NSObject>>(subviews)
+    };
+    children.extend(subviews.to_vec());
+    Retained::autorelease_return(NSArray::from_retained_slice(&children))
 }
 
 unsafe extern "C" fn focus(this: &NSView, _cmd: Sel) -> *mut NSObject {
@@ -136,6 +183,9 @@ unsafe extern "C" fn hit_test(this: &NSView, _cmd: Sel, point: NSPoint) -> *mut 
     let Some(associated) = associated_object(this) else {
         return unsafe { msg_send![super(this, prev_class(this)), accessibilityHitTest: point] };
     };
+    if let Some(element) = native_hit_test(this, point) {
+        return Retained::autorelease_return(element).cast();
+    }
     let mut state = associated.ivars().state.borrow_mut();
     let state_mut = &mut *state;
     state_mut

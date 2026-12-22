@@ -33,7 +33,7 @@ use crate::{
     node_actions, node_attributes,
     relations::relations,
     table::{is_cell, is_table},
-    text_attributes::{text_attribute, text_attributes},
+    text_attributes::{range_with_same_marks, supports_text, text_attribute, text_attributes},
     util::*,
 };
 
@@ -446,6 +446,9 @@ impl NodeWrapper<'_> {
         if let Some(role_description) = self.braille_role_description() {
             attributes.insert("brailleroledescription", role_description.to_string());
         }
+        if let Some(value) = self.combo_box_value() {
+            attributes.insert("valuetext", value);
+        }
         node_attributes::add_attributes(self.0, &mut attributes);
 
         attributes
@@ -493,7 +496,7 @@ impl NodeWrapper<'_> {
     }
 
     fn supports_text(&self) -> bool {
-        self.0.supports_text_ranges()
+        supports_text(self.0)
     }
 
     fn supports_value(&self) -> bool {
@@ -606,6 +609,14 @@ impl NodeWrapper<'_> {
         self.0.numeric_value()
     }
 
+    /// The value of a combo box that has no text to say it. Its name is its label, and the Value
+    /// interface is about numbers.
+    fn combo_box_value(&self) -> Option<String> {
+        (matches!(self.0.role(), Role::ComboBox | Role::EditableComboBox) && !self.supports_text())
+            .then(|| self.0.value())
+            .flatten()
+    }
+
     fn value_text(&self) -> Option<String> {
         if self.0.label_comes_from_value() {
             return None;
@@ -687,6 +698,13 @@ impl NodeWrapper<'_> {
             adapter.emit_object_event(
                 self.id(),
                 ObjectEvent::PropertyChanged(Property::Value(value)),
+            );
+        } else if self.current_value().is_none() && self.combo_box_value() != old.combo_box_value()
+        {
+            // There is no number; Orca reads the attribute when it gets this.
+            adapter.emit_object_event(
+                self.id(),
+                ObjectEvent::PropertyChanged(Property::Value(0.0)),
             );
         }
     }
@@ -1722,15 +1740,16 @@ impl PlatformNode {
                 pos.backward_to_format_start()
             };
             let end = pos.forward_to_format_end();
+            let (start, end) = range_with_same_marks(
+                &node,
+                pos.inner_node(),
+                start.to_global_usv_index(),
+                end.to_global_usv_index(),
+            );
             Ok((
                 result,
-                start
-                    .to_global_usv_index()
-                    .try_into()
-                    .map_err(|_| Error::TooManyCharacters)?,
-                end.to_global_usv_index()
-                    .try_into()
-                    .map_err(|_| Error::TooManyCharacters)?,
+                start.try_into().map_err(|_| Error::TooManyCharacters)?,
+                end.try_into().map_err(|_| Error::TooManyCharacters)?,
             ))
         })
     }

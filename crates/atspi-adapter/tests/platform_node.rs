@@ -8,7 +8,7 @@ use accesskit::{
 use nexaccess_atspi_adapter::{
     Adapter, AdapterCallback, AppContext, CellExtents, Event, FullNodeId, Granularity, Interface,
     InterfaceSet,
-    MatchRule, MatchType, NodeIdOrRoot, ObjectEvent, PlatformNode, RelationType, Role as AtspiRole,
+    MatchRule, MatchType, NodeIdOrRoot, ObjectEvent, PlatformNode, Property, RelationType, Role as AtspiRole,
     State, TreeTraversalType, WindowBounds,
 };
 use std::{
@@ -24,6 +24,7 @@ struct Log {
     registered: Arc<Mutex<Registered>>,
     children: Arc<Mutex<Vec<String>>>,
     attribute_changes: Arc<Mutex<Vec<u64>>>,
+    value_changes: Arc<Mutex<Vec<u64>>>,
     requests: Arc<Mutex<Vec<ActionRequest>>>,
 }
 
@@ -57,6 +58,9 @@ impl AdapterCallback for Log {
         {
             if let ObjectEvent::TextAttributesChanged = event {
                 self.attribute_changes.lock().unwrap().push(local(target));
+            }
+            if let ObjectEvent::PropertyChanged(Property::Value(_)) = event {
+                self.value_changes.lock().unwrap().push(local(target));
             }
             let mut children = self.children.lock().unwrap();
             match event {
@@ -1226,4 +1230,100 @@ fn a_change_of_text_attributes_is_told_once() {
     french.set_language("fr");
     adapter.update(update(vec![(1, french)], None));
     assert_eq!(changes(&log), [1]);
+}
+
+/// Orca takes the words of a heading from its text, not from its name (AccessKit #854).
+#[test]
+fn a_heading_with_text_runs_has_text() {
+    let heading = |ids: &[u64]| (1, node(Role::Heading, ids));
+    let (mut adapter, log) = adapter(vec![
+        (0, node(Role::Window, &[1, 4])),
+        heading(&[2]),
+        (2, run("Getting started")),
+        (4, labelled(Role::Heading, "No runs")),
+    ]);
+    let with_runs = find(&adapter, 1);
+    assert!(with_runs.interfaces().unwrap().contains(Interface::Text));
+    assert!(!with_runs.interfaces().unwrap().contains(Interface::EditableText));
+    assert_eq!(with_runs.text(0, -1).unwrap(), "Getting started");
+    let without = find(&adapter, 4);
+    assert!(!without.interfaces().unwrap().contains(Interface::Text));
+    assert!(without.text(0, -1).is_err());
+
+    // The object server is told when the text goes and comes.
+    let registered = |log: &Log| {
+        let registered = log.registered.lock().unwrap();
+        let (_, interfaces) = registered.iter().find(|(id, _)| local(**id) == 1).unwrap();
+        interfaces.contains(Interface::Text)
+    };
+    assert!(registered(&log));
+    adapter.update(update(vec![heading(&[])], None));
+    assert!(!registered(&log));
+    adapter.update(update(vec![heading(&[3]), (3, run("Again"))], None));
+    assert!(registered(&log));
+}
+
+/// Orca asks a combo box for `valuetext` first (AccessKit #824).
+#[test]
+fn a_combo_box_tells_its_value() {
+    let combo_box = |value: &str| {
+        let mut combo_box = labelled(Role::ComboBox, "Fruit");
+        combo_box.set_value(value);
+        combo_box
+    };
+    let mut editable = node(Role::EditableComboBox, &[4]);
+    editable.set_value("typed");
+    let (mut adapter, log) = adapter(vec![
+        (0, node(Role::Window, &[1, 2, 3])),
+        (1, combo_box("Apple")),
+        (2, labelled(Role::ComboBox, "Empty")),
+        (3, editable),
+        (4, run("typed")),
+    ]);
+    let value = |adapter: &Adapter, id| find(adapter, id).attributes().unwrap().remove("valuetext");
+    assert_eq!(value(&adapter, 1).as_deref(), Some("Apple"));
+    assert_eq!(value(&adapter, 2), None);
+    assert_eq!(value(&adapter, 3), None, "it has text, which says it");
+
+    adapter.update(update(vec![(1, combo_box("Pear"))], None));
+    assert_eq!(value(&adapter, 1).as_deref(), Some("Pear"));
+    assert_eq!(*log.value_changes.lock().unwrap(), [1]);
+    adapter.update(update(vec![(1, combo_box("Pear"))], None));
+    assert_eq!(*log.value_changes.lock().unwrap(), [1]);
+}
+
+/// From AccessKit af860fa. The marks can be all that tells two runs apart.
+#[test]
+fn spelling_and_grammar_errors_are_text_attributes() {
+    let mut spelling = run("teh ");
+    spelling.set_is_spelling_error();
+    let mut grammar = run("cats sits");
+    grammar.set_is_grammar_error();
+    let input = |ids: &[u64]| (1, node(Role::MultilineTextInput, ids));
+    let (mut adapter, log) = adapter(vec![
+        (0, node(Role::Window, &[1])),
+        input(&[2, 3, 4, 5, 6]),
+        (2, run("I ")),
+        (3, run("saw ")),
+        (4, spelling),
+        (5, grammar),
+        (6, run(".")),
+    ]);
+    let at = |adapter: &Adapter, offset| {
+        let (mut attributes, start, end) =
+            find(adapter, 1).text_attribute_run(offset, true).unwrap();
+        (attributes.remove("invalid"), start, end)
+    };
+    let mark = |mark: &str| Some(mark.to_string());
+    assert_eq!(at(&adapter, 0), (None, 0, 6));
+    assert_eq!(at(&adapter, 5), (None, 0, 6));
+    assert_eq!(at(&adapter, 6), (mark("spelling"), 6, 10));
+    assert_eq!(at(&adapter, 9), (mark("spelling"), 6, 10));
+    assert_eq!(at(&adapter, 12), (mark("grammar"), 10, 19));
+    assert_eq!(at(&adapter, 19), (None, 19, 20));
+    assert_eq!(at(&adapter, 20), (None, 19, 20));
+
+    adapter.update(update(vec![(4, run("the "))], None));
+    assert_eq!(*log.attribute_changes.lock().unwrap(), [1]);
+    assert_eq!(at(&adapter, 7), (None, 0, 10));
 }

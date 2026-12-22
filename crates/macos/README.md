@@ -10,6 +10,9 @@ technologies of macOS:
 - custom actions in the VoiceOver actions menu;
 - custom rotors for headings, links, landmarks and form controls;
 - headings with their level, landmarks that say what they are;
+- searches for headings, links, tables and the like in web content;
+- the language of every element, for the voice of VoiceOver;
+- native views next to the AccessKit elements;
 - `accessibilityTitleUIElement` from `labelled_by`, and `AXInvalid`.
 
 It is a fork of `accesskit_macos` 0.27.3 with the same Rust API: use `nexaccess_macos::Adapter`

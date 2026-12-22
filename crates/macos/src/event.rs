@@ -3,11 +3,11 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 
-// Modified for nexaccess-macos: notifications for expanding and collapsing, and
-// announcements of values in live regions. See NOTICE.md.
+// Modified for nexaccess-macos: notifications for expanding and collapsing and for
+// added nodes, and announcements of values in live regions. See NOTICE.md.
 
 use accesskit::{Live, Role};
-use accesskit_consumer::{FilterResult, FullNodeId, NodeRef, TreeChangeHandler};
+use accesskit_consumer::{FilterResult, FullNodeId, NodeRef, TreeChangeHandler, TreeState};
 use hashbrown::HashSet;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2_app_kit::*;
@@ -29,6 +29,8 @@ pub(crate) enum QueuedEvent {
         notification: &'static NSAccessibilityNotificationName,
     },
     NodeDestroyed(FullNodeId),
+    /// Nodes were added. One for a whole update, however many there are.
+    LayoutChanged,
     Announcement {
         text: String,
         priority: NSAccessibilityPriorityLevel,
@@ -64,6 +66,18 @@ impl QueuedEvent {
                             NSAccessibilityUIElementDestroyedNotification,
                         )
                     };
+                }
+            }
+            Self::LayoutChanged => {
+                // Without user info, which would make VoiceOver move to the elements in it.
+                // The tree must not be borrowed while the notification is posted.
+                let target = layout_changed_target(context.tree.borrow().state());
+                let notification = unsafe { NSAccessibilityLayoutChangedNotification };
+                if let Some(node_id) = target {
+                    let platform_node = context.get_or_create_platform_node(node_id);
+                    unsafe { NSAccessibilityPostNotification(&platform_node, notification) };
+                } else if let Some(view) = context.view.load() {
+                    unsafe { NSAccessibilityPostNotification(&view, notification) };
                 }
             }
             Self::Announcement { text, priority } => {
@@ -141,25 +155,32 @@ pub(crate) fn focus_event(node_id: FullNodeId) -> QueuedEvent {
     }
 }
 
+/// The node to post the change of layout on: the focused one, or else the root. `None` if neither
+/// is an element of its own.
+fn layout_changed_target(state: &TreeState) -> Option<FullNodeId> {
+    state
+        .focus()
+        .into_iter()
+        .chain([state.root()])
+        .find(|node| filter(node) == FilterResult::Include)
+        .map(|node| node.id())
+}
+
+#[derive(Default)]
 pub(crate) struct EventGenerator {
-    context: Rc<Context>,
     events: Vec<QueuedEvent>,
     text_changed: HashSet<FullNodeId>,
     selected_rows_changed: HashSet<FullNodeId>,
+    nodes_added: bool,
 }
 
 impl EventGenerator {
-    pub(crate) fn new(context: Rc<Context>) -> Self {
-        Self {
-            context,
-            events: Vec::new(),
-            text_changed: HashSet::new(),
-            selected_rows_changed: HashSet::new(),
+    pub(crate) fn into_events(mut self) -> Vec<QueuedEvent> {
+        if self.nodes_added {
+            // First, so that the new nodes are known when the focus moves to one of them.
+            self.events.insert(0, QueuedEvent::LayoutChanged);
         }
-    }
-
-    pub(crate) fn into_result(self) -> QueuedEvents {
-        QueuedEvents::new(self.context, self.events)
+        self.events
     }
 
     fn remove_subtree(&mut self, node: &NodeRef) {
@@ -234,6 +255,7 @@ impl TreeChangeHandler for EventGenerator {
         if filter(node) != FilterResult::Include {
             return;
         }
+        self.nodes_added = true;
         if let Some(true) = node.is_selected() {
             self.enqueue_selected_rows_change_if_needed(node);
         }
@@ -261,6 +283,9 @@ impl TreeChangeHandler for EventGenerator {
                 self.events.push(QueuedEvent::NodeDestroyed(new_node.id()));
             }
             return;
+        }
+        if old_filter_result != FilterResult::Include {
+            self.nodes_added = true;
         }
         let node_id = new_node.id();
         let old_wrapper = NodeWrapper(old_node);
@@ -347,5 +372,87 @@ impl TreeChangeHandler for EventGenerator {
             self.enqueue_selected_rows_change_if_needed(node);
         }
         self.events.push(QueuedEvent::NodeDestroyed(node.id()));
+    }
+}
+
+// These don't post anything, so they don't need the main thread.
+#[cfg(test)]
+mod tests {
+    use accesskit::{Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate};
+    use accesskit_consumer::Tree;
+
+    use super::{EventGenerator, QueuedEvent, layout_changed_target};
+
+    const ROOT: NodeId = NodeId(0);
+
+    fn update(children: &[u64], focus: NodeId, hidden: bool) -> TreeUpdate {
+        let children: Vec<_> = children.iter().copied().map(NodeId).collect();
+        let mut root = Node::new(Role::Window);
+        root.set_children(children.clone());
+        let mut nodes = vec![(ROOT, root)];
+        nodes.extend(children.into_iter().map(|id| {
+            let mut node = Node::new(Role::Button);
+            if hidden {
+                node.set_hidden();
+            }
+            (id, node)
+        }));
+        TreeUpdate {
+            nodes,
+            tree: Some(TreeInfo::new(ROOT)),
+            tree_id: TreeId::ROOT,
+            focus,
+        }
+    }
+
+    fn events(tree: &mut Tree, update: TreeUpdate) -> Vec<QueuedEvent> {
+        let mut generator = EventGenerator::default();
+        tree.update_and_process_changes(update, &mut generator);
+        generator.into_events()
+    }
+
+    fn layout_changes(events: &[QueuedEvent]) -> usize {
+        events
+            .iter()
+            .filter(|event| matches!(event, QueuedEvent::LayoutChanged))
+            .count()
+    }
+
+    #[test]
+    fn added_nodes_change_the_layout_once_and_before_the_focus() {
+        let mut tree = Tree::new(update(&[1], ROOT, false), true);
+        let events = events(&mut tree, update(&[1, 2, 3], NodeId(3), false));
+        assert_eq!(layout_changes(&events), 1);
+        assert!(matches!(events[0], QueuedEvent::LayoutChanged));
+        assert!(
+            events[1..]
+                .iter()
+                .any(|event| matches!(event, QueuedEvent::Generic { .. }))
+        );
+    }
+
+    #[test]
+    fn a_node_that_is_shown_changes_the_layout() {
+        let mut tree = Tree::new(update(&[1], ROOT, true), true);
+        let events = events(&mut tree, update(&[1], ROOT, false));
+        assert_eq!(layout_changes(&events), 1);
+    }
+
+    #[test]
+    fn an_update_without_new_nodes_does_not_change_the_layout() {
+        let mut tree = Tree::new(update(&[1, 2], ROOT, false), true);
+        let events = events(&mut tree, update(&[1], NodeId(1), false));
+        assert_eq!(layout_changes(&events), 0);
+    }
+
+    #[test]
+    fn a_layout_change_is_posted_on_the_focus_or_the_root() {
+        let target = |focus, is_host_focused| {
+            let tree = Tree::new(update(&[1], focus, false), is_host_focused);
+            let target = layout_changed_target(tree.state()).unwrap();
+            tree.state().locate_node(target).unwrap().0
+        };
+        assert_eq!(target(NodeId(1), true), NodeId(1));
+        assert_eq!(target(NodeId(1), false), ROOT);
     }
 }

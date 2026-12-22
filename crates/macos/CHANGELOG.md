@@ -3,6 +3,36 @@
 All notable changes to nexaccess-macos are recorded here. The changelog of the upstream release it
 was forked from is kept as `crates/macos/CHANGELOG-upstream.md`.
 
+## 0.5.1 (unreleased)
+
+None of this has been tried with VoiceOver yet.
+
+### Fixed
+- Levels are counted from 0, as AccessKit documents them and as the Linux adapter reads them. A
+  heading with `set_level(1)`, which is level 2, was read as level 1, and the rows of an outline were
+  told to be a level higher than they are. **A program that counted from 1 to make up for this has to
+  count from 0 now.**
+- Only elements with text answer for text, and only values that can be set are told to be settable.
+  Every button had both for other processes (AccessKit #900).
+- Links and groups have an `AXDescription`, by which VoiceOver reads them (AccessKit #901).
+- Every element has the `AXLanguage` that the program gives it, by which VoiceOver chooses the voice
+  (AccessKit #902).
+- One `AXLayoutChanged` for each update that adds elements, and when the first tree replaces the
+  placeholder (AccessKit #903).
+- `AXVisibleCharacterRange` of text, which VoiceOver needs to read the previous word (AccessKit #906).
+- A disabled control has a press even if the program gives it no `Click`, so that VoiceOver says
+  "dimmed" and not "no action available". Pressing a disabled control does nothing (AccessKit #851).
+- `SubclassingAdapter` no longer hides the native views in the view, such as a web view. They come
+  after the AccessKit elements (AccessKit #859).
+- A splitter that can be focused has its number as the value and its text as the value description,
+  as sliders have (from AccessKit commit `0e67cb5`).
+
+### Added
+- `AXUIElementsForSearchPredicate` and `AXUIElementCountForSearchPredicate` for `RootWebArea`, with
+  which VoiceOver finds headings, links, tables and the like in web content (AccessKit #905).
+  Searches for fonts and styles find nothing.
+- Misspelled text is marked in attributed strings (from AccessKit commit `af860fa`).
+
 ## 0.5.0 (2026-12-18)
 
 ### Changed
