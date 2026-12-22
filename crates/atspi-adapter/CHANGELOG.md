@@ -22,7 +22,9 @@ application the new version. Nothing in the API is changed.
 - Orca can read a heading by character and word. A heading or a subtitle with text runs has the
   `Text` interface (AccessKit #854).
 - Orca reads the value of a combo box whose text is not in a text field, and is told when it
-  changes. It is in the attribute `valuetext` (AccessKit #824).
+  changes. It is in the attribute `valuetext` (AccessKit #824). Orca 51 says the new value at once.
+  Orca 48 says it only when the combo box gets the focus again: it leaves out changes of a value that
+  is not a number.
 
 ### Added
 - Spelling and grammar errors are the text attribute `invalid`, `spelling` or `grammar`, and a run of
