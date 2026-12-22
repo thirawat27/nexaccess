@@ -4,6 +4,16 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## nexaccess-unix 0.3.11 - 2026-12-22
+
+`nexaccess-unix` 0.3.11. The other packages are unchanged; `cargo update` gives an application the
+new version. Nothing in the API is changed.
+
+### Fixed
+- An application answers a screen reader that asks about it as soon as the registry announces it.
+  It announced itself before it had its `Accessible` and `Cache` interfaces, so such a call could
+  fail with `UnknownInterface`. `accesskit_unix` 0.24.2 does the same.
+
 ## nexaccess-unix 0.3.10 - 2026-12-22
 
 `nexaccess-unix` 0.3.10. The other packages are unchanged. Nothing in the API is changed.
