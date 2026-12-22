@@ -4,6 +4,15 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## nexaccess-unix 0.3.10 - 2026-12-22
+
+`nexaccess-unix` 0.3.10. The other packages are unchanged. Nothing in the API is changed.
+
+### Changed
+- Needs `nexaccess-atspi-adapter` 0.6.2, so that an application that patches `accesskit_unix` with
+  the tag of this version has its fixes for Orca too: the text of headings, the value of combo boxes,
+  and spelling and grammar errors.
+
 ## nexaccess-atspi-adapter 0.6.2 - 2026-12-22
 
 `nexaccess-atspi-adapter` 0.6.2. The other packages for Linux are unchanged; `cargo update` gives an
