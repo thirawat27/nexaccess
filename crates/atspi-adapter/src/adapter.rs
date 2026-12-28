@@ -3,7 +3,7 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 //
-// Modified for nexaccess in 2026 (objects are unregistered on drop; forked from accesskit_atspi_common 0.21.2). See NOTICE.md.
+// Modified for nexaccess in 2026 (objects are unregistered on drop, only changed text runs are compared; forked from accesskit_atspi_common 0.21.2). See NOTICE.md.
 
 // Derived from Chromium's accessibility abstraction.
 // Copyright 2017 The Chromium Authors. All rights reserved.
@@ -142,12 +142,11 @@ impl<'a> AdapterChangeHandler<'a> {
             return;
         }
         self.checked_text_change.insert(id);
-        let old_text = old_node.document_range().text();
-        let new_text = new_node.document_range().text();
+        let (start_index, old_text, new_text) = changed_text(old_node, new_node);
 
         let mut old_chars = old_text.chars();
         let mut new_chars = new_text.chars();
-        let mut prefix_usv_count = 0;
+        let mut prefix_usv_count = start_index;
         let mut prefix_byte_count = 0;
         loop {
             match (old_chars.next(), new_chars.next()) {
@@ -398,6 +397,60 @@ impl TreeChangeHandler for AdapterChangeHandler<'_> {
             self.remove_node(node);
         }
     }
+}
+
+/// What may differ between the texts of two states of a node, and the index of the character it
+/// starts at. The text runs before and after are the same in both and are left out, so that a key
+/// press in a long document doesn't copy and compare all of it.
+fn changed_text(old_node: &NodeRef, new_node: &NodeRef) -> (i32, String, String) {
+    if let (Some(old_runs), Some(new_runs)) = (direct_runs(old_node), direct_runs(new_node)) {
+        let same_before = old_runs
+            .iter()
+            .zip(&new_runs)
+            .take_while(|(old, new)| old == new)
+            .count();
+        let (before, old_runs) = old_runs.split_at(same_before);
+        let new_runs = &new_runs[same_before..];
+        let same_after = old_runs
+            .iter()
+            .rev()
+            .zip(new_runs.iter().rev())
+            .take_while(|(old, new)| old == new)
+            .count();
+        let start: usize = before.iter().map(|(_, text)| text.chars().count()).sum();
+        if let Ok(start) = start.try_into() {
+            let text = |runs: &[(FullNodeId, &str)]| {
+                runs[..runs.len() - same_after]
+                    .iter()
+                    .map(|(_, text)| *text)
+                    .collect()
+            };
+            return (start, text(old_runs), text(new_runs));
+        }
+    }
+    (
+        0,
+        old_node.document_range().text(),
+        new_node.document_range().text(),
+    )
+}
+
+/// The text runs of a node with their texts, if all its children are text runs. `None` too for a
+/// password input, whose text is masked or not depending on all of it.
+fn direct_runs<'a>(node: &NodeRef<'a>) -> Option<Vec<(FullNodeId, &'a str)>> {
+    if node.is_password_input() {
+        return None;
+    }
+    node.children()
+        .map(|child| {
+            let data = child.data();
+            let text = match data.character_lengths() {
+                [] => "",
+                _ => data.value()?,
+            };
+            (child.role() == Role::TextRun).then_some((child.id(), text))
+        })
+        .collect()
 }
 
 /// Whether a node that is in two states of the tree is on the bus in one but not the other.

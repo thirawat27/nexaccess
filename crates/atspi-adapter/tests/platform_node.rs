@@ -18,6 +18,12 @@ use std::{
 
 type Registered = HashMap<FullNodeId, InterfaceSet>;
 
+#[derive(Clone, Debug, PartialEq)]
+enum TextChange {
+    Removed(usize, String),
+    Inserted(usize, String),
+}
+
 /// Keeps what the object server and the application would see.
 #[derive(Clone, Default)]
 struct Log {
@@ -25,6 +31,7 @@ struct Log {
     children: Arc<Mutex<Vec<String>>>,
     attribute_changes: Arc<Mutex<Vec<u64>>>,
     value_changes: Arc<Mutex<Vec<u64>>>,
+    text_changes: Arc<Mutex<Vec<TextChange>>>,
     requests: Arc<Mutex<Vec<ActionRequest>>>,
 }
 
@@ -61,6 +68,19 @@ impl AdapterCallback for Log {
             }
             if let ObjectEvent::PropertyChanged(Property::Value(_)) = event {
                 self.value_changes.lock().unwrap().push(local(target));
+            }
+            match &event {
+                ObjectEvent::TextRemoved { start_index, length, content } => {
+                    assert_eq!(*length as usize, content.chars().count());
+                    let change = TextChange::Removed(*start_index as usize, content.clone());
+                    self.text_changes.lock().unwrap().push(change);
+                }
+                ObjectEvent::TextInserted { start_index, length, content } => {
+                    assert_eq!(*length as usize, content.chars().count());
+                    let change = TextChange::Inserted(*start_index as usize, content.clone());
+                    self.text_changes.lock().unwrap().push(change);
+                }
+                _ => {}
             }
             let mut children = self.children.lock().unwrap();
             match event {
@@ -1326,4 +1346,94 @@ fn spelling_and_grammar_errors_are_text_attributes() {
     adapter.update(update(vec![(4, run("the "))], None));
     assert_eq!(*log.attribute_changes.lock().unwrap(), [1]);
     assert_eq!(at(&adapter, 7), (None, 0, 10));
+}
+
+/// Do to `text` what the events say.
+fn replay(text: &str, changes: &[TextChange]) -> String {
+    let mut text: Vec<char> = text.chars().collect();
+    for change in changes {
+        match change {
+            TextChange::Removed(start, content) => {
+                let removed: String = text.drain(*start..*start + content.chars().count()).collect();
+                assert_eq!(&removed, content);
+            }
+            TextChange::Inserted(start, content) => {
+                text.splice(*start..*start, content.chars());
+            }
+        }
+    }
+    text.into_iter().collect()
+}
+
+#[test]
+fn a_change_in_a_long_text_names_only_what_changed() {
+    let (mut adapter, log) = adapter(lines(&["é one\n", "two\n", "three\n", "four"]));
+    adapter.update(update(vec![(4, run("thrice\n"))], None));
+    assert_eq!(
+        *log.text_changes.lock().unwrap(),
+        [
+            TextChange::Removed(13, "e".into()),
+            TextChange::Inserted(13, "ic".into()),
+        ]
+    );
+}
+
+/// Runs come, go and change, directly in the text or in a container in it.
+#[test]
+fn text_events_turn_the_old_text_into_the_new_one() {
+    const WORDS: [&str; 6] = ["a\n", "a\n", "", "é", "ab", "สวัสดี\n"];
+    let mut seed = 1_u32;
+    let mut random = move |below: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed as usize % below
+    };
+    for role in [Role::MultilineTextInput, Role::PasswordInput] {
+        // The runs in the order they are in, by id. Those from `split` on are in the container 100.
+        let mut runs: Vec<(u64, &str)> = vec![(2, "ab"), (3, "a\n")];
+        let mut next_id = 4;
+        let nodes = |runs: &[(u64, &str)], split: Option<usize>| {
+            let ids: Vec<u64> = runs.iter().map(|(id, _)| *id).collect();
+            let mut nodes: Vec<_> = runs.iter().map(|(id, text)| (*id, run(text))).collect();
+            if let Some(split) = split {
+                let mut children = ids[..split].to_vec();
+                children.push(100);
+                nodes.push((1, node(role, &children)));
+                nodes.push((100, node(Role::GenericContainer, &ids[split..])));
+            } else {
+                nodes.push((1, node(role, &ids)));
+            }
+            nodes.push((0, node(Role::Window, &[1])));
+            nodes
+        };
+        let (mut adapter, log) = adapter(nodes(&runs, None));
+        let text = |adapter: &Adapter| find(adapter, 1).text(0, -1).unwrap();
+        for _ in 0..2_000 {
+            let old_text = text(&adapter);
+            for _ in 0..=random(2) {
+                let word = WORDS[random(WORDS.len())];
+                let at = random(runs.len());
+                match random(4) {
+                    0 if runs.len() > 1 => {
+                        runs.remove(at);
+                    }
+                    1 if runs.len() < 8 => {
+                        runs.insert(at, (next_id, word));
+                        next_id += 1 + u64::from(next_id == 99);
+                    }
+                    2 => {
+                        let other = random(runs.len());
+                        runs.swap(at, other);
+                    }
+                    _ => runs[at].1 = word,
+                }
+            }
+            let split = (random(3) == 0).then(|| random(runs.len()));
+            log.text_changes.lock().unwrap().clear();
+            adapter.update(update(nodes(&runs, split), None));
+            let changes = log.text_changes.lock().unwrap().clone();
+            assert_eq!(replay(&old_text, &changes), text(&adapter), "{changes:?}");
+        }
+    }
 }
