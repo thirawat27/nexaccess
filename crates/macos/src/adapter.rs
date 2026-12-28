@@ -3,14 +3,15 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 
-// Modified for nexaccess-macos: no hit test without a window, and a notification
-// when the first tree replaces the placeholder. See NOTICE.md.
+// Modified for nexaccess-macos: no hit test without a window, a notification when
+// the first tree replaces the placeholder, and a focus also in a window that isn't
+// the active one. See NOTICE.md.
 
 use crate::{
     context::{ActionHandlerNoMut, ActionHandlerWrapper, Context},
     event::{EventGenerator, QueuedEvent, QueuedEvents, focus_event},
     filters::filter,
-    node::can_be_focused,
+    node::focus_in_view,
     util::*,
 };
 use accesskit::{
@@ -263,13 +264,13 @@ impl Adapter {
         let context = self.get_or_init_context(activation_handler);
         let tree = context.tree.borrow();
         let state = tree.state();
-        if let Some(node) = state.focus() {
-            if can_be_focused(&node) {
-                return Retained::autorelease_return(context.get_or_create_platform_node(node.id()))
-                    as *mut _;
+        match focus_in_view(state) {
+            Some(node) => {
+                Retained::autorelease_return(context.get_or_create_platform_node(node.id()))
+                    as *mut _
             }
+            None => null_mut(),
         }
-        null_mut()
     }
 
     fn weak_view(&self) -> &Weak<NSView> {

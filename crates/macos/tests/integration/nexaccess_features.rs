@@ -15,11 +15,12 @@ use accesskit::{
 use nexaccess_macos::Adapter;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
-use objc2::{AnyThread, msg_send, sel};
+use objc2::{AnyThread, class, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibilityCustomAction, NSAccessibilityCustomRotor, NSAccessibilityCustomRotorItemResult,
     NSAccessibilityCustomRotorSearchDirection, NSAccessibilityCustomRotorSearchParameters,
-    NSAccessibilityCustomRotorType, NSAccessibilityMarkedMisspelledTextAttribute,
+    NSAccessibilityCustomRotorType, NSAccessibilityLinkTextAttribute,
+    NSAccessibilityMarkedMisspelledTextAttribute,
 };
 use objc2_foundation::{
     NSArray, NSAttributedString, NSDictionary, NSInteger, NSNumber, NSObject, NSPoint, NSRange,
@@ -65,6 +66,10 @@ pub const TESTS: &[Test] = tests![
     a_splitter_that_can_be_moved_has_a_number_and_a_text,
     misspelled_text_is_marked,
     web_content_is_searched_by_predicate,
+    a_checked_menu_item_has_a_mark,
+    a_link_in_a_text_is_an_attribute_of_it,
+    the_window_is_not_what_the_view_is_in,
+    an_inactive_window_has_a_focus_too,
 ];
 
 const ROOT: NodeId = NodeId(0);
@@ -986,4 +991,131 @@ fn web_content_is_searched_by_predicate() {
         ]
     };
     assert_eq!(count.map(|count| count.as_isize()), Some(2));
+}
+
+/// A menu with a check mark, a text with a link in it, and a list whose selected item has the
+/// focus.
+struct Menu;
+
+impl ActivationHandler for Menu {
+    fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
+        let ids = |ids: &[u64]| ids.iter().copied().map(NodeId).collect::<Vec<_>>();
+        let item = |id, role, toggled| {
+            let mut item = node(role, id, Some(id), &[]);
+            if let Some(toggled) = toggled {
+                item.set_toggled(toggled);
+            }
+            item
+        };
+        let run = |text: &str| {
+            let mut run = Node::new(Role::TextRun);
+            run.set_value(text);
+            run.set_character_lengths(vec![1; text.len()]);
+            run
+        };
+        let mut list = node(Role::ListBox, "list", Some("Files"), &ids(&[9]));
+        list.set_active_descendant(NodeId(9));
+        list.add_action(Action::Focus);
+        Some(TreeUpdate {
+            nodes: vec![
+                (
+                    ROOT,
+                    node(Role::Window, "window", Some("Window"), &ids(&[1, 5, 8])),
+                ),
+                (NodeId(1), node(Role::Menu, "menu", None, &ids(&[2, 3, 4]))),
+                (
+                    NodeId(2),
+                    item("on", Role::MenuItemCheckBox, Some(Toggled::True)),
+                ),
+                (
+                    NodeId(3),
+                    item("off", Role::MenuItemCheckBox, Some(Toggled::False)),
+                ),
+                (NodeId(4), item("plain", Role::MenuItem, None)),
+                (NodeId(5), node(Role::Label, "text", None, &ids(&[6, 7]))),
+                (NodeId(6), run("see ")),
+                (NodeId(7), node(Role::Link, "link", None, &ids(&[10]))),
+                (NodeId(10), run("this")),
+                (NodeId(8), list),
+                (
+                    NodeId(9),
+                    node(Role::ListBoxOption, "option", Some("a.txt"), &[]),
+                ),
+            ],
+            tree: Some(TreeInfo::new(ROOT)),
+            tree_id: TreeId::ROOT,
+            focus: NodeId(8),
+        })
+    }
+}
+
+fn a_checked_menu_item_has_a_mark() {
+    // VoiceOver reads the mark, not the value, of a menu item.
+    let fixture = Fixture::with(Menu);
+    let mark = |id: &str| {
+        let element = fixture.find(id);
+        let value = attribute(&element, ns_string!("AXMenuItemMarkChar"));
+        let is_listed = attribute_names(&element).contains(&"AXMenuItemMarkChar".to_string());
+        assert_eq!(is_listed, value.is_some());
+        value
+    };
+    assert_eq!(mark("on").as_deref(), Some("✓"));
+    assert_eq!(mark("off"), None);
+    assert_eq!(mark("plain"), None);
+}
+
+fn a_link_in_a_text_is_an_attribute_of_it() {
+    let fixture = Fixture::with(Menu);
+    let text: Option<Retained<NSAttributedString>> = unsafe {
+        msg_send![&*fixture.find("text"), accessibilityAttributedStringForRange: NSRange::new(0, 8)]
+    };
+    let text = text.expect("a text");
+    let link = |index: usize| -> Option<Retained<NSObject>> {
+        let name = unsafe { NSAccessibilityLinkTextAttribute };
+        let no_range: *mut NSRange = std::ptr::null_mut();
+        unsafe { msg_send![&*text, attribute: name, atIndex: index, effectiveRange: no_range] }
+    };
+    assert!(link(0).is_none());
+    assert_eq!(
+        identifier(&link(4).expect("a link")).as_deref(),
+        Some("link")
+    );
+}
+
+fn the_window_is_not_what_the_view_is_in() {
+    let fixture = Fixture::with(Menu);
+    let element = fixture.find("menu");
+    let window_of = || -> [Option<Retained<NSObject>>; 2] {
+        unsafe {
+            [
+                msg_send![&*element, accessibilityWindow],
+                msg_send![&*element, accessibilityTopLevelUIElement],
+            ]
+        }
+    };
+    assert_eq!(window_of(), [None, None]);
+
+    // A scroll view is an accessibility element of its own, between the view and the window.
+    let scroll_view: Retained<NSObject> = unsafe { msg_send![class!(NSScrollView), new] };
+    let window: Retained<NSObject> = unsafe { msg_send![class!(NSWindow), new] };
+    let _: () = unsafe { msg_send![&*window, setReleasedWhenClosed: false] };
+    let _: () = unsafe { msg_send![&*scroll_view, setDocumentView: &*fixture._view] };
+    let _: () = unsafe { msg_send![&*window, setContentView: &*scroll_view] };
+    assert_eq!(window_of(), [Some(window.clone()), Some(window)]);
+}
+
+fn an_inactive_window_has_a_focus_too() {
+    // AppKit answers for the first responder of every window. This one isn't the active one.
+    let view = new_view();
+    let mut adapter = unsafe {
+        Adapter::new(
+            &*view as *const objc2_app_kit::NSView as *mut c_void,
+            false,
+            Recorder::default(),
+        )
+    };
+    let focus = unsafe { adapter.focus(&mut Menu).as_ref() }.expect("a focus");
+    assert_eq!(identifier(focus).as_deref(), Some("option"));
+    let is_focused: bool = unsafe { msg_send![focus, isAccessibilityFocused] };
+    assert!(is_focused);
 }

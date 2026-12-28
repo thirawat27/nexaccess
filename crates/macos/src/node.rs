@@ -5,7 +5,8 @@
 
 // Modified for nexaccess-macos: tables, expand/collapse, custom actions, the title UI element,
 // AXInvalid, heading levels, outline rows, custom rotors, table columns, AXLanguage,
-// AXDescription, searches in web content and dimmed controls. See NOTICE.md.
+// AXDescription, searches in web content, dimmed controls, links in text, check marks of menu
+// items, the window, and the focus of inactive windows. See NOTICE.md.
 
 // Derived from Chromium's accessibility abstraction.
 // Copyright 2018 The Chromium Authors. All rights reserved.
@@ -18,7 +19,7 @@ use accesskit::{
     Action, ActionData, ActionRequest, Invalid, Orientation, Role, TextAlign, TextSelection,
     Toggled,
 };
-use accesskit_consumer::{FilterResult, FullNodeId, NodeRef, Tree};
+use accesskit_consumer::{FilterResult, FullNodeId, NodeRef, Tree, TreeState};
 use objc2::{
     AnyThread, DefinedClass, define_class, msg_send,
     rc::Retained,
@@ -313,6 +314,39 @@ pub(crate) fn can_be_focused(node: &NodeRef) -> bool {
     filter(node) == FilterResult::Include && node.role() != Role::Window
 }
 
+/// The node that has the focus in its view, also while the window is not the active one: AppKit
+/// tells the first responder of every window. Notifications are only for the active window.
+pub(crate) fn focus_in_view(state: &TreeState) -> Option<NodeRef<'_>> {
+    let focused = state.focus_in_tree();
+    let focused = focused.active_descendant().unwrap_or(focused);
+    can_be_focused(&focused).then_some(focused)
+}
+
+/// The window of the view. The view's accessibility parent is something else if the view is in a
+/// scroll view or a split view.
+fn window_of(context: &Context) -> Option<Retained<AnyObject>> {
+    let window = context.view.load()?.window()?;
+    Some(Retained::into_super(Retained::into_super(
+        Retained::into_super(window),
+    )))
+}
+
+/// The check mark of a menu item. VoiceOver doesn't read the value of one.
+fn menu_item_mark(node: &NodeRef) -> Option<&'static NSString> {
+    let is_menu_item = matches!(
+        node.role(),
+        Role::MenuItem | Role::MenuItemCheckBox | Role::MenuItemRadio
+    );
+    (is_menu_item && node.toggled() == Some(Toggled::True)).then(|| ns_string!("✓"))
+}
+
+/// The link that a text run of `text` is in, if it is one of those in that text.
+fn link_around<'a>(run: &NodeRef<'a>, text: &NodeRef) -> Option<NodeRef<'a>> {
+    std::iter::successors(run.parent(), |node| node.parent())
+        .take_while(|node| node.id() != text.id())
+        .find(|node| node.role() == Role::Link)
+}
+
 fn can_replace_selected_text(node: &NodeRef) -> bool {
     node.supports_text_ranges()
         && !node.is_read_only()
@@ -525,24 +559,14 @@ define_class!(
 
         #[unsafe(method_id(accessibilityWindow))]
         fn window(&self) -> Option<Retained<AnyObject>> {
-            self.resolve_with_context(|_, _, context| {
-                context
-                    .view
-                    .load()
-                    .and_then(|view| NSAccessibility::accessibilityParent(&*view))
-            })
-            .flatten()
+            self.resolve_with_context(|_, _, context| window_of(context))
+                .flatten()
         }
 
         #[unsafe(method_id(accessibilityTopLevelUIElement))]
         fn top_level(&self) -> Option<Retained<AnyObject>> {
-            self.resolve_with_context(|_, _, context| {
-                context
-                    .view
-                    .load()
-                    .and_then(|view| NSAccessibility::accessibilityParent(&*view))
-            })
-            .flatten()
+            self.resolve_with_context(|_, _, context| window_of(context))
+                .flatten()
         }
 
         #[unsafe(method_id(accessibilityChildren))]
@@ -766,7 +790,9 @@ define_class!(
 
         #[unsafe(method(isAccessibilityFocused))]
         fn is_focused(&self) -> bool {
-            self.resolve(|node| node.is_focused() && can_be_focused(node))
+            self.resolve(|node| {
+                focus_in_view(node.tree_state).is_some_and(|focused| focused.id() == node.id())
+            })
                 .unwrap_or(false)
         }
 
@@ -984,14 +1010,21 @@ define_class!(
 
         #[unsafe(method_id(accessibilityAttributedStringForRange:))]
         fn attributed_string_for_range(&self, range: NSRange) -> Option<Retained<NSAttributedString>> {
-            self.resolve(|node| {
+            self.resolve_with_context(|node, _, context| {
                 if node.supports_text_ranges() {
                     if let Some(range) = from_ns_range(node, range) {
+                        let text_node = *node;
                         let result = NSMutableAttributedString::new();
                         result.beginEditing();
                         range.traverse_text::<_, ()>(|node, text| {
                             let ns_text = NSString::from_str(text);
                             let attrs = NSMutableDictionary::<NSString, AnyObject>::new();
+                            if let Some(link) = link_around(node, &text_node) {
+                                attrs.insert(
+                                    unsafe { NSAccessibilityLinkTextAttribute },
+                                    &context.get_or_create_platform_node(link.id()),
+                                );
+                            }
                             if let Some(color) = node.background_color() {
                                 attrs.insert(
                                     unsafe { NSAccessibilityBackgroundColorTextAttribute },
@@ -1251,6 +1284,8 @@ define_class!(
                     return Some(NSString::from_str(node.braille_role_description().unwrap()))
                 } else if attr == ns_string!("AXDOMIdentifier") && node.has_html_id() {
                     return Some(NSString::from_str(node.html_id().unwrap()))
+                } else if attr == ns_string!("AXMenuItemMarkChar") {
+                    return menu_item_mark(node).map(|mark| mark.copy());
                 } else if attr == ns_string!("AXLanguage") {
                     return node.language().map(NSString::from_str);
                 } else if attr == ns_string!("AXDescription") {
@@ -1289,6 +1324,9 @@ define_class!(
                 }
                 if node.data().invalid().is_some() {
                     result.push(ns_string!("AXInvalid").copy());
+                }
+                if menu_item_mark(node).is_some() {
+                    result.push(ns_string!("AXMenuItemMarkChar").copy());
                 }
                 if node.language().is_some() {
                     result.push(ns_string!("AXLanguage").copy());
@@ -1902,6 +1940,7 @@ define_class!(
                         || node.has_braille_role_description()
                         || node.has_html_id()
                         || node.data().invalid().is_some()
+                        || menu_item_mark(node).is_some()
                         || node.language().is_some()
                         || NodeWrapper(node).ax_description().is_some()
                 }
