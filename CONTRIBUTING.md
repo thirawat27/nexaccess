@@ -114,7 +114,8 @@ Tried already, and not worth it:
   difference (115 to 124 ms against 116 to 125 ms). The time goes into the calls themselves.
 - Asking 128 objects at the same time instead of 64: no difference. 16 and 32 are slower.
 - Comparing a text before and after typing in blocks of bytes instead of by character: no
-  difference in 10 000 lines, where it varies between 4 and 12 ms.
+  difference in 10 000 lines, where it varies between 4 and 12 ms. Leaving out the text runs that
+  are the same did help; what is left there is in `accesskit_consumer`, the caret and the names.
 - Reading events: 0.33 us for one, so there is nothing to win.
 - Registering objects on the bus: 20 401 of them are there 116 ms after the program starts. Asking
   for the introspection data of all of them meanwhile makes it look like 800 ms.

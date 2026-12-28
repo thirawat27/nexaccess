@@ -4,6 +4,25 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## nexaccess-unix 0.3.12 - 2026-12-28
+
+`nexaccess-unix` 0.3.12, with `nexaccess-atspi-adapter` 0.6.3, `nexaccess-atspi` 0.5.4,
+`nexaccess-atspi-common` 0.4.3, `nexaccess-atspi-connection` 0.4.4 and `nexaccess-atspi-proxies`
+0.5.2. `cargo update` gives an application the new versions. Nothing in the API is changed. To go
+back, use the tag `nexaccess-unix-v0.3.11`.
+
+### Security
+- Needs zbus 6.9. With an older one, a message with a header field that zbus doesn't know cuts the
+  program off from the bus (RUSTSEC-2026-0724), so that a screen reader no longer reads it.
+
+### Changed
+- Typing in a long text takes less time, because only the lines that changed are compared (AccessKit
+  #929): 0.2 ms instead of 0.3 ms for a key press in 1 000 lines, and about 4 ms instead of 7 ms in
+  10 000, where it varies.
+- If one of several equal lines next to each other is added or removed, the `TextChanged` event says
+  which one it was, instead of the last of them. The text that a screen reader has afterwards is the
+  same.
+
 ## nexaccess-unix 0.3.11 - 2026-12-22
 
 `nexaccess-unix` 0.3.11. The other packages are unchanged; `cargo update` gives an application the

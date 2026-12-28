@@ -56,12 +56,15 @@ modified for nexaccess-macos. In summary:
   `setAccessibilitySelectedText:`; `AXLanguage` and `AXDescription`; searches in web content
   (`accessibilityParameterizedAttributeNames`, `accessibilityAttributeValue:forParameter:`);
   `accessibilityVisibleCharacterRange`; misspelled text in attributed strings; the press of disabled
-  controls; the values of splitters. `isAccessibilitySelectorAllowed:` answers for all of them, and
+  controls; the values of splitters; links in attributed strings; `AXMenuItemMarkChar`;
+  `accessibilityWindow` and `accessibilityTopLevelUIElement`, which are the window of the view; the
+  focus of windows that aren't the active one. `isAccessibilitySelectorAllowed:` answers for all of them, and
   `respondsToSelector:` for text and for setting the value.
 - `src/event.rs`: notifications when a node expands or collapses (`AXExpandedChanged`, and
   `AXRowExpanded`, `AXRowCollapsed` and `AXRowCountChanged` for outline rows), one
   `AXLayoutChanged` for an update that adds nodes, and announcements when the value of a live region
-  changes. `src/adapter.rs`: the same notification when the first tree replaces the placeholder.
+  changes. `src/adapter.rs`: the same notification when the first tree replaces the placeholder, and the
+  focus of windows that aren't the active one.
 - `src/subclass.rs`: the native subviews of the view, after the AccessKit nodes and in hit tests.
 - `src/util.rs`, `src/adapter.rs`: a view without a window has no place on the screen, where
   upstream panics; line numbers and the character at a position with text runs without text.

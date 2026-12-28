@@ -114,7 +114,8 @@ All packages
   found through the public API of `accesskit_consumer` 0.39.
 - The `Text` interface for headings and subtitles with text runs, and the attribute `valuetext` for
   combo boxes.
-- Children are compared through sets instead of one by one.
+- Children are compared through sets instead of one by one, and of a text that changes only the runs
+  that are not the same.
 
 `nexaccess-unix`
 - New files `collection.rs`, `table.rs` and `table_cell.rs` under `src/atspi/interfaces`: the

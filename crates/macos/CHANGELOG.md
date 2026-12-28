@@ -3,6 +3,22 @@
 All notable changes to nexaccess-macos are recorded here. The changelog of the upstream release it
 was forked from is kept as `crates/macos/CHANGELOG-upstream.md`.
 
+## 0.5.2 (2026-12-28)
+
+None of this has been tried with VoiceOver yet. Nothing in the API is changed. To go back, use the
+tag `nexaccess-macos-v0.5.1`.
+
+### Fixed
+- A checked menu item has an `AXMenuItemMarkChar`, by which VoiceOver says that it is checked
+  (AccessKit #928).
+- The window of an element is the window, also if the view is in a scroll view or a split view
+  (from AccessKit pull request 801).
+- A window that isn't the active one has a focused element too, as AppKit expects (from AccessKit
+  pull request 812).
+
+### Added
+- Links in a text are in its attributed string, as `AXLink` (from AccessKit pull request 831).
+
 ## 0.5.1 (2026-12-22)
 
 None of this has been tried with VoiceOver yet.
