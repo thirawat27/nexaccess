@@ -113,6 +113,7 @@ pub struct KeystrokeListener {
 pub trait DeviceEventController {
 	/// `DeregisterDeviceEventListener` method
 	#[deprecated(
+		since = "0.4.1",
 		note = "the at-spi2-core registry no longer has this method and does not answer it; use keystroke listeners"
 	)]
 	fn deregister_device_event_listener(
@@ -152,6 +153,7 @@ pub trait DeviceEventController {
 
 	/// `RegisterDeviceEventListener` method
 	#[deprecated(
+		since = "0.4.1",
 		note = "the at-spi2-core registry no longer has this method and does not answer it; use keystroke listeners"
 	)]
 	fn register_device_event_listener(
@@ -162,6 +164,7 @@ pub trait DeviceEventController {
 
 	/// `RegisterKeystrokeListener` method
 	#[deprecated(
+		since = "0.4.1",
 		note = "sends the event types as a list, which the registry does not take; use `register_keystroke_listener_types`"
 	)]
 	fn register_keystroke_listener(
