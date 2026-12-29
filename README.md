@@ -215,6 +215,7 @@ copyright header.
   ([`LICENSE.chromium`](crates/atspi-adapter/LICENSE.chromium)).
 - `nexaccess-macos`: MIT OR Apache-2.0 (AccessKit), with parts of `node.rs` derived from Chromium
   under a BSD-3-Clause licence ([`LICENSE.chromium`](crates/macos/LICENSE.chromium)).
+- `nexaccess-winit`: Apache-2.0 (AccessKit; `accesskit_winit` is not under the MIT licence).
 - `nexaccess-atspi`, `nexaccess-atspi-common`, `nexaccess-atspi-connection`,
   `nexaccess-atspi-proxies`: Apache-2.0 OR MIT
   (atspi).
