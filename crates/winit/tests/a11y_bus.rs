@@ -50,6 +50,8 @@ type ObjectRef = (String, OwnedObjectPath);
 
 enum Message {
     Access(Event),
+    /// The program gives its button another name.
+    Rename(&'static str),
     Quit,
 }
 
@@ -111,6 +113,10 @@ impl ApplicationHandler<Message> for Program {
                     adapter.update_if_active(|| tree(self.label));
                 }
                 _ = self.seen.send(event.window_event);
+            }
+            Message::Rename(label) => {
+                self.label = label;
+                adapter.update_if_active(|| tree(label));
             }
             Message::Quit => {
                 self.window = None;
@@ -195,6 +201,13 @@ async fn read_the_window(proxy: &EventLoopProxy<Message>, seen: Receiver<AccessE
     .await;
     let node = accessible(&conn, &button).await.unwrap();
     assert_eq!(node.name().await.unwrap(), "Play");
+
+    // An update of the program arrives.
+    _ = proxy.send_event(Message::Rename("Pause"));
+    wait_for("the new name", || async {
+        (node.name().await.ok()? == "Pause").then_some(())
+    })
+    .await;
 }
 
 #[test]
