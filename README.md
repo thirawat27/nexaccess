@@ -82,6 +82,19 @@ nexaccess-unix = "0.3"
 
 and use `nexaccess_unix::Adapter` where you would use `accesskit_unix::Adapter`.
 
+### With winit
+
+`nexaccess-winit` has the API and features of `accesskit_winit` 0.34.3, and uses `nexaccess-unix` on
+Linux and the BSDs and `nexaccess-macos` on macOS. It needs no patch:
+
+```toml
+[dependencies]
+nexaccess-winit = "0.1"
+```
+
+and `use nexaccess_winit::Adapter` where you would use `accesskit_winit::Adapter`. On the other
+systems it has the adapters of AccessKit. See its [README](crates/winit/README.md).
+
 ### Under `accesskit_winit`, `egui`/`eframe` (anything that depends on `accesskit_unix`)
 
 You don't change your code. Add these lines to the `Cargo.toml` of your workspace root:
