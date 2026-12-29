@@ -124,9 +124,9 @@ jobs:
         with:
           save-if: ${{ github.event_name != 'pull_request' }}
 
-      # Only nexaccess-macos: the other packages keep the formatting of their upstream code.
+      # Only these: the other packages keep the formatting of their upstream code.
       - name: Format
-        run: cargo fmt --check -p nexaccess-macos
+        run: cargo fmt --check -p nexaccess-macos -p nexaccess-winit
 
       - name: Test
         run: cargo test -p nexaccess-macos
