@@ -1044,11 +1044,13 @@ dependencies = [
  "accesskit_android",
  "accesskit_ios",
  "accesskit_windows",
+ "nexaccess-atspi",
  "nexaccess-macos",
  "nexaccess-unix",
  "raw-window-handle 0.5.2",
  "raw-window-handle 0.6.2",
  "winit",
+ "zbus",
 ]
 
 [[package]]
