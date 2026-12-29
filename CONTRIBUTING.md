@@ -29,6 +29,8 @@ cargo clippy --workspace --all-targets
 cargo check -p nexaccess-unix --no-default-features --features tokio
 ```
 
+`nexaccess-winit` needs the packages `libwayland-dev` and `libxkbcommon-dev` to build on Linux.
+
 With at-spi2-core installed, also run the test that reads an adapter back from a real
 accessibility bus:
 
