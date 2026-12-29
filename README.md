@@ -64,6 +64,7 @@ that uses `accesskit_winit` on Linux pulls them in. nexaccess began as the same 
 | `nexaccess-atspi-connection` | `atspi-connection` 0.14.0    |
 | `nexaccess-atspi-proxies` | `atspi-proxies` 0.13.0          |
 | `nexaccess-macos`         | `accesskit_macos` 0.27.3        |
+| `nexaccess-winit`         | `accesskit_winit` 0.34.3        |
 
 `nexaccess-unix` has the public API and features of `accesskit_unix` 0.24.2, plus
 [`set_clipboard`](crates/unix/README.md#copy-cut-and-paste): `async-io`
