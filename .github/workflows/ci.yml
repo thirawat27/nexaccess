@@ -129,7 +129,7 @@ jobs:
         run: cargo fmt --check -p nexaccess-macos -p nexaccess-winit
 
       - name: Test
-        run: cargo test -p nexaccess-macos
+        run: cargo test -p nexaccess-macos -p nexaccess-winit
 
       - name: Clippy
         run: cargo clippy -p nexaccess-macos --all-targets
