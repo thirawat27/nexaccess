@@ -153,5 +153,6 @@ this except publishing. If it fails halfway, run it again: it continues with wha
 ## Licence of contributions
 
 Unless you say otherwise, a contribution is offered under the licence of the package it goes into:
-MIT OR Apache-2.0 for `nexaccess-unix` and `nexaccess-atspi-adapter`, Apache-2.0 OR MIT for the
-`nexaccess-atspi*` packages, without any additional terms or conditions.
+MIT OR Apache-2.0 for `nexaccess-unix` and `nexaccess-atspi-adapter`, Apache-2.0 for
+`nexaccess-winit`, Apache-2.0 OR MIT for the `nexaccess-atspi*` packages, without any additional
+terms or conditions.
