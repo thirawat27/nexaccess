@@ -149,7 +149,8 @@ and in each package:
 - `LICENSE-APACHE`, `LICENSE-MIT`, `AUTHORS`: AccessKit's licence files (the MIT text refers to
   the AccessKit authors listed in `AUTHORS`), taken from the AccessKit repository at the commit
   above, because the published crates do not contain them. Shipped with `nexaccess-unix` and
-  `nexaccess-atspi-adapter`.
+  `nexaccess-atspi-adapter`; `nexaccess-winit` has `LICENSE-APACHE` and `AUTHORS`, because
+  `accesskit_winit` is under Apache-2.0 only.
 - `crates/macos/LICENSE.chromium`: the same for the parts of `node.rs` of `nexaccess-macos`
   that derive from Chromium.
 - `LICENSE.chromium`: the BSD-3-Clause licence of the Chromium code that `adapter.rs` and
