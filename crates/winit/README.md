@@ -39,3 +39,9 @@ If you turn off the default features, name the ones you need: `rwh_06`, and for 
 
 Libraries that depend on `accesskit_winit` by name, such as egui, don't see this package. For those,
 use the patches in the [README of the repository](https://github.com/thirawat27/nexaccess#readme).
+
+## Compatibility with async runtimes
+
+This matters on Linux and the BSDs only. The API is blocking, but there are asynchronous tasks
+behind it. If your program uses Tokio, use the feature `tokio` instead of `async-io`. Otherwise the
+default is right.
