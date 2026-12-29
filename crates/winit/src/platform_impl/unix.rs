@@ -2,8 +2,10 @@
 // Licensed under the Apache License, Version 2.0 (found in
 // the LICENSE-APACHE file).
 
+// Modified for nexaccess: uses nexaccess-unix instead of accesskit_unix. See NOTICE.md.
+
 use accesskit::{ActionHandler, ActivationHandler, DeactivationHandler, Rect, TreeUpdate};
-use accesskit_unix::Adapter as UnixAdapter;
+use nexaccess_unix::Adapter as UnixAdapter;
 use winit::{event::WindowEvent, event_loop::ActiveEventLoop, window::Window};
 
 pub struct Adapter {
