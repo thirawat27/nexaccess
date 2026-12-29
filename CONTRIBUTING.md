@@ -16,6 +16,8 @@ the upstream crates do not have, and does not wait for them. Two things come fro
   "Modified for nexaccess" notice comment under its header (Apache-2.0 section 4(b)); add a line
   to `NOTICE.md` when the change is more than a fix.
 - Record user-facing changes in `CHANGELOG.md`.
+- The Rust API and the features of `nexaccess-winit` stay those of `accesskit_winit`, so that a
+  program only has to change the name.
 
 ## Before opening a pull request
 
