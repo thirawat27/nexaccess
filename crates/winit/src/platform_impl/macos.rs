@@ -38,6 +38,7 @@ impl Adapter {
             _ => unreachable!(),
         };
 
+        // SAFETY: the view belongs to `window`, which is borrowed here, and the adapter retains it.
         let adapter = unsafe { SubclassingAdapter::new(view, activation_handler, action_handler) };
         Self { adapter }
     }
