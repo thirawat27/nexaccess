@@ -132,7 +132,7 @@ jobs:
         run: cargo test -p nexaccess-macos -p nexaccess-winit
 
       - name: Clippy
-        run: cargo clippy -p nexaccess-macos --all-targets
+        run: cargo clippy -p nexaccess-macos -p nexaccess-winit --all-targets
 
       - name: Check the forwarding shim
         run: cargo check --manifest-path shim/accesskit_macos/Cargo.toml
