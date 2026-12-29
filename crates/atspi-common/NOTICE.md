@@ -162,4 +162,5 @@ and in each package:
   of the atspi crates, unchanged.
 
 The changes made for nexaccess are offered under the same terms as the file they are in: MIT OR
-Apache-2.0 for the AccessKit-derived packages, Apache-2.0 OR MIT for the atspi-derived ones.
+Apache-2.0 for the AccessKit-derived packages, Apache-2.0 alone for `nexaccess-winit`, Apache-2.0 OR
+MIT for the atspi-derived ones.
