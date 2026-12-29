@@ -1,13 +1,16 @@
 // Copyright 2022 The AccessKit Authors. All rights reserved.
 // Licensed under the Apache License, Version 2.0 (found in
 // the LICENSE-APACHE file).
+
+// Modified for nexaccess: uses nexaccess-macos instead of accesskit_macos. See NOTICE.md.
+
 #[cfg(feature = "rwh_05")]
 use crate::raw_window_handle::{HasRawWindowHandle, RawWindowHandle};
 #[cfg(feature = "rwh_06")]
 use crate::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use accesskit::{ActionHandler, ActivationHandler, DeactivationHandler, TreeUpdate};
-use accesskit_macos::SubclassingAdapter;
+use nexaccess_macos::SubclassingAdapter;
 use winit::{event::WindowEvent, event_loop::ActiveEventLoop, window::Window};
 
 pub struct Adapter {
