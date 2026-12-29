@@ -4,7 +4,7 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
-## nexaccess-winit 0.1.0 - unreleased
+## nexaccess-winit 0.1.0 - 2026-12-29
 
 `nexaccess-winit` 0.1.0, a new package. The others are unchanged.
 
