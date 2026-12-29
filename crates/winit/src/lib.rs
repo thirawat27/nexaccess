@@ -2,14 +2,21 @@
 // Licensed under the Apache License, Version 2.0 (found in
 // the LICENSE-APACHE file).
 
-/// ## Compatibility with async runtimes
-///
-/// The following only applies on Linux/Unix:
-///
-/// While this crate's API is purely blocking, it internally spawns asynchronous tasks on an executor.
-///
-/// - If you use tokio, make sure to enable the `tokio` feature of this crate.
-/// - If you use another async runtime or if you don't use one at all, the default feature will suit your needs.
+// Modified for nexaccess: the documentation of the crate. See NOTICE.md.
+
+//! Connects [winit] windows with the screen reader of the system, through
+//! [AccessKit](accesskit). It has the API of `accesskit_winit` 0.34.3, with `nexaccess-unix` on
+//! Linux and the BSDs and `nexaccess-macos` on macOS. The other systems have the adapters of
+//! AccessKit; where there is none, this one does nothing.
+//!
+//! ## Compatibility with async runtimes
+//!
+//! The following only applies on Linux/Unix:
+//!
+//! While this crate's API is purely blocking, it internally spawns asynchronous tasks on an executor.
+//!
+//! - If you use tokio, make sure to enable the `tokio` feature of this crate.
+//! - If you use another async runtime or if you don't use one at all, the default feature will suit your needs.
 
 #[cfg(all(
     feature = "accesskit_unix",
