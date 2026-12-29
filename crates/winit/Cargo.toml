@@ -24,3 +24,6 @@ rwh_06 = ["winit/rwh_06", "dep:rwh_06"]
 accesskit = "0.25.2"
 winit = { version = "0.30.5", default-features = false }
 rwh_06 = { package = "raw-window-handle", version = "0.6.2", features = ["std"], optional = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+accesskit_windows = "0.35.3"
