@@ -42,6 +42,9 @@ jobs:
       - name: The versions in the documents
         run: python3 .github/release.py check
 
+      - name: Install winit's system libraries
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libwayland-dev libxkbcommon-dev
+
       - name: Test
         run: cargo test --workspace
 
@@ -151,6 +154,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install winit's system libraries
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libwayland-dev libxkbcommon-dev
       - name: Check with the rust-version of Cargo.toml
         run: |
           version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
