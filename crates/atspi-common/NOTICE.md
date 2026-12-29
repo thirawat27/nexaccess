@@ -134,6 +134,13 @@ All packages
   `ObjectServer::at` returns the interface that was already there instead of `false`; the
   callers were adjusted to keep the old behaviour.
 
+`nexaccess-winit`
+- Depends on `nexaccess-unix` and `nexaccess-macos` instead of `accesskit_unix` and
+  `accesskit_macos` (`src/platform_impl/unix.rs` and `macos.rs`). Same public API and features. The
+  adapters for Windows, iOS and Android are those of AccessKit.
+- The documentation of the crate in `src/lib.rs`, and the test `tests/a11y_bus.rs`. The examples of
+  upstream are left out.
+
 ## Licences
 
 The original copyright headers are kept in every file. The licence texts are in this repository
