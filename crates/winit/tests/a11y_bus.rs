@@ -21,6 +21,7 @@ use accesskit::{Action, Node, NodeId, Rect, Role, TreeId, TreeInfo, TreeUpdate};
 use atspi::{
     proxy::{
         accessible::AccessibleProxy,
+        action::ActionProxy,
         bus::{BusProxy, StatusProxy},
     },
 };
@@ -208,6 +209,22 @@ async fn read_the_window(proxy: &EventLoopProxy<Message>, seen: Receiver<AccessE
         (node.name().await.ok()? == "Pause").then_some(())
     })
     .await;
+
+    // What the screen reader asks for arrives in the event loop.
+    let action = ActionProxy::builder(&conn)
+        .destination(button.0.as_str())
+        .path(button.1.as_str())
+        .build()
+        .await
+        .unwrap();
+    assert!(action.do_action(0).await.unwrap());
+    match seen.recv_timeout(Duration::from_secs(10)).unwrap() {
+        AccessEvent::ActionRequested(request) => {
+            assert_eq!(request.action, Action::Click);
+            assert_eq!(request.target_node, BUTTON);
+        }
+        other => panic!("{other:?} instead of the click"),
+    }
 }
 
 #[test]
