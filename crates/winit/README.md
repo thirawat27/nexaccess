@@ -50,3 +50,7 @@ default is right.
 
 As with `accesskit_winit`, only
 [GameActivity](https://developer.android.com/games/agdk/game-activity) works.
+
+## Licence
+
+Apache-2.0, as `accesskit_winit`.
