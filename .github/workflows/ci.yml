@@ -137,11 +137,11 @@ jobs:
       - name: Check the forwarding shim
         run: cargo check --manifest-path shim/accesskit_macos/Cargo.toml
 
-      - name: Minimum Rust version of nexaccess-macos
+      - name: Minimum Rust version of the packages for macOS
         run: |
           version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
           rustup toolchain install "$version" --profile minimal
-          cargo "+$version" check -p nexaccess-macos
+          cargo "+$version" check -p nexaccess-macos -p nexaccess-winit
 
   msrv:
     name: Minimum Rust version
