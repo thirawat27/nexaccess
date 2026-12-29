@@ -45,3 +45,7 @@ accesskit_android = { version = "0.10.0", optional = true, features = ["embedded
 
 [target.'cfg(target_os = "ios")'.dependencies]
 accesskit_ios = "0.3.0"
+
+# As in nexaccess-macos: the code from upstream is kept as upstream wrote it.
+[lints.clippy]
+collapsible_if = "allow"
