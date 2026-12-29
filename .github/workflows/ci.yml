@@ -74,6 +74,12 @@ jobs:
           dbus-run-session -- cargo test -p nexaccess-unix --test early_calls -- --ignored
           dbus-run-session -- cargo test -p nexaccess-unix --no-default-features --features tokio --test early_calls -- --ignored
 
+      - name: Read a winit window back from a real accessibility bus
+        run: |
+          sudo apt-get install -y -q --no-install-recommends xvfb xauth libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxi6 libxrandr2
+          xvfb-run -a dbus-run-session -- cargo test -p nexaccess-winit --test a11y_bus -- --ignored
+          xvfb-run -a dbus-run-session -- cargo test -p nexaccess-winit --no-default-features --features accesskit_unix,tokio,rwh_06,winit/x11 --test a11y_bus -- --ignored
+
       - name: Connect to a real accessibility bus
         run: |
           dbus-run-session -- cargo test -p nexaccess-atspi-connection --test a11y_bus -- --ignored --test-threads=1
