@@ -19,10 +19,12 @@
 
 use accesskit::{Action, Node, NodeId, Rect, Role, TreeId, TreeInfo, TreeUpdate};
 use atspi::{
+    CoordType,
     proxy::{
         accessible::AccessibleProxy,
         action::ActionProxy,
         bus::{BusProxy, StatusProxy},
+        component::ComponentProxy,
     },
 };
 use nexaccess_winit::{Adapter, Event, WindowEvent as AccessEvent};
@@ -34,6 +36,7 @@ use std::{
 };
 use winit::{
     application::ApplicationHandler,
+    dpi::PhysicalSize,
     event::WindowEvent,
     event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
     platform::x11::EventLoopBuilderExtX11,
@@ -53,6 +56,7 @@ enum Message {
     Access(Event),
     /// The program gives its button another name.
     Rename(&'static str),
+    Resize(PhysicalSize<u32>),
     Quit,
 }
 
@@ -119,6 +123,7 @@ impl ApplicationHandler<Message> for Program {
                 self.label = label;
                 adapter.update_if_active(|| tree(label));
             }
+            Message::Resize(size) => _ = window.request_inner_size(size),
             Message::Quit => {
                 self.window = None;
                 event_loop.exit();
@@ -225,6 +230,20 @@ async fn read_the_window(proxy: &EventLoopProxy<Message>, seen: Receiver<AccessE
         }
         other => panic!("{other:?} instead of the click"),
     }
+
+    // `process_event` hands on the size of the window.
+    let component = ComponentProxy::builder(&conn)
+        .destination(window.0.as_str())
+        .path(window.1.as_str())
+        .build()
+        .await
+        .unwrap();
+    _ = proxy.send_event(Message::Resize(PhysicalSize::new(432, 321)));
+    wait_for("the new size", || async {
+        let (_, _, width, height) = component.get_extents(CoordType::Window).await.ok()?;
+        ((width, height) == (432, 321)).then_some(())
+    })
+    .await;
 }
 
 #[test]
