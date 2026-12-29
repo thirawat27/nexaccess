@@ -18,3 +18,24 @@ programs, with nexaccess where nexaccess has an adapter:
 
 A program needs no `[patch.crates-io]` for this, and no `unsafe` code of its own: the call with the
 pointer to the `NSView` of the window is in here.
+
+## Using it
+
+It has the Rust API and the features of `accesskit_winit` 0.34.3. Change the dependency,
+
+```toml
+[dependencies]
+nexaccess-winit = "0.1"
+```
+
+and the name in the code:
+
+```rust,ignore
+use nexaccess_winit::{Adapter, Event, WindowEvent};
+```
+
+If you turn off the default features, name the ones you need: `rwh_06`, and for Linux
+`accesskit_unix` with either `async-io` or `tokio`.
+
+Libraries that depend on `accesskit_winit` by name, such as egui, don't see this package. For those,
+use the patches in the [README of the repository](https://github.com/thirawat27/nexaccess#readme).
