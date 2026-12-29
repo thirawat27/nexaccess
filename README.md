@@ -9,7 +9,9 @@ others), with more than the originals:
   Voice Control, Zoom and the other assistive technologies of macOS. See [macOS](#macos).
 
 Both have the Rust API of the AccessKit adapter they replace, so a program that uses
-`accesskit_winit` or eframe gets them with a `[patch.crates-io]` and no change to its code.
+`accesskit_winit` or eframe gets them with a `[patch.crates-io]` and no change to its code. A program
+that uses winit itself can take `nexaccess-winit` instead, which has both. See
+[With winit](#with-winit).
 
 nexaccess started as a fork of `accesskit_unix` and `atspi` and is now a project of its own, with
 its own features and releases. It is here to stay, also when the upstream crates move to zbus 6.
