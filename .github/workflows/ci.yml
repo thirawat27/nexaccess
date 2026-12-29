@@ -56,6 +56,11 @@ jobs:
       - name: Test the tokio feature of nexaccess-unix
         run: cargo test -p nexaccess-unix --no-default-features --features tokio
 
+      - name: Check the other features of nexaccess-winit
+        run: |
+          cargo clippy -p nexaccess-winit --all-targets --no-default-features --features accesskit_unix,tokio,rwh_06,winit/x11
+          cargo clippy -p nexaccess-winit --no-default-features --features accesskit_unix,async-io,rwh_05,winit/x11
+
       - name: Test all features of nexaccess-atspi
         run: cargo test -p nexaccess-atspi -p nexaccess-atspi-connection --all-features
 
