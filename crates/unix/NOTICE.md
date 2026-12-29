@@ -15,6 +15,7 @@ the authors of either. The upstream names below are used only to say where the c
 | `nexaccess-atspi-connection` | `atspi-connection` 0.14.0    | https://github.com/odilia-app/atspi `7c3ce193accd9b48929c6c845afca9c6cf250710` (`atspi-connection`) | Apache-2.0 OR MIT              |
 | `nexaccess-atspi-proxies`  | `atspi-proxies` 0.13.0         | https://github.com/odilia-app/atspi `f486755b9bf993613f63a779133aafc54925004a` (`atspi-proxies`) | Apache-2.0 OR MIT              |
 | `nexaccess-macos`          | `accesskit_macos` 0.27.3       | https://github.com/AccessKit/accesskit `6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8` (`adapters/macos`) | MIT OR Apache-2.0, parts BSD-3-Clause (Chromium) |
+| `nexaccess-winit`          | `accesskit_winit` 0.34.3       | https://github.com/AccessKit/accesskit `6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8` (`adapters/winit`) | Apache-2.0                     |
 
 The sources were taken from the published crates.io packages of the versions above. The shim
 package `accesskit_unix` 0.24.2 under `shim/` is new code that only re-exports `nexaccess-unix`;
