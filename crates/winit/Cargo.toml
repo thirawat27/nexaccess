@@ -17,8 +17,11 @@ include = ["LICENSE-*", "AUTHORS", "NOTICE.md", "README.md", "CHANGELOG.md", "CH
 
 # The names of accesskit_winit, so that a program can change the package and keep its features.
 [features]
-default = ["rwh_06", "winit/x11", "winit/wayland"]
+default = ["accesskit_unix", "async-io", "rwh_06", "winit/x11", "winit/wayland"]
+accesskit_unix = ["dep:nexaccess-unix"]
 rwh_06 = ["winit/rwh_06", "dep:rwh_06"]
+async-io = ["nexaccess-unix/async-io"]
+tokio = ["nexaccess-unix/tokio"]
 
 [dependencies]
 accesskit = "0.25.2"
@@ -30,3 +33,6 @@ accesskit_windows = "0.35.3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 nexaccess-macos = { path = "../macos", version = "0.5.2" }
+
+[target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dependencies]
+nexaccess-unix = { path = "../unix", version = "0.3.12", optional = true, default-features = false }
