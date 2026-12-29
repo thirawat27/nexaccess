@@ -96,6 +96,14 @@ jobs:
           rustup target add aarch64-apple-darwin
           cargo clippy -p nexaccess-macos --all-targets --target aarch64-apple-darwin
 
+      # Not Android: there winit needs the NDK to build.
+      - name: Type-check nexaccess-winit for the other systems from Linux
+        run: |
+          rustup target add x86_64-pc-windows-msvc aarch64-apple-ios
+          for target in aarch64-apple-darwin x86_64-pc-windows-msvc aarch64-apple-ios; do
+            cargo clippy -p nexaccess-winit --target "$target"
+          done
+
   macos:
     name: Test and clippy (macOS)
     runs-on: macos-latest
