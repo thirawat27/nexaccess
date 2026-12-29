@@ -45,3 +45,8 @@ use the patches in the [README of the repository](https://github.com/thirawat27/
 This matters on Linux and the BSDs only. The API is blocking, but there are asynchronous tasks
 behind it. If your program uses Tokio, use the feature `tokio` instead of `async-io`. Otherwise the
 default is right.
+
+## Android
+
+As with `accesskit_winit`, only
+[GameActivity](https://developer.android.com/games/agdk/game-activity) works.
