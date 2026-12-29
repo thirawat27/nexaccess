@@ -39,6 +39,12 @@ dbus-run-session -- cargo test -p nexaccess-unix --test a11y_bus -- --ignored
 dbus-run-session -- cargo test -p nexaccess-atspi-connection --test a11y_bus -- --ignored --test-threads=1
 ```
 
+and, with an X server (`xvfb` will do), the one that opens a winit window:
+
+```sh
+xvfb-run -a dbus-run-session -- cargo test -p nexaccess-winit --test a11y_bus -- --ignored
+```
+
 ## macOS (`nexaccess-macos`)
 
 The same rules, and:
