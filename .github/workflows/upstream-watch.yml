@@ -20,7 +20,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       # crate=version whose changes this repository has (see NOTICE.md for where it was forked)
       UPSTREAM: >-
-        accesskit_unix=0.24.2 accesskit_atspi_common=0.21.2 atspi=0.30.0 atspi-common=0.14.0 atspi-proxies=0.14.0 atspi-connection=0.14.0
+        accesskit_unix=0.24.2 accesskit_atspi_common=0.21.2 accesskit_winit=0.34.3 atspi=0.30.0 atspi-common=0.14.0 atspi-proxies=0.14.0 atspi-connection=0.14.0
     steps:
       - name: Check crates.io and the RustSec advisory database
         run: |
