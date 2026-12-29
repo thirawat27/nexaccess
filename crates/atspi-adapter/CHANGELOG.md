@@ -4,6 +4,16 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## nexaccess-winit 0.1.0 - unreleased
+
+`nexaccess-winit` 0.1.0, a new package. The others are unchanged.
+
+### Added
+- `nexaccess-winit`, a fork of `accesskit_winit` 0.34.3 with the same API and features, on
+  `nexaccess-unix` and `nexaccess-macos`. A program that uses winit gets both without a
+  `[patch.crates-io]` and without `unsafe` code of its own: it changes the dependency and the name in
+  its `use` lines. Not tried with VoiceOver yet.
+
 ## nexaccess-unix 0.3.12 - 2026-12-28
 
 `nexaccess-unix` 0.3.12, with `nexaccess-atspi-adapter` 0.6.3, `nexaccess-atspi` 0.5.4,
