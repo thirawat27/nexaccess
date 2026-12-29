@@ -1,0 +1,26 @@
+# Forked from accesskit_winit 0.34.3 (https://github.com/AccessKit/accesskit).
+# Modified for nexaccess: renamed package, and depends on nexaccess-unix and nexaccess-macos
+# instead of accesskit_unix and accesskit_macos. See NOTICE.md.
+[package]
+name = "nexaccess-winit"
+version = "0.1.0"
+authors = ["The AccessKit contributors", "The nexaccess contributors"]
+description = "AccessKit adapter for winit windows, with nexaccess on Linux and macOS; independent fork of accesskit_winit with the same API."
+license = "Apache-2.0"
+repository.workspace = true
+readme = "README.md"
+keywords = ["gui", "ui", "accessibility", "accesskit", "winit"]
+categories = ["gui", "accessibility"]
+edition = "2024"
+rust-version.workspace = true
+include = ["LICENSE-*", "AUTHORS", "NOTICE.md", "README.md", "CHANGELOG.md", "CHANGELOG-upstream.md", "src/**/*"]
+
+# The names of accesskit_winit, so that a program can change the package and keep its features.
+[features]
+default = ["rwh_06", "winit/x11", "winit/wayland"]
+rwh_06 = ["winit/rwh_06", "dep:rwh_06"]
+
+[dependencies]
+accesskit = "0.25.2"
+winit = { version = "0.30.5", default-features = false }
+rwh_06 = { package = "raw-window-handle", version = "0.6.2", features = ["std"], optional = true }
