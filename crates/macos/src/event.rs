@@ -30,7 +30,7 @@ pub(crate) enum QueuedEvent {
         notification: &'static NSAccessibilityNotificationName,
     },
     NodeDestroyed(FullNodeId),
-    /// Nodes were added. One for a whole update, however many there are.
+    /// Nodes were added or have moved. One for a whole update, however many there are.
     LayoutChanged,
     Announcement {
         text: String,
@@ -173,6 +173,7 @@ pub(crate) struct EventGenerator {
     text_changed: HashSet<FullNodeId>,
     selected_rows_changed: HashSet<FullNodeId>,
     added: HashSet<FullNodeId>,
+    nodes_moved: bool,
 }
 
 impl EventGenerator {
@@ -186,6 +187,8 @@ impl EventGenerator {
         if !self.added.is_empty() {
             // First, so that the new nodes are known when the focus moves to one of them.
             self.events.insert(0, QueuedEvent::LayoutChanged);
+        } else if self.nodes_moved {
+            self.events.push(QueuedEvent::LayoutChanged);
         }
         self.events
     }
@@ -280,6 +283,13 @@ impl TreeChangeHandler for EventGenerator {
         }
         let old_filter_result = filter(old_node);
         let new_filter_result = filter(new_node);
+        // VoiceOver keeps its cursor where the element was until it is told (AccessKit #826). What
+        // is in a node, also in a plain container, moves with it.
+        if new_filter_result != FilterResult::ExcludeSubtree
+            && old_node.direct_transform() != new_node.direct_transform()
+        {
+            self.nodes_moved = true;
+        }
         if new_filter_result != FilterResult::Include {
             if old_filter_result == FilterResult::Include && old_node.is_selected() == Some(true) {
                 self.enqueue_selected_rows_change_if_needed(old_node);
@@ -294,6 +304,9 @@ impl TreeChangeHandler for EventGenerator {
         let node_id = new_node.id();
         if old_filter_result != FilterResult::Include {
             self.added.insert(node_id);
+        }
+        if old_node.raw_bounds() != new_node.raw_bounds() {
+            self.nodes_moved = true;
         }
         let old_wrapper = NodeWrapper(old_node);
         let new_wrapper = NodeWrapper(new_node);
@@ -391,7 +404,7 @@ impl TreeChangeHandler for EventGenerator {
 // These don't post anything, so they don't need the main thread.
 #[cfg(test)]
 mod tests {
-    use accesskit::{Node, NodeId, Role, Toggled, TreeId, TreeInfo, TreeUpdate};
+    use accesskit::{Affine, Node, NodeId, Rect, Role, Toggled, TreeId, TreeInfo, TreeUpdate};
     use accesskit_consumer::Tree;
     use objc2_app_kit::{
         NSAccessibilityNotificationName, NSAccessibilitySelectedRowsChangedNotification,
@@ -460,6 +473,39 @@ mod tests {
         let mut tree = Tree::new(update(&[1, 2], ROOT, false), true);
         let events = events(&mut tree, update(&[1], NodeId(1), false));
         assert_eq!(layout_changes(&events), 0);
+    }
+
+    /// The node 1 in the window, and 2 and 3 in that.
+    fn moved(role: Role, change: fn(&mut [(NodeId, Node)])) -> Vec<QueuedEvent> {
+        let mut before = choice(role, Role::Button, 0, |_, _| {});
+        for (id, node) in &mut before.nodes {
+            node.set_bounds(Rect::new(0.0, 0.0, 100.0, 20.0 * id.0 as f64));
+        }
+        let mut after = before.clone();
+        change(&mut after.nodes);
+        events(&mut Tree::new(before, true), after)
+    }
+
+    #[test]
+    fn nodes_that_move_change_the_layout_once() {
+        let both = moved(Role::Group, |nodes| {
+            nodes[2].1.set_bounds(Rect::new(0.0, 50.0, 100.0, 70.0));
+            nodes[3].1.set_bounds(Rect::new(0.0, 80.0, 100.0, 90.0));
+        });
+        assert_eq!(layout_changes(&both), 1);
+        // A container that is not an element itself, with what is in it.
+        let scroll = |nodes: &mut [(NodeId, Node)]| {
+            nodes[1].1.set_transform(Affine::translate((0.0, -10.0)));
+        };
+        assert_eq!(layout_changes(&moved(Role::GenericContainer, scroll)), 1);
+        assert_eq!(layout_changes(&moved(Role::Group, scroll)), 1);
+        let hidden = moved(Role::Group, |nodes| {
+            for (_, node) in &mut nodes[2..] {
+                node.set_hidden();
+            }
+        });
+        assert_eq!(layout_changes(&hidden), 0);
+        assert_eq!(layout_changes(&moved(Role::Group, |_| {})), 0);
     }
 
     #[test]

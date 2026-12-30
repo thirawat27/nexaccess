@@ -11,14 +11,14 @@ use crate::{
     context::{ActionHandlerNoMut, ActionHandlerWrapper, Context},
     event::{EventGenerator, QueuedEvent, QueuedEvents, focus_event},
     filters::{filter, node_at_point},
-    node::focus_in_view,
+    node::{can_be_focused, focus_in_view},
     util::*,
 };
 use accesskit::{
     ActionHandler, ActionRequest, ActivationHandler, Node, NodeId, Role, TreeId, TreeInfo,
     TreeUpdate,
 };
-use accesskit_consumer::{FilterResult, Tree};
+use accesskit_consumer::{FilterResult, FullNodeId, Tree, TreeState};
 use objc2::rc::{Retained, Weak};
 use objc2_app_kit::NSView;
 use objc2_foundation::{MainThreadMarker, NSArray, NSObject, NSPoint};
@@ -26,6 +26,12 @@ use std::fmt::{Debug, Formatter};
 use std::{ffi::c_void, ptr::null_mut, rc::Rc};
 
 const PLACEHOLDER_ROOT_ID: NodeId = NodeId(0);
+
+/// The element that has the focus in the active window.
+fn settled_focus(state: &TreeState) -> Option<FullNodeId> {
+    let focus = state.focus()?;
+    can_be_focused(&focus).then(|| focus.id())
+}
 
 enum State {
     Inactive {
@@ -183,6 +189,23 @@ impl Adapter {
         }
     }
 
+    /// Return an event that tells again that the focused element has the focus, if there is one,
+    /// which makes VoiceOver move its cursor to where the element is now. Call this once at the
+    /// end of a scroll gesture, not for every frame.
+    ///
+    /// If a [`QueuedEvents`] instance is returned, the caller must call
+    /// [`QueuedEvents::raise`] on it.
+    pub fn scroll_settled_event(&self) -> Option<QueuedEvents> {
+        let State::Active(context) = &self.state else {
+            return None;
+        };
+        let focus = settled_focus(context.tree.borrow().state())?;
+        Some(QueuedEvents::new(
+            Rc::clone(context),
+            vec![focus_event(focus)],
+        ))
+    }
+
     fn get_or_init_context<H: ActivationHandler + ?Sized>(
         &mut self,
         activation_handler: &mut H,
@@ -305,5 +328,34 @@ impl Adapter {
         };
         let node = node_at_point(&root, point).unwrap_or(root);
         Retained::autorelease_return(context.get_or_create_platform_node(node.id())) as *mut _
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use accesskit::{Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate};
+    use accesskit_consumer::Tree;
+
+    use super::settled_focus;
+
+    #[test]
+    fn the_focus_is_told_again_only_where_it_is() {
+        let settled = |focus, is_host_focused| {
+            let mut window = Node::new(Role::Window);
+            window.set_children(vec![NodeId(1)]);
+            let tree = Tree::new(
+                TreeUpdate {
+                    nodes: vec![(NodeId(0), window), (NodeId(1), Node::new(Role::Button))],
+                    tree: Some(TreeInfo::new(NodeId(0))),
+                    tree_id: TreeId::ROOT,
+                    focus: NodeId(focus),
+                },
+                is_host_focused,
+            );
+            settled_focus(tree.state()).map(|id| tree.state().locate_node(id).unwrap().0)
+        };
+        assert_eq!(settled(1, true), Some(NodeId(1)));
+        assert_eq!(settled(1, false), None);
+        assert_eq!(settled(0, true), None, "the window itself");
     }
 }
