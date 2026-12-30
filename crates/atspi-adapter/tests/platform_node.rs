@@ -2038,3 +2038,73 @@ fn a_window_embeds_the_documents_in_it() {
     adapter.update(update(vec![(4, node(Role::Group, &[]))], None));
     assert_eq!(related(&adapter, 0, RelationType::Embeds), [0; 0]);
 }
+
+/// The nodes that a screen reader finds by going down from the root.
+fn reachable(adapter: &Adapter) -> Vec<u64> {
+    fn collect(node: &PlatformNode, found: &mut Vec<u64>) {
+        found.push(local(node.id()));
+        let children: Vec<FullNodeId> = node.map_children(|child| child).unwrap();
+        for child in children {
+            collect(&node.relative(child), found);
+        }
+    }
+    let mut found = Vec::new();
+    collect(&adapter.platform_node(adapter.root_id()), &mut found);
+    found.sort();
+    found
+}
+
+fn registered(log: &Log) -> Vec<u64> {
+    let mut found: Vec<_> = log.registered.lock().unwrap().keys().map(|id| local(*id)).collect();
+    found.sort();
+    found
+}
+
+/// A list that clips, with its rows in the container that is scrolled, and a button in each row.
+#[test]
+fn what_is_in_sight_is_what_is_on_the_bus() {
+    let rows: Vec<u64> = (10..30).collect();
+    let content = |y: f64| {
+        let mut content = node(Role::GenericContainer, &rows);
+        content.set_transform(accesskit::Affine::translate((0.0, -y)));
+        content
+    };
+    let list = |height| {
+        let mut view = node(Role::List, &[2]);
+        view.set_clips_children();
+        view.set_bounds(Rect::new(0.0, 0.0, 100.0, height));
+        view
+    };
+    let mut nodes = vec![
+        (0, node(Role::Window, &[1])),
+        (1, list(45.0)),
+        (2, content(0.0)),
+    ];
+    for (index, &id) in rows.iter().enumerate() {
+        let bounds = Rect::new(0.0, index as f64 * 10.0, 100.0, index as f64 * 10.0 + 10.0);
+        let mut row = node(Role::ListItem, &[id + 100]);
+        row.set_bounds(bounds);
+        let mut label = labelled(Role::Button, "Open");
+        label.set_bounds(bounds);
+        nodes.extend([(id, row), (id + 100, label)]);
+    }
+    let (mut adapter, log) = adapter(nodes);
+    assert_eq!(registered(&log), reachable(&adapter));
+    assert!(reachable(&adapter).contains(&113));
+    assert!(!reachable(&adapter).contains(&125));
+
+    for y in [30.0, 95.0, 0.0] {
+        adapter.update(update(vec![(2, content(y))], None));
+        assert_eq!(registered(&log), reachable(&adapter), "scrolled to {y}");
+    }
+    for height in [85.0, 15.0] {
+        adapter.update(update(vec![(1, list(height))], None));
+        assert_eq!(registered(&log), reachable(&adapter), "{height} high");
+    }
+    let mut open = list(15.0);
+    open.clear_clips_children();
+    adapter.update(update(vec![(1, open)], None));
+    assert_eq!(registered(&log), reachable(&adapter));
+    adapter.update(update(vec![(1, list(15.0))], None));
+    assert_eq!(registered(&log), reachable(&adapter));
+}
