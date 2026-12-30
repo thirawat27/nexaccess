@@ -4,7 +4,7 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
-## nexaccess-unix 0.3.13 - unreleased
+## nexaccess-unix 0.3.13 - 2026-12-30
 
 `nexaccess-unix` 0.3.13, with `nexaccess-atspi-adapter` 0.6.4, `nexaccess-atspi` 0.5.5,
 `nexaccess-atspi-common` 0.4.4, `nexaccess-atspi-connection` 0.4.5 and `nexaccess-atspi-proxies`
