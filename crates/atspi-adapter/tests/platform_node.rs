@@ -1437,3 +1437,36 @@ fn text_events_turn_the_old_text_into_the_new_one() {
         }
     }
 }
+
+#[test]
+fn a_label_that_is_not_in_the_tree_is_left_out() {
+    let labelled_by = |role, ids: &[u64]| {
+        let mut node = Node::new(role);
+        node.set_labelled_by(ids.iter().copied().map(NodeId).collect::<Vec<_>>());
+        node
+    };
+    let mut first = Node::new(Role::Label);
+    first.set_value("First");
+    let (mut adapter, _) = adapter(vec![
+        (0, node(Role::Window, &[1, 2, 3, 4, 5])),
+        (1, first),
+        (2, labelled(Role::Button, "name")),
+        (3, labelled_by(Role::TextInput, &[1, 9, 2])),
+        (4, labelled_by(Role::Button, &[9])),
+        (5, labelled_by(Role::Document, &[9, 1])),
+    ]);
+    let name = |adapter: &Adapter, id| find(adapter, id).name().unwrap();
+    assert_eq!(name(&adapter, 3), "First name");
+    assert_eq!(name(&adapter, 4), "");
+    assert_eq!(name(&adapter, 5), "First");
+    let title = find(&adapter, 5).document_attribute_value("Title").unwrap();
+    assert_eq!(title, "First");
+
+    // The label goes, and what it labels is not sent again.
+    adapter.update(update(vec![(0, node(Role::Window, &[2, 3]))], None));
+    assert_eq!(name(&adapter, 3), "name");
+    let mut input = labelled_by(Role::TextInput, &[1, 9, 2]);
+    input.set_placeholder("changed");
+    adapter.update(update(vec![(3, input)], None));
+    assert_eq!(name(&adapter, 3), "name");
+}
