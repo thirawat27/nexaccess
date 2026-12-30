@@ -71,20 +71,20 @@ impl Scope {
         }
     }
 
-    /// The same as [`filter`] for a child of the node of this scope. A node that is not one, and
-    /// every child of a node whose content is clipped, goes to [`filter`] itself.
+    /// The same as [`filter`] for a child of the node of this scope, except that what is in a node
+    /// that is left out with what is in it is left out also through a plain container, which
+    /// [`filter`] takes for one that is not left out. A node that is not a child, and every child
+    /// of a node whose content is clipped, goes to [`filter`] itself.
     pub(crate) fn filter(&self, node: &NodeRef<'_>) -> FilterResult {
-        if self.clipped || node.parent_id() != Some(self.parent) {
+        if node.parent_id() != Some(self.parent) || (self.clipped && !self.excludes_subtree) {
             return filter(node);
         }
         let hidden = self.hidden || node.data().is_hidden();
-        if let Some(result) = base(node, hidden, self.focus, self.focused_descendant) {
-            return result;
+        match base(node, hidden, self.focus, self.focused_descendant) {
+            Some(FilterResult::Include) => FilterResult::Include,
+            _ if self.excludes_subtree => FilterResult::ExcludeSubtree,
+            result => result.unwrap_or(FilterResult::Include),
         }
-        if self.excludes_subtree {
-            return FilterResult::ExcludeSubtree;
-        }
-        FilterResult::Include
     }
 
     /// The scope of the children of `child`, a child of the node of this scope that the filter
@@ -310,7 +310,7 @@ mod tests {
         scoped_children, siblings_filter,
     };
     use accesskit::{Action, Node, NodeId, Rect, Role, TreeId, TreeInfo, TreeUpdate};
-    use accesskit_consumer::{NodeRef, Tree};
+    use accesskit_consumer::{FilterResult, NodeRef, Tree};
 
     fn node(role: Role, children: &[u64]) -> Node {
         let mut node = Node::new(role);
@@ -365,10 +365,12 @@ mod tests {
             (NodeId(32), item(200.0)),
             (NodeId(33), {
                 let mut item = item(300.0);
-                item.set_children(vec![NodeId(331)]);
+                item.set_children(vec![NodeId(331), NodeId(332)]);
                 item
             }),
             (NodeId(331), Node::new(Role::Button)),
+            (NodeId(332), node(Role::GenericContainer, &[333])),
+            (NodeId(333), Node::new(Role::Button)),
             (NodeId(34), node(Role::GenericContainer, &[341])),
             (NodeId(341), item(400.0)),
             (NodeId(4), listbox),
@@ -410,12 +412,23 @@ mod tests {
         }
     }
 
+    /// accesskit_consumer's filter, for a node that may be in a plain container that is in a node
+    /// that is left out with what is in it.
+    fn reachable_filter(node: &NodeRef<'_>) -> FilterResult {
+        let result = filter(node);
+        let is_left_out = !node.is_focused()
+            && node
+                .parent()
+                .is_some_and(|parent| reachable_filter(&parent) == FilterResult::ExcludeSubtree);
+        if is_left_out { FilterResult::ExcludeSubtree } else { result }
+    }
+
     /// Everything below `node` that is on the bus, found with accesskit_consumer's filter.
     fn expected_descendants(node: NodeRef<'_>, backward: bool, out: &mut Vec<u128>) {
         let children: Vec<_> = if backward {
-            node.filtered_children(filter).rev().collect()
+            node.filtered_children(reachable_filter).rev().collect()
         } else {
-            node.filtered_children(filter).collect()
+            node.filtered_children(reachable_filter).collect()
         };
         for child in children {
             out.push(child.id().into());
@@ -447,33 +460,33 @@ mod tests {
                     descendants(*node, Scope::of(node), backward, &mut actual);
                     assert_eq!(actual, expected, "below {:?}, focus {focus}", node.id());
                 }
-                assert_eq!(super::node_filter(node), filter(node), "{:?}, focus {focus}", node.id());
+                assert_eq!(super::node_filter(node), reachable_filter(node), "{:?}, focus {focus}", node.id());
                 for action in [Action::Click, Action::Focus, Action::Expand, Action::ScrollDown] {
                     assert_eq!(
                         super::supports_action(node, action),
-                        node.supports_action(action, &filter),
+                        node.supports_action(action, &reachable_filter),
                         "{action:?} of {:?}, focus {focus}",
                         node.id()
                     );
                 }
                 assert_eq!(
                     super::filtered_parent(node).map(|n| n.id()),
-                    node.filtered_parent(&filter).map(|n| n.id()),
+                    node.filtered_parent(&reachable_filter).map(|n| n.id()),
                     "parent of {:?}, focus {focus}",
                     node.id()
                 );
                 let shared = children_filter(node);
                 for child in node.children() {
-                    assert_eq!(shared(&child), filter(&child), "child {:?}, focus {focus}", child.id());
+                    assert_eq!(shared(&child), reachable_filter(&child), "child {:?}, focus {focus}", child.id());
                 }
-                let expected: Vec<_> = node.filtered_children(filter).map(|n| n.id()).collect();
+                let expected: Vec<_> = node.filtered_children(reachable_filter).map(|n| n.id()).collect();
                 let actual: Vec<_> = filtered_children(node).map(|n| n.id()).collect();
                 assert_eq!(actual, expected, "children of {:?}, focus {focus}", node.id());
                 let expected: Vec<_> =
-                    node.filtered_children(filter).rev().map(|n| n.id()).collect();
+                    node.filtered_children(reachable_filter).rev().map(|n| n.id()).collect();
                 let actual: Vec<_> = filtered_children_backward(node).map(|n| n.id()).collect();
                 assert_eq!(actual, expected, "children of {:?} backward, focus {focus}", node.id());
-                let expected = node.preceding_filtered_siblings(filter).count();
+                let expected = node.preceding_filtered_siblings(reachable_filter).count();
                 let actual = node.preceding_filtered_siblings(siblings_filter(node)).count();
                 assert_eq!(actual, expected, "index of {:?}, focus {focus}", node.id());
             }
