@@ -24,6 +24,7 @@ use atspi_common::{InterfaceSet, Politeness, State};
 use std::fmt::{Debug, Formatter};
 use std::{
     collections::HashSet,
+    iter::successors,
     sync::{
         Arc, RwLock,
         atomic::{AtomicUsize, Ordering},
@@ -301,13 +302,19 @@ impl<'a> AdapterChangeHandler<'a> {
         }
     }
 
-    fn emit_selection_changed(&mut self) {
-        for id in self.selection_changed.iter() {
-            if self.removed_nodes.contains(id) {
-                continue;
-            }
+    /// `focus` has the focused node and its ancestors, from there up. Orca follows the first of
+    /// several containers whose selections change together, so the one with the focus goes first
+    /// (AccessKit #936).
+    fn emit_selection_changed(&mut self, focus: &[FullNodeId]) {
+        let mut changed: Vec<_> = self
+            .selection_changed
+            .difference(&self.removed_nodes)
+            .copied()
+            .collect();
+        changed.sort_by_key(|id| focus.iter().position(|node| node == id).unwrap_or(usize::MAX));
+        for id in changed {
             self.adapter
-                .emit_object_event(*id, ObjectEvent::SelectionChanged);
+                .emit_object_event(id, ObjectEvent::SelectionChanged);
         }
     }
 }
@@ -679,8 +686,11 @@ impl Adapter {
         let mut tree = self.context.tree.write().unwrap();
         tree.update_and_process_changes(update, &mut handler);
         self.context.clear_derived(handler.relations_changed);
+        let focus: Vec<_> = successors(tree.state().focus(), NodeRef::parent)
+            .map(|node| node.id())
+            .collect();
         drop(tree);
-        handler.emit_selection_changed();
+        handler.emit_selection_changed(&focus);
     }
 
     pub fn update_window_focus_state(&mut self, is_focused: bool) {
