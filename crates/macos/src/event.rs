@@ -172,12 +172,18 @@ pub(crate) struct EventGenerator {
     events: Vec<QueuedEvent>,
     text_changed: HashSet<FullNodeId>,
     selected_rows_changed: HashSet<FullNodeId>,
-    nodes_added: bool,
+    added: HashSet<FullNodeId>,
 }
 
 impl EventGenerator {
     pub(crate) fn into_events(mut self) -> Vec<QueuedEvent> {
-        if self.nodes_added {
+        // What has just been added has a selection, but no other one than before (AccessKit #667).
+        let selected_rows_changed = unsafe { NSAccessibilitySelectedRowsChangedNotification };
+        self.events.retain(|event| {
+            !matches!(event, QueuedEvent::Generic { node_id, notification }
+                if *notification == selected_rows_changed && self.added.contains(node_id))
+        });
+        if !self.added.is_empty() {
             // First, so that the new nodes are known when the focus moves to one of them.
             self.events.insert(0, QueuedEvent::LayoutChanged);
         }
@@ -256,7 +262,7 @@ impl TreeChangeHandler for EventGenerator {
         if filter(node) != FilterResult::Include {
             return;
         }
-        self.nodes_added = true;
+        self.added.insert(node.id());
         if let Some(true) = node.is_selected() {
             self.enqueue_selected_rows_change_if_needed(node);
         }
@@ -285,10 +291,10 @@ impl TreeChangeHandler for EventGenerator {
             }
             return;
         }
-        if old_filter_result != FilterResult::Include {
-            self.nodes_added = true;
-        }
         let node_id = new_node.id();
+        if old_filter_result != FilterResult::Include {
+            self.added.insert(node_id);
+        }
         let old_wrapper = NodeWrapper(old_node);
         let new_wrapper = NodeWrapper(new_node);
         if old_wrapper.title() != new_wrapper.title() {
@@ -454,6 +460,23 @@ mod tests {
         let mut tree = Tree::new(update(&[1, 2], ROOT, false), true);
         let events = events(&mut tree, update(&[1], NodeId(1), false));
         assert_eq!(layout_changes(&events), 0);
+    }
+
+    #[test]
+    fn a_container_that_was_added_does_not_change_its_selected_rows() {
+        let rows = unsafe { NSAccessibilitySelectedRowsChangedNotification };
+        let changes = |tree: &mut Tree, update| {
+            events(tree, update)
+                .iter()
+                .filter(|event| {
+                    matches!(event, QueuedEvent::Generic { notification, .. } if *notification == rows)
+                })
+                .count()
+        };
+        let grid = |chosen| choice(Role::Grid, Role::Row, chosen, Node::set_selected);
+        let mut tree = Tree::new(update(&[], ROOT, false), true);
+        assert_eq!(changes(&mut tree, grid(2)), 0);
+        assert_eq!(changes(&mut tree, grid(3)), 1);
     }
 
     /// Node 1 is a container of the items 2 and 3, one of which is chosen.
