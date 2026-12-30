@@ -60,7 +60,9 @@ impl<'a> AdapterChangeHandler<'a> {
         }
     }
 
-    fn add_node(&mut self, node: &NodeRef) {
+    /// Add `node` to the bus. `old_state` is the state in which it was not there, if it can have
+    /// been in the tree already.
+    fn add_node(&mut self, node: &NodeRef, old_state: Option<&TreeState>) {
         let id = node.id();
         if self.added_nodes.contains(&id) {
             return;
@@ -85,6 +87,8 @@ impl<'a> AdapterChangeHandler<'a> {
 
         let live = wrapper.live();
         if live != Politeness::None
+            // Going back in a live log must not speak it again.
+            && !old_state.is_some_and(|state| was_scrolled_away(node, state))
             && let Some(name) = wrapper.name() {
                 self.adapter
                     .emit_object_event(node.id(), ObjectEvent::Announcement(name, live));
@@ -104,7 +108,7 @@ impl<'a> AdapterChangeHandler<'a> {
         was_there: bool,
     ) {
         if !was_there {
-            self.add_node(node);
+            self.add_node(node, Some(old_state));
         }
         for (child, scope) in scoped_children(node, scope, false) {
             let was_there = is_apart_from(&child, was_there, old_state);
@@ -158,7 +162,7 @@ impl<'a> AdapterChangeHandler<'a> {
         match filter_in(node, old_state) {
             Some(FilterResult::Include) => {}
             // What is in it was there already.
-            Some(FilterResult::ExcludeNode) => self.add_node(node),
+            Some(FilterResult::ExcludeNode) => self.add_node(node, Some(old_state)),
             _ => self.add_subtree(node, old_state),
         }
     }
@@ -411,8 +415,8 @@ impl<'a> AdapterChangeHandler<'a> {
     /// several containers whose selections change together, so the one with the focus goes first
     /// (AccessKit #936).
     fn emit_selection_changed(&mut self, focus: &[FullNodeId]) {
-        // A container that has just come has a selection, but no other one than before. Orca would
-        // speak it over what the user has chosen (AccessKit #667).
+        // A container that has just come has a selection, but no other one than before. Orca takes
+        // only one of several at once, which should be what the user has chosen (AccessKit #667).
         let mut changed: Vec<_> = self
             .selection_changed
             .iter()
@@ -431,7 +435,7 @@ impl TreeChangeHandler for AdapterChangeHandler<'_> {
     fn node_added(&mut self, node: &NodeRef) {
         self.relations_changed = true;
         if node_filter(node) == FilterResult::Include {
-            self.add_node(node);
+            self.add_node(node, None);
             if node.is_selected() == Some(true) {
                 self.enqueue_selection_changed_if_needed(node);
             }
@@ -450,7 +454,7 @@ impl TreeChangeHandler for AdapterChangeHandler<'_> {
                 if filter_old == FilterResult::ExcludeSubtree {
                     self.add_subtree(new_node, old_node.tree_state);
                 } else {
-                    self.add_node(new_node);
+                    self.add_node(new_node, Some(old_node.tree_state));
                     self.check_children_of_other_parent(old_node, new_node);
                 }
             } else if filter_old == FilterResult::Include {
@@ -581,6 +585,13 @@ fn direct_runs<'a>(node: &NodeRef<'a>) -> Option<Vec<(FullNodeId, &'a str)>> {
             (child.role() == Role::TextRun).then_some((child.id(), text))
         })
         .collect()
+}
+
+/// Whether a node was in `state` too, and not hidden, but out of sight in one that clips it.
+fn was_scrolled_away(node: &NodeRef, state: &TreeState) -> bool {
+    state
+        .node_by_id(node.id())
+        .is_some_and(|old| !old.is_hidden() && node_filter(&old) == FilterResult::ExcludeSubtree)
 }
 
 /// Whether a node of one state of the tree is on the bus in another state, if it is in that.

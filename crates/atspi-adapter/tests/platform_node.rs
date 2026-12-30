@@ -1716,6 +1716,43 @@ fn what_is_scrolled_into_sight_is_on_the_bus() {
     check(&adapter, 10..14);
 }
 
+/// Going back in a live log must not speak it again.
+#[test]
+fn what_is_scrolled_into_sight_is_not_announced() {
+    let content = |y: f64| {
+        let mut content = node(Role::GenericContainer, &[10, 11, 12, 13]);
+        content.set_transform(accesskit::Affine::translate((0., -y)));
+        (2, content)
+    };
+    let message = |id: u64, y: f64| {
+        let mut message = labelled(Role::ListItem, &format!("Message {id}"));
+        message.set_bounds(Rect::new(0., y, 100., y + 10.));
+        (id, message)
+    };
+    let mut log_node = node(Role::Log, &[2]);
+    log_node.set_live(accesskit::Live::Polite);
+    log_node.set_clips_children();
+    log_node.set_bounds(Rect::new(0., 0., 100., 10.));
+    let mut nodes = vec![(0, node(Role::Window, &[1])), (1, log_node.clone()), content(0.)];
+    nodes.extend((10..14).map(|id| message(id, (id - 10) as f64 * 100.)));
+    let (mut adapter, log) = adapter(nodes);
+    let mut announced = |nodes| {
+        adapter.update(update(nodes, None));
+        std::mem::take(&mut *log.announcements.lock().unwrap())
+    };
+    assert_eq!(announced(vec![content(200.)]), [""; 0], "all of it is scrolled");
+    let both = vec![content(0.), message(10, 100.), message(12, 0.)];
+    assert_eq!(announced(both), [""; 0], "items are moved");
+    // New ones and those that were hidden are.
+    let mut hidden = message(12, 0.);
+    hidden.1.set_hidden();
+    assert_eq!(announced(vec![hidden]), [""; 0]);
+    assert_eq!(announced(vec![message(12, 0.)]), ["Message 12"]);
+    let mut more = content(0.);
+    more.1.push_child(NodeId(14));
+    assert_eq!(announced(vec![more, message(14, 5.)]), ["Message 14"]);
+}
+
 /// 0 window { 1 list, 30 high, { 2 content { rows 10 to 19, each with a cell 10 higher } } }
 #[test]
 fn a_row_scrolled_out_of_sight_keeps_its_cell_with_the_focus() {
