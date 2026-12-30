@@ -12,6 +12,26 @@ use objc2::{msg_send, rc::Retained, runtime::AnyObject};
 use objc2_app_kit::*;
 use objc2_foundation::{NSPoint, NSRange, NSRect, NSSize};
 
+/// A keyboard shortcut with the names that the keys have on an Apple keyboard, as WebKit gives
+/// it: the modifiers `Meta` and `Alt` of ARIA are not on one.
+pub(crate) fn platform_shortcut(shortcut: &str) -> String {
+    let is_delimiter = |c: char| c == '+' || c.is_ascii_whitespace();
+    shortcut
+        .split_inclusive(is_delimiter)
+        .map(|part| {
+            let key = part.trim_end_matches(is_delimiter);
+            let name = if key.eq_ignore_ascii_case("meta") {
+                "Command"
+            } else if key.eq_ignore_ascii_case("alt") {
+                "Option"
+            } else {
+                key
+            };
+            format!("{name}{}", &part[key.len()..])
+        })
+        .collect()
+}
+
 pub(crate) fn from_ns_range<'a>(node: &'a NodeRef<'a>, ns_range: NSRange) -> Option<TextRange<'a>> {
     let pos = node.text_position_from_global_utf16_index(ns_range.location)?;
     let mut range = pos.to_degenerate_range();
@@ -136,4 +156,26 @@ pub(crate) fn to_color_attribute(color: Color) -> Retained<AnyObject> {
     );
     let cg_color: *const CGColor = unsafe { msg_send![&ns_color, CGColor] };
     unsafe { Retained::retain(cg_color as *mut AnyObject).unwrap() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::platform_shortcut;
+
+    #[test]
+    fn shortcuts_have_the_names_on_an_apple_keyboard() {
+        for (shortcut, expected) in [
+            ("Meta+Alt+S", "Command+Option+S"),
+            ("Control+Shift+Meta+d", "Control+Shift+Command+d"),
+            ("Alt+1 meta+K", "Option+1 Command+K"),
+            ("Alt", "Option"),
+            ("Altitude+Metal", "Altitude+Metal"),
+            // Copied as it was written.
+            ("Control++", "Control++"),
+            ("⌘ ü", "⌘ ü"),
+            ("", ""),
+        ] {
+            assert_eq!(platform_shortcut(shortcut), expected);
+        }
+    }
 }

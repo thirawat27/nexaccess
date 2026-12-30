@@ -1284,6 +1284,9 @@ define_class!(
                     return Some(NSString::from_str(node.braille_role_description().unwrap()))
                 } else if attr == ns_string!("AXDOMIdentifier") && node.has_html_id() {
                     return Some(NSString::from_str(node.html_id().unwrap()))
+                } else if attr == ns_string!("AXKeyShortcutsValue") {
+                    return node.data().keyboard_shortcut()
+                        .map(|shortcut| NSString::from_str(&platform_shortcut(shortcut)));
                 } else if attr == ns_string!("AXMenuItemMarkChar") {
                     return menu_item_mark(node).map(|mark| mark.copy());
                 } else if attr == ns_string!("AXLanguage") {
@@ -1324,6 +1327,9 @@ define_class!(
                 }
                 if node.data().invalid().is_some() {
                     result.push(ns_string!("AXInvalid").copy());
+                }
+                if node.data().keyboard_shortcut().is_some() {
+                    result.push(ns_string!("AXKeyShortcutsValue").copy());
                 }
                 if menu_item_mark(node).is_some() {
                     result.push(ns_string!("AXMenuItemMarkChar").copy());
@@ -1938,6 +1944,7 @@ define_class!(
                         || node.has_braille_role_description()
                         || node.has_html_id()
                         || node.data().invalid().is_some()
+                        || node.data().keyboard_shortcut().is_some()
                         || menu_item_mark(node).is_some()
                         || node.language().is_some()
                         || NodeWrapper(node).ax_description().is_some()

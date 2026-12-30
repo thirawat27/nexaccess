@@ -60,6 +60,7 @@ pub const TESTS: &[Test] = tests![
     outline_rows_know_their_level,
     an_element_knows_its_language,
     links_and_groups_have_a_description,
+    a_control_has_its_keyboard_shortcut,
     only_text_answers_for_text_and_only_settable_values_can_be_set,
     all_of_the_text_is_visible,
     a_disabled_control_lists_a_press_it_refuses,
@@ -110,6 +111,7 @@ fn node(role: Role, author_id: &str, label: Option<&str>, children: &[NodeId]) -
 fn tree() -> TreeUpdate {
     let mut more = node(Role::Button, "more", Some("More"), &[]);
     more.set_expanded(false);
+    more.set_keyboard_shortcut("Meta+Alt+M");
     more.add_action(Action::Click);
     more.add_action(Action::Expand);
     more.add_action(Action::Collapse);
@@ -846,6 +848,19 @@ fn an_element_knows_its_language() {
     let button = fixture.find("more");
     assert!(!attribute_names(&button).contains(&"AXLanguage".to_string()));
     assert_eq!(attribute(&button, ns_string!("AXLanguage")), None);
+}
+
+fn a_control_has_its_keyboard_shortcut() {
+    let fixture = Fixture::new();
+    let shortcut = |id: &str| {
+        let element = fixture.find(id);
+        let value = attribute(&element, ns_string!("AXKeyShortcutsValue"));
+        let is_listed = attribute_names(&element).contains(&"AXKeyShortcutsValue".to_string());
+        assert_eq!(is_listed, value.is_some());
+        value
+    };
+    assert_eq!(shortcut("more").as_deref(), Some("Command+Option+M"));
+    assert_eq!(shortcut("name-input"), None);
 }
 
 fn links_and_groups_have_a_description() {
