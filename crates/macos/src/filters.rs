@@ -103,10 +103,10 @@ pub(crate) fn node_at_point<'a>(node: &NodeRef<'a>, point: Point) -> Option<Node
 
 #[cfg(test)]
 mod tests {
-    use accesskit::{Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate};
+    use accesskit::{Node, NodeId, Point, Rect, Role, TreeId, TreeInfo, TreeUpdate};
     use accesskit_consumer::{NodeRef, Tree};
 
-    use super::{controls, items, label, labelled_by, selection_container};
+    use super::{controls, items, label, labelled_by, node_at_point, selection_container};
 
     fn ids(ids: &[u64]) -> Vec<NodeId> {
         ids.iter().copied().map(NodeId).collect()
@@ -198,5 +198,39 @@ mod tests {
         assert_eq!(container(5), Some(2));
         assert_eq!(container(6), None);
         assert_eq!(locals(items(&find(&tree, 1))), [0; 0]);
+    }
+
+    #[test]
+    fn what_is_clipped_is_not_at_a_point() {
+        let at = |mut node: Node, y0: f64, y1: f64| {
+            node.set_bounds(Rect::new(0., y0, 200., y1));
+            node
+        };
+        let hit = |clips: bool, (y0, y1): (f64, f64), y: f64| {
+            let mut view = at(node(Role::ScrollView, &[3, 4]), 50., 300.);
+            if clips {
+                view.set_clips_children();
+            }
+            let tree = tree(vec![
+                (0, at(node(Role::Window, &[1, 2]), 0., 300.)),
+                (1, at(Node::new(Role::Button), 0., 50.)),
+                (2, view),
+                (3, at(node(Role::Group, &[5]), y0, y1)),
+                (4, at(Node::new(Role::Button), 90., 120.)),
+                (5, at(Node::new(Role::Button), y0, y1 + 100.)),
+            ]);
+            let found = node_at_point(&tree.state().root(), Point::new(100., y));
+            found.map(|node| node.locate().0.0)
+        };
+        // Scrolled out of sight, but in the tree because it is next to one in sight.
+        assert_eq!(hit(true, (10., 40.), 25.), Some(1));
+        assert_eq!(hit(true, (10., 40.), 100.), Some(4));
+        assert_eq!(hit(true, (10., 40.), 130.), Some(5));
+        assert_eq!(hit(true, (10., 40.), 290.), Some(2));
+        // Partly in sight.
+        assert_eq!(hit(true, (30., 80.), 40.), Some(1));
+        assert_eq!(hit(true, (30., 80.), 60.), Some(5));
+        // What sticks out of a node that doesn't clip can be hit.
+        assert_eq!(hit(false, (30., 80.), 40.), Some(5));
     }
 }
