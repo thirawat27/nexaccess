@@ -33,7 +33,7 @@ use crate::{
     context::{AppContext, Context},
     filters::{
         Place, Scope, filter, filtered_children, filtered_parent, is_item, items, node_at_point,
-        scoped_children, siblings_filter, supports_action,
+        scoped_children, siblings_filter, size_of_set_from_container, supports_action,
     },
     node_actions, node_attributes,
     relations::relations,
@@ -475,7 +475,7 @@ impl<'a> NodeWrapper<'a> {
         is_item(self.0)
             .then(|| self.0.size_of_set())
             .flatten()
-            .or_else(|| self.0.size_of_set_from_container(&filter))
+            .or_else(|| size_of_set_from_container(self.0))
             .map(|s| s.to_string())
     }
 
@@ -949,20 +949,6 @@ impl PlatformNode {
         self.resolve_with_context(|node, _, _| f(node))
     }
 
-    fn resolve_for_selection<F, T>(&self, f: F) -> Result<T>
-    where
-        for<'a> F: FnOnce(NodeRef<'a>) -> Result<T>,
-    {
-        self.resolve(|node| {
-            let wrapper = NodeWrapper::new(&node);
-            if wrapper.supports_selection() {
-                f(node)
-            } else {
-                Err(Error::UnsupportedInterface)
-            }
-        })
-    }
-
     fn resolve_for_text<F, T>(&self, f: F) -> Result<T>
     where
         for<'a> F: FnOnce(NodeRef<'a>) -> Result<T>,
@@ -1434,21 +1420,18 @@ impl PlatformNode {
     }
 
     pub fn n_selected_children(&self) -> Result<i32> {
-        self.resolve_for_selection(|node| {
-            items(&node)
-                .filter(|item| item.is_selected() == Some(true))
-                .count()
+        self.resolve_for_selection_with_context(|node, _, context| {
+            context
+                .selected_items(&node)
+                .len()
                 .try_into()
                 .map_err(|_| Error::TooManyChildren)
         })
     }
 
     pub fn selected_child(&self, selected_child_index: usize) -> Result<Option<FullNodeId>> {
-        self.resolve_for_selection(|node| {
-            Ok(items(&node)
-                .filter(|item| item.is_selected() == Some(true))
-                .nth(selected_child_index)
-                .map(|node| node.id()))
+        self.resolve_for_selection_with_context(|node, _, context| {
+            Ok(context.selected_items(&node).get(selected_child_index).copied())
         })
     }
 

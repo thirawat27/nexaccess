@@ -10,7 +10,7 @@ pub(crate) use accesskit_consumer::common_filter as filter;
 use accesskit::{Affine, Point, Rect, Role};
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef};
 
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, iter::successors, rc::Rc};
 
 use crate::{ids::IdMap, table::is_table};
 
@@ -314,28 +314,36 @@ pub(crate) fn is_item(node: &NodeRef<'_>) -> bool {
 /// The same as `node.items(filter)`, with the rows if `node` is a table.
 pub(crate) fn items<'a>(node: &NodeRef<'a>) -> impl Iterator<Item = NodeRef<'a>> + use<'a> {
     let has_rows = is_table(node);
-    node.filtered_children(move |child| match filter(child) {
-        FilterResult::Include if child.is_item_like() => FilterResult::Include,
-        FilterResult::Include if has_rows && child.role() == Role::Row => FilterResult::Include,
-        FilterResult::Include => FilterResult::ExcludeNode,
-        result => result,
-    })
+    let is_item = move |child: &NodeRef<'a>| {
+        child.is_item_like() || (has_rows && child.role() == Role::Row)
+    };
+    nearest(node, Rc::new(Scope::of(node)), false, is_item).map(|(item, _)| item)
 }
 
 /// The container that `node` can be selected in, if it is an item of one.
 pub(crate) fn selection_container<'a>(node: &NodeRef<'a>) -> Option<NodeRef<'a>> {
+    // The filter comes last, because it takes the longest.
+    let mut ancestors = successors(node.parent(), NodeRef::parent);
     if node.is_item_like() {
-        node.selection_container(&filter)
+        ancestors.find(|parent| {
+            parent.is_container_with_selectable_children()
+                && filter(parent) == FilterResult::Include
+        })
     } else if node.role() == Role::Row {
         // A plain table can be inside of another container, but its rows are not items of that.
-        node.filtered_parent(&|parent| match filter(parent) {
-            FilterResult::Include if !is_table(parent) => FilterResult::ExcludeNode,
-            result => result,
-        })
-        .filter(NodeRef::is_container_with_selectable_children)
+        ancestors
+            .find(|parent| is_table(parent) && filter(parent) == FilterResult::Include)
+            .filter(NodeRef::is_container_with_selectable_children)
     } else {
         None
     }
+}
+
+/// The same as `node.size_of_set_from_container(&filter)`.
+pub(crate) fn size_of_set_from_container(node: &NodeRef<'_>) -> Option<usize> {
+    successors(node.parent(), NodeRef::parent)
+        .find(|parent| parent.size_of_set().is_some() && filter(parent) == FilterResult::Include)?
+        .size_of_set()
 }
 
 /// The same as `node.node_at_point(point, &filter)`, except that a node that clips its children
@@ -445,6 +453,17 @@ pub(crate) fn scoped_children<'a>(
     scope: Rc<Scope>,
     backward: bool,
 ) -> impl Iterator<Item = (NodeRef<'a>, Rc<Scope>)> + use<'a> {
+    nearest(node, scope, backward, |_| true)
+}
+
+/// The nodes on the bus in `node` that are `wanted`, but not those inside of another one, like
+/// [`scoped_children`].
+fn nearest<'a, F: Fn(&NodeRef<'a>) -> bool>(
+    node: &NodeRef<'a>,
+    scope: Rc<Scope>,
+    backward: bool,
+    wanted: F,
+) -> impl Iterator<Item = (NodeRef<'a>, Rc<Scope>)> + use<'a, F> {
     let order = move |node: &NodeRef<'a>| Ordered {
         children: node.children(),
         backward,
@@ -458,13 +477,15 @@ pub(crate) fn scoped_children<'a>(
         while let Some((children, scope)) = stack.last_mut() {
             if let Some(child) = children.next() {
                 match scope.filter(&child) {
-                    FilterResult::Include => return Some((child, Rc::clone(scope))),
-                    FilterResult::ExcludeNode if !has_children(&child) => {}
-                    FilterResult::ExcludeNode => {
-                        let inner = scope.child_with(&child, FilterResult::ExcludeNode);
-                        stack.push((order(&child), Rc::new(inner)));
+                    FilterResult::Include if wanted(&child) => {
+                        return Some((child, Rc::clone(scope)));
                     }
                     FilterResult::ExcludeSubtree => {}
+                    _ if !has_children(&child) => {}
+                    result => {
+                        let inner = scope.child_with(&child, result);
+                        stack.push((order(&child), Rc::new(inner)));
+                    }
                 }
             } else {
                 stack.pop();

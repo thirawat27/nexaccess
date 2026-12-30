@@ -13,7 +13,7 @@ use std::{ops::ControlFlow, rc::Rc};
 
 use crate::{
     Error, PlatformNode, Result,
-    filters::{Scope, filter, filtered_parent, scoped_children},
+    filters::{Scope, filtered_parent, scoped_children, siblings_filter},
     node::NodeWrapper,
 };
 
@@ -143,7 +143,7 @@ fn descend_backward_in<'a>(
 }
 
 fn following_siblings<'a>(node: &NodeRef<'a>, visit: &mut Visit<'_, 'a>) -> ControlFlow<()> {
-    for sibling in node.following_filtered_siblings(filter) {
+    for sibling in node.following_filtered_siblings(siblings_filter(node)) {
         visit(&sibling)?;
         descend(&sibling, visit)?;
     }
@@ -152,7 +152,7 @@ fn following_siblings<'a>(node: &NodeRef<'a>, visit: &mut Visit<'_, 'a>) -> Cont
 
 /// Nearest first.
 fn preceding_siblings<'a>(node: &NodeRef<'a>, visit: &mut Visit<'_, 'a>) -> ControlFlow<()> {
-    for sibling in node.preceding_filtered_siblings(filter) {
+    for sibling in node.preceding_filtered_siblings(siblings_filter(node)) {
         descend_backward(&sibling, visit)?;
         visit(&sibling)?;
     }

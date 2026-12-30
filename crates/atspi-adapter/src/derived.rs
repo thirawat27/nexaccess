@@ -15,7 +15,7 @@ use std::{
 
 use crate::{
     context::Context,
-    filters::{Place, Scope, Scopes, scoped_children},
+    filters::{Place, Scope, Scopes, items, scoped_children},
     ids::IdMap,
     paragraphs::Paragraphs,
     relations::{ReverseRelations, find_reverse_relations},
@@ -59,6 +59,7 @@ pub(crate) struct Derived {
     tables: IdMap<Arc<TableModel>>,
     links: IdMap<Arc<Links>>,
     children: IdMap<Arc<Children>>,
+    selected_items: IdMap<Arc<Vec<FullNodeId>>>,
     paragraphs: IdMap<Arc<Paragraphs>>,
     texts: IdMap<Option<Arc<TextIndex>>>,
     scopes: Scopes,
@@ -86,6 +87,16 @@ impl Context {
             .entry(node.id())
             .or_insert_with(|| Arc::new(Children::new(node, scopes.of(node))));
         Arc::clone(children)
+    }
+
+    /// The items of a container that are selected, in order, which are asked for one at a time.
+    pub(crate) fn selected_items(&self, container: &NodeRef<'_>) -> Arc<Vec<FullNodeId>> {
+        let mut derived = self.derived.lock().unwrap();
+        let selected = derived.selected_items.entry(container.id()).or_insert_with(|| {
+            let is_selected = |item: &NodeRef<'_>| item.is_selected() == Some(true);
+            Arc::new(items(container).filter(is_selected).map(|item| item.id()).collect())
+        });
+        Arc::clone(selected)
     }
 
     /// The same as [`Place::of`].

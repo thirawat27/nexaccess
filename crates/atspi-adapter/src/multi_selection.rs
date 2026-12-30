@@ -8,7 +8,7 @@
 use accesskit::{Action, ActionRequest};
 use accesskit_consumer::NodeRef;
 
-use crate::{Error, PlatformNode, Result, filters::{filter, supports_action}, node::action_request, table::is_table};
+use crate::{Error, PlatformNode, Result, filters::{items, selection_container, supports_action}, node::action_request, table::is_table};
 
 /// What to send so that all of `candidates` are selected, or none. Empty if they are already.
 ///
@@ -36,15 +36,12 @@ pub(crate) fn selection_requests<'a>(
 }
 
 /// The items of a container, with those inside other items, as in a tree.
-fn collect_items<'a>(container: &NodeRef<'a>, parent: &NodeRef<'a>, items: &mut Vec<NodeRef<'a>>) {
-    for item in parent.items(filter) {
+fn collect_items<'a>(container: &NodeRef<'a>, parent: &NodeRef<'a>, found: &mut Vec<NodeRef<'a>>) {
+    for item in items(parent) {
         // Not those of a submenu, for example.
-        if item
-            .selection_container(&filter)
-            .is_some_and(|owner| owner.id() == container.id())
-        {
-            items.push(item);
-            collect_items(container, &item, items);
+        if selection_container(&item).is_some_and(|owner| owner.id() == container.id()) {
+            found.push(item);
+            collect_items(container, &item, found);
         }
     }
 }
