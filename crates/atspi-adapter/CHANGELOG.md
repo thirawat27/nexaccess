@@ -4,6 +4,33 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## nexaccess-unix 0.3.14 - unreleased
+
+`nexaccess-unix` 0.3.14, with `nexaccess-atspi-adapter` 0.6.5. The other packages are unchanged.
+`cargo update` gives an application the new versions. Nothing in the API is changed. To go back, use
+the tag `nexaccess-unix-v0.3.13`.
+
+### Added
+- A window `Embeds` the documents that are shown in it, and they are `EmbeddedBy` it, as in Firefox
+  and Chromium. Orca looks for the document of a browser that way (AccessKit #778).
+
+### Changed
+- Orca no longer speaks every change of the name of the row, cell, tree item or list box option that
+  has the focus, for example one that shows the progress of a download. What is `live` is still
+  announced. These nodes have the state `Transient`, so that libatspi asks for the name each time
+  instead of keeping it (AccessKit #934).
+- A splitter with a number that can have the focus is a `SplitPane` instead of a `Separator`. Orca
+  speaks its value when it is moved, which it doesn't for a separator (AccessKit #935).
+
+### Fixed
+- `ChildrenChanged` events tell which children come and go when a node is hidden or shown, or is in a
+  plain container (from AccessKit pull request 568), and what is scrolled into sight in a node that
+  clips its children is on the bus. To find it, a scrolled list is compared with what it was: 2 ms
+  for 1 000 items and 12 ms for 5 000, if all of them are in the tree.
+- What is in a plain container that is out of sight is not on the bus either.
+- No `SelectionChanged` is sent for a container that has just been added or shown. Orca takes only
+  one of several at once, which could be the wrong one (AccessKit #667).
+
 ## nexaccess-unix 0.3.13 - 2026-12-30
 
 `nexaccess-unix` 0.3.13, with `nexaccess-atspi-adapter` 0.6.4, `nexaccess-atspi` 0.5.5,
