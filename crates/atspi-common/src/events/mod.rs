@@ -122,4 +122,14 @@ mod tests {
 			assert!(RemoveAccessibleEvent::try_from(&message).is_err());
 		}
 	}
+
+	#[test]
+	fn an_argument_too_many_is_refused() {
+		let object = ObjectRef::from_static_str_unchecked(":1.9", "/x");
+		for message in both("org.a11y.atspi.Cache", "RemoveAccessible", (object, 42u32)) {
+			assert!(RemoveAccessibleEvent::try_from(&message).is_err());
+			assert!(CacheEvents::try_from(&message).is_err());
+			assert!(Event::try_from(&message).is_err());
+		}
+	}
 }
