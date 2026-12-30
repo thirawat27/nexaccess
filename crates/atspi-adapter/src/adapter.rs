@@ -826,10 +826,16 @@ impl Adapter {
     }
 
     fn register_interfaces(&self, id: FullNodeId, new_interfaces: InterfaceSet) {
+        if new_interfaces == InterfaceSet::empty() {
+            return;
+        }
         self.callback.register_interfaces(self, id, new_interfaces);
     }
 
     fn unregister_interfaces(&self, id: FullNodeId, old_interfaces: InterfaceSet) {
+        if old_interfaces == InterfaceSet::empty() {
+            return;
+        }
         self.callback
             .unregister_interfaces(self, id, old_interfaces);
     }
