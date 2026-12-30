@@ -14,7 +14,7 @@ use crate::{
     AdapterCallback, CacheEvent, DocumentEvent, Event, ObjectEvent, WindowEvent,
     context::{ActionHandlerNoMut, ActionHandlerWrapper, AppContext, Context},
     filters::{
-        Place, Scope, Scopes, node_filter, scoped_children, selection_container,
+        Place, Scope, Scopes, node_filter, has_children, scoped_children, selection_container,
     },
     ids::IdSet,
     node::{NodeIdOrRoot, NodeWrapper, PlatformNode, PlatformRoot},
@@ -692,7 +692,9 @@ fn add_children_in(
     for (child, scope) in scoped_children(&node, scope, false) {
         let wrapper = NodeWrapper::with_place(&child, Place::below(on_bus, &scope));
         objects.push((child.id(), wrapper.interfaces()));
-        add_children_in(child, Some(child), scope.child(&child), objects);
+        if has_children(&child) {
+            add_children_in(child, Some(child), scope.child(&child), objects);
+        }
     }
 }
 

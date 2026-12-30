@@ -113,6 +113,12 @@ impl Scope {
         if node.parent_id() != Some(self.parent) {
             return filter(node);
         }
+        self.filter_child(node)
+    }
+
+    /// [`Self::filter`] for what is known to be a child.
+    #[inline]
+    fn filter_child(&self, node: &NodeRef<'_>) -> FilterResult {
         match self.base(node) {
             Some(FilterResult::Include) => FilterResult::Include,
             _ if self.excludes_subtree => FilterResult::ExcludeSubtree,
@@ -152,6 +158,11 @@ impl Scope {
                 Some(FilterResult::ExcludeSubtree) => {}
             }
         }
+        self.is_end_shown()
+    }
+
+    /// [`Self::is_neighbor_shown`] beside the first or the last child.
+    fn is_end_shown(&self) -> Option<bool> {
         (self.parent_on_bus == Some(self.parent)).then_some(false)
     }
 
@@ -163,10 +174,10 @@ impl Scope {
     /// The scope of the children of `child`, a child of the node of this scope that is on the bus.
     /// If it has none, this one will do.
     pub(crate) fn child(self: &Rc<Self>, child: &NodeRef<'_>) -> Rc<Self> {
-        if child.child_ids().len() == 0 {
-            Rc::clone(self)
-        } else {
+        if has_children(child) {
             Rc::new(self.child_with(child, FilterResult::Include))
+        } else {
+            Rc::clone(self)
         }
     }
 
@@ -381,8 +392,9 @@ fn node_at_point_in<'a>(
                 Some(transform) => transform.inverse() * point,
                 None => point,
             };
-            let is_leaf = child.child_ids().len() == 0;
-            if is_leaf && !child.raw_bounds().is_some_and(|bounds| bounds.contains(point)) {
+            if !has_children(&child)
+                && !child.raw_bounds().is_some_and(|bounds| bounds.contains(point))
+            {
                 return None;
             }
             let result = scope.filter(&child);
@@ -456,6 +468,10 @@ pub(crate) fn scoped_children<'a>(
     nearest(node, scope, backward, |_| true)
 }
 
+pub(crate) fn has_children(node: &NodeRef<'_>) -> bool {
+    node.child_ids().len() != 0
+}
+
 /// The nodes on the bus in `node` that are `wanted`, but not those inside of another one, like
 /// [`scoped_children`].
 fn nearest<'a, F: Fn(&NodeRef<'a>) -> bool>(
@@ -464,52 +480,157 @@ fn nearest<'a, F: Fn(&NodeRef<'a>) -> bool>(
     backward: bool,
     wanted: F,
 ) -> impl Iterator<Item = (NodeRef<'a>, Rc<Scope>)> + use<'a, F> {
-    let order = move |node: &NodeRef<'a>| Ordered {
-        children: node.children(),
-        backward,
+    let walk = move |node: &NodeRef<'a>, scope| {
+        let mut children = node.children();
+        let next = move || if backward { children.next_back() } else { children.next() };
+        Walk::new(next, scope, backward)
     };
-    let has_children = |node: &NodeRef<'a>| node.child_ids().len() != 0;
     let mut stack = Vec::new();
     if has_children(node) {
-        stack.push((order(node), scope));
+        stack.push(walk(node, scope));
     }
     std::iter::from_fn(move || {
-        while let Some((children, scope)) = stack.last_mut() {
-            if let Some(child) = children.next() {
-                match scope.filter(&child) {
-                    FilterResult::Include if wanted(&child) => {
-                        return Some((child, Rc::clone(scope)));
-                    }
-                    FilterResult::ExcludeSubtree => {}
-                    _ if !has_children(&child) => {}
-                    result => {
-                        let inner = scope.child_with(&child, result);
-                        stack.push((order(&child), Rc::new(inner)));
-                    }
-                }
-            } else {
+        while let Some(children) = stack.last_mut() {
+            let Some((child, result)) = children.next() else {
                 stack.pop();
+                continue;
+            };
+            match result {
+                FilterResult::Include if wanted(&child) => {
+                    return Some((child, Rc::clone(&children.scope)));
+                }
+                FilterResult::ExcludeSubtree => {}
+                _ if !has_children(&child) => {}
+                result => {
+                    let inner = children.scope.child_with(&child, result);
+                    stack.push(walk(&child, Rc::new(inner)));
+                }
             }
         }
         None
     })
 }
 
-/// Children from the first or from the last.
-struct Ordered<I> {
-    children: I,
+/// The children of a node from the first or from the last, each with what the filter decides for
+/// it. If they are clipped, that depends on the children beside it as well, so what is known of
+/// those is kept: finding it again for each child took most of the time of scrolling a list.
+struct Walk<'a, F> {
+    next: F,
+    scope: Rc<Scope>,
+    is_clipped: bool,
     backward: bool,
+    /// The child after the last one, if that had to be looked at.
+    ahead: Option<Seen<'a>>,
+    /// The sight of the nearest child before, other than those that are left out anyway.
+    before: Option<Sight>,
 }
 
-impl<I: DoubleEndedIterator> Iterator for Ordered<I> {
-    type Item = I::Item;
+struct Seen<'a> {
+    node: NodeRef<'a>,
+    base: Option<FilterResult>,
+    /// `None` if it is left out anyway.
+    sight: Option<Sight>,
+}
 
-    fn next(&mut self) -> Option<I::Item> {
-        if self.backward {
-            self.children.next_back()
-        } else {
-            self.children.next()
+/// Where a clipped child is.
+#[derive(Clone, Copy, PartialEq)]
+enum Sight {
+    In,
+    Out,
+    /// Too close to say, or there are other nodes in its place.
+    Unclear,
+}
+
+impl From<Option<bool>> for Sight {
+    fn from(is_shown: Option<bool>) -> Self {
+        match is_shown {
+            Some(true) => Self::In,
+            Some(false) => Self::Out,
+            None => Self::Unclear,
         }
+    }
+}
+
+impl<'a, F: FnMut() -> Option<NodeRef<'a>>> Walk<'a, F> {
+    fn new(next: F, scope: Rc<Scope>, backward: bool) -> Self {
+        Self {
+            next,
+            is_clipped: scope.clip.is_some() && !scope.excludes_subtree,
+            scope,
+            backward,
+            ahead: None,
+            before: None,
+        }
+    }
+
+    #[inline]
+    fn next(&mut self) -> Option<(NodeRef<'a>, FilterResult)> {
+        if self.is_clipped {
+            return self.next_clipped();
+        }
+        let child = (self.next)()?;
+        Some((child, self.scope.filter_child(&child)))
+    }
+
+    #[inline(never)]
+    fn next_clipped(&mut self) -> Option<(NodeRef<'a>, FilterResult)> {
+        let scope = Rc::clone(&self.scope);
+        let clip = scope.clip.as_ref()?;
+        let child = match self.ahead.take() {
+            Some(child) => child,
+            None => self.look_at_next(clip)?,
+        };
+        let result = match (child.base, child.sight) {
+            (Some(result), _) => result,
+            (None, Some(Sight::Out)) if child.node.has_bounds() => {
+                // One that is out of sight is there if the one beside it is in sight.
+                let beside = [self.sight_ahead(clip), self.before.unwrap_or(self.sight_of_end())];
+                if beside.contains(&Sight::In) {
+                    FilterResult::Include
+                } else if beside.contains(&Sight::Unclear) {
+                    filter(&child.node)
+                } else {
+                    FilterResult::ExcludeSubtree
+                }
+            }
+            (None, Some(Sight::Unclear)) => filter(&child.node),
+            (None, _) => FilterResult::Include,
+        };
+        self.before = child.sight.or(self.before);
+        Some((child.node, result))
+    }
+
+    fn look_at_next(&mut self, clip: &Clip) -> Option<Seen<'a>> {
+        let node = (self.next)()?;
+        let base = self.scope.base(&node);
+        let sight = match base {
+            None | Some(FilterResult::Include) => Some(clip.shows(&node).into()),
+            Some(FilterResult::ExcludeNode) => Some(Sight::Unclear),
+            Some(FilterResult::ExcludeSubtree) => None,
+        };
+        Some(Seen { node, base, sight })
+    }
+
+    fn sight_ahead(&mut self, clip: &Clip) -> Sight {
+        if self.ahead.is_none() {
+            self.ahead = self.look_at_next(clip);
+        }
+        match &self.ahead {
+            None => self.sight_of_end(),
+            Some(Seen { sight: Some(sight), .. }) => *sight,
+            Some(Seen { node, .. }) if self.backward => {
+                self.scope.is_neighbor_shown(node.preceding_siblings(), clip).into()
+            }
+            Some(Seen { node, .. }) => {
+                self.scope.is_neighbor_shown(node.following_siblings(), clip).into()
+            }
+        }
+    }
+
+    /// That of what is beside the first or the last child, which is only in this node if this is
+    /// on the bus.
+    fn sight_of_end(&self) -> Sight {
+        self.scope.is_end_shown().into()
     }
 }
 
@@ -715,6 +836,76 @@ mod tests {
                 let actual = node.preceding_filtered_siblings(siblings_filter(node)).count();
                 assert_eq!(actual, expected, "index of {:?}, focus {focus}", node.id());
             }
+        }
+    }
+
+    /// Clipped children in every order: in sight, out of it, hidden, focused, without bounds, just
+    /// touching the edge, moved, and in containers that are not on the bus.
+    #[test]
+    fn clipped_children_are_those_of_accesskit_consumer() {
+        let mut seed = 7u64;
+        let mut random = |end: u64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 33) % end
+        };
+        for case in 0..2000 {
+            let mut nodes = Vec::new();
+            let mut children = Vec::new();
+            for id in 10..11 + random(9) {
+                let mut child = match random(8) {
+                    0 => node(Role::GenericContainer, &[id + 100]),
+                    1 => node(Role::ListItem, &[id + 100]),
+                    _ => Node::new(Role::ListItem),
+                };
+                if !child.children().is_empty() {
+                    let mut inner = Node::new(Role::Button);
+                    let y = random(12) as f64 * 10.0;
+                    inner.set_bounds(Rect::new(0.0, y, 10.0, y + 10.0));
+                    nodes.push((NodeId(id + 100), inner));
+                }
+                match random(8) {
+                    0 => {}
+                    1 => {
+                        child.set_bounds(Rect::new(0.0, 0.0, 10.0, 10.0));
+                        let y = random(12) as f64 * 10.0;
+                        child.set_transform(accesskit::Affine::translate((0.0, y)));
+                    }
+                    _ => {
+                        let y = random(24) as f64 * 5.0;
+                        child.set_bounds(Rect::new(0.0, y, 10.0, y + 10.0));
+                    }
+                }
+                if random(5) == 0 {
+                    child.set_hidden();
+                }
+                nodes.push((NodeId(id), child));
+                children.push(id);
+            }
+            let focus = if random(4) == 0 { children[0] } else { 0 };
+            let mut list = node(Role::List, &children);
+            list.set_clips_children();
+            list.set_bounds(Rect::new(0.0, 40.0, 10.0, 70.0));
+            nodes.push((NodeId(1), list));
+            nodes.push((NodeId(0), node(Role::Window, &[1])));
+            let update = TreeUpdate {
+                nodes,
+                tree: Some(TreeInfo::new(NodeId(0))),
+                tree_id: TreeId::ROOT,
+                focus: NodeId(focus),
+            };
+            let tree = Tree::new(update, true);
+            let list = tree.state().root().children().next().unwrap();
+            let ids = |nodes: Vec<NodeRef<'_>>| nodes.iter().map(NodeRef::id).collect::<Vec<_>>();
+            assert_eq!(
+                ids(filtered_children(&list).collect()),
+                ids(list.filtered_children(filter).collect()),
+                "tree {case}"
+            );
+            assert_eq!(
+                ids(filtered_children_backward(&list).collect()),
+                ids(list.filtered_children(filter).rev().collect()),
+                "tree {case}, backward"
+            );
         }
     }
 }

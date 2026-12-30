@@ -13,7 +13,7 @@ use std::{ops::ControlFlow, rc::Rc};
 
 use crate::{
     Error, PlatformNode, Result,
-    filters::{Scope, filtered_parent, scoped_children, siblings_filter},
+    filters::{Scope, filtered_parent, has_children, scoped_children, siblings_filter},
     node::NodeWrapper,
 };
 
@@ -120,7 +120,9 @@ fn descend<'a>(node: &NodeRef<'a>, visit: &mut Visit<'_, 'a>) -> ControlFlow<()>
 fn descend_in<'a>(node: &NodeRef<'a>, scope: Rc<Scope>, visit: &mut Visit<'_, 'a>) -> ControlFlow<()> {
     for (child, scope) in scoped_children(node, scope, false) {
         visit(&child)?;
-        descend_in(&child, scope.child(&child), visit)?;
+        if has_children(&child) {
+            descend_in(&child, scope.child(&child), visit)?;
+        }
     }
     ControlFlow::Continue(())
 }
@@ -136,7 +138,9 @@ fn descend_backward_in<'a>(
     visit: &mut Visit<'_, 'a>,
 ) -> ControlFlow<()> {
     for (child, scope) in scoped_children(node, scope, true) {
-        descend_backward_in(&child, scope.child(&child), visit)?;
+        if has_children(&child) {
+            descend_backward_in(&child, scope.child(&child), visit)?;
+        }
         visit(&child)?;
     }
     ControlFlow::Continue(())
