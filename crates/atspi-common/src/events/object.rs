@@ -178,6 +178,15 @@ impl TryFrom<EventBody<'_>> for Property {
 					.try_into()
 					.map_err(|_| AtspiError::ParseError(ACCESSIBLE_PARENT_PROPERTY_NAME))?,
 			)),
+			// at-spi2-atk sends the object itself, or an integer, for these.
+			ACCESSIBLE_TABLE_CAPTION_PROPERTY_NAME
+			| ACCESSIBLE_TABLE_COLUMN_HEADER_PROPERTY_NAME
+			| ACCESSIBLE_TABLE_ROW_HEADER_PROPERTY_NAME
+			| ACCESSIBLE_TABLE_SUMMARY_PROPERTY_NAME
+				if !matches!(body.any_data(), Value::Str(_)) =>
+			{
+				Ok(Self::Other((property.to_string(), body.take_any_data())))
+			}
 			ACCESSIBLE_TABLE_CAPTION_PROPERTY_NAME => Ok(Self::TableCaption(
 				body.take_any_data()
 					.try_into()
