@@ -4,6 +4,35 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## nexaccess-unix 0.3.13 - unreleased
+
+`nexaccess-unix` 0.3.13, with `nexaccess-atspi-adapter` 0.6.4, `nexaccess-atspi` 0.5.5,
+`nexaccess-atspi-common` 0.4.4, `nexaccess-atspi-connection` 0.4.5 and `nexaccess-atspi-proxies`
+0.5.3. `cargo update` gives an application the new versions. Nothing in the API is changed. To go
+back, use the tag `nexaccess-unix-v0.3.12`.
+
+### Security
+- Needs zbus 6.11.1. With an older one, a message of an unknown type cuts a peer-to-peer connection
+  off (GHSA-v9rf-3vmw-55xv), and an invalid message of another program the connection to the bus.
+
+### Fixed
+- An application no longer panics if `labelled_by` has a node that is not in the tree, for example
+  because it was removed. That node is left out of the name (AccessKit #937).
+- A point outside of a node that clips its children finds none of them, so that a mouse review
+  doesn't read what is scrolled out of sight (AccessKit #848).
+- A grid tells which of its rows are selected, and when that changes (AccessKit #932).
+- If the selections of several containers change together, the event of the one with the focus
+  comes first. Orca follows the first one, and the order was random (AccessKit #936).
+- `nexaccess-atspi-common`: the registry strings of `CharWidthChangedEvent` and `UUshadeEvent` have
+  the names of their signals, `terminal:charwidth-changed` and `window:u-ushade`. Registering for them
+  had no effect (atspi #410).
+- `nexaccess-atspi-common`: a change of a table's caption, header or summary that comes as an object
+  or a number is a `Property::Other`. It was an error (atspi #409).
+- `nexaccess-atspi-common`: `CacheEvents` and `Event` refuse a `RemoveAccessible` with a wrong body,
+  as `RemoveAccessibleEvent` does (atspi #407).
+- `nexaccess-atspi-common`: the error for a signal that no event matches names the signal (atspi
+  #400).
+
 ## nexaccess-winit 0.1.0 - 2026-12-29
 
 `nexaccess-winit` 0.1.0, a new package. The others are unchanged.
