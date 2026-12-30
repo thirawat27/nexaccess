@@ -2,6 +2,8 @@
 // Licensed under the Apache License, Version 2.0 (found in
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
+//
+// Modified for nexaccess in 2026 (faster filters, hit tests in nodes that clip, rows as items; forked from accesskit_atspi_common 0.21.2). See NOTICE.md.
 
 pub(crate) use accesskit_consumer::common_filter as filter;
 
