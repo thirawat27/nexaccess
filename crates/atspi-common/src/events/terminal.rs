@@ -1,3 +1,4 @@
+// Modified for nexaccess in 2026 (port to zbus 6; forked from atspi-common 0.13.0). See NOTICE.md.
 #[cfg(feature = "zbus")]
 use crate::error::AtspiError;
 #[cfg(feature = "zbus")]
