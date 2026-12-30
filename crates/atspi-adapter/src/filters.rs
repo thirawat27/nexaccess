@@ -464,7 +464,7 @@ pub(crate) fn has_children(node: &NodeRef<'_>) -> bool {
 }
 
 /// Append what [`scoped_children`] gives, without a scope for each.
-pub(crate) fn collect_children<'a>(node: &NodeRef<'a>, scope: &Scope, found: &mut Vec<NodeRef<'a>>) {
+fn collect_children<'a>(node: &NodeRef<'a>, scope: &Scope, found: &mut Vec<NodeRef<'a>>) {
     if scope.clip.is_some() {
         found.extend(scoped_children(node, Rc::new(*scope), false).map(|(child, _)| child));
         return;

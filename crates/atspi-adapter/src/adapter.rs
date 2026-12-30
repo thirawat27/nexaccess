@@ -605,7 +605,8 @@ fn changed_runs(old_node: &NodeRef, new_node: &NodeRef) -> Option<(i32, String, 
         && is_same(old, new)?
     {
         start += run_text(new)?.chars().count();
-        (old_runs.next(), new_runs.next());
+        old_runs.next();
+        new_runs.next();
     }
     // Then from the last, up to those that are not the same, which are the last ones that differ.
     let (old_last, new_last) = loop {
