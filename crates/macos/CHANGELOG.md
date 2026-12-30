@@ -3,6 +3,20 @@
 All notable changes to nexaccess-macos are recorded here. The changelog of the upstream release it
 was forked from is kept as `crates/macos/CHANGELOG-upstream.md`.
 
+## 0.5.3 (unreleased)
+
+None of this has been tried with VoiceOver yet. Nothing in the API is changed. To go back, use the
+tag `nexaccess-macos-v0.5.2`.
+
+### Fixed
+- An application no longer panics if `labelled_by` or `controls` has a node that is not in the tree,
+  for example because it was removed. That node is left out (AccessKit #937).
+- A point outside of a node that clips its children finds none of them (AccessKit #848).
+- The rows of a grid can be selected, and are in `AXSelectedRows` and `AXSelectedChildren`. A change
+  of them is told (AccessKit #932).
+- No change of value is posted for the tab or radio button that was left, which VoiceOver announced
+  instead of the one that was pressed (AccessKit #933).
+
 ## 0.5.2 (2026-12-28)
 
 None of this has been tried with VoiceOver yet. Nothing in the API is changed. To go back, use the
