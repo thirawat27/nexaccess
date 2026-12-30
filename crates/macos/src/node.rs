@@ -37,7 +37,7 @@ use std::rc::{Rc, Weak};
 use crate::{
     column::{self, PlatformColumn},
     context::Context,
-    filters::filter,
+    filters::{controls, filter, label, labelled_by},
     outline, rotor,
     search::Search,
     table,
@@ -430,7 +430,7 @@ impl NodeWrapper<'_> {
         if label_is_exposed_in_value(self.0.role()) {
             return None;
         }
-        self.0.label()
+        label(self.0)
     }
 
     /// What VoiceOver reads links and groups by. Other elements it reads by their title, and it
@@ -448,7 +448,7 @@ impl NodeWrapper<'_> {
         if self.0.label_comes_from_value() {
             self.0.value()
         } else {
-            self.0.label()
+            label(self.0)
         }
     }
 
@@ -470,7 +470,7 @@ impl NodeWrapper<'_> {
             return Some(Value::Toggled(self.0.is_selected().unwrap_or(false).into()));
         }
         if label_is_exposed_in_value(self.0.role()) {
-            if let Some(label) = self.0.label() {
+            if let Some(label) = label(self.0) {
                 return Some(Value::String(label));
             }
         }
@@ -1450,8 +1450,8 @@ define_class!(
         #[unsafe(method_id(accessibilityLinkedUIElements))]
         fn linked_ui_elements(&self) -> Option<Retained<NSArray<PlatformNode>>> {
             self.resolve_with_context(|node, _, context| {
-                let platform_nodes: Vec<Retained<PlatformNode>> = node
-                    .controls()
+                let platform_nodes: Vec<Retained<PlatformNode>> = controls(node)
+                    .into_iter()
                     .filter(|controlled| filter(controlled) == FilterResult::Include)
                     .map(|controlled| context.get_or_create_platform_node(controlled.id()))
                     .collect();
@@ -1749,8 +1749,8 @@ define_class!(
         #[unsafe(method_id(accessibilityTitleUIElement))]
         fn title_ui_element(&self) -> Option<Retained<AnyObject>> {
             self.resolve_with_context(|node, _, context| {
-                let mut labels = node
-                    .labelled_by()
+                let mut labels = labelled_by(node)
+                    .into_iter()
                     .filter(|label| filter(label) == FilterResult::Include);
                 let label = labels.next()?;
                 if labels.next().is_some() {
@@ -1914,8 +1914,8 @@ define_class!(
                             .any(|kind| rotor::has_items(node, kind));
                 }
                 if selector == sel!(accessibilityTitleUIElement) {
-                    let mut labels = node
-                        .labelled_by()
+                    let mut labels = labelled_by(node)
+                        .into_iter()
                         .filter(|label| filter(label) == FilterResult::Include);
                     return labels.next().is_some() && labels.next().is_none();
                 }

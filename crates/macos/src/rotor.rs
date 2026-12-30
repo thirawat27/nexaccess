@@ -12,7 +12,7 @@
 use accesskit::Role;
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef};
 
-use crate::filters::filter;
+use crate::filters::{filter, label};
 
 /// The label of the form controls rotor. VoiceOver has no rotor type for form controls, so this
 /// one is a custom rotor with a label of its own.
@@ -54,7 +54,7 @@ fn is_landmark(node: &NodeRef) -> bool {
         | Role::Navigation
         | Role::Search => true,
         // As in HTML, regions and forms are landmarks only when they have a name.
-        Role::Region | Role::Form => node.label().is_some_and(|label| !label.is_empty()),
+        Role::Region | Role::Form => label(node).is_some_and(|label| !label.is_empty()),
         _ => false,
     }
 }
@@ -148,9 +148,7 @@ pub(crate) fn search(
     let wanted = |node: &&NodeRef| {
         kind.matches(node)
             && (filter_text.is_empty()
-                || node
-                    .label()
-                    .is_some_and(|label| label.to_lowercase().contains(&filter_text)))
+                || label(node).is_some_and(|label| label.to_lowercase().contains(&filter_text)))
     };
     let found = if forward {
         let start = position.map_or(0, |position| position + 1);

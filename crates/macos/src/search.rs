@@ -13,6 +13,7 @@ use accesskit::{Live, Role};
 use accesskit_consumer::{FullNodeId, NodeRef};
 
 use crate::{
+    filters::label,
     rotor::{RotorKind, document_order},
     table,
 };
@@ -51,7 +52,7 @@ impl Search {
                         .iter()
                         .any(|key| matches(key, node, start.as_ref())))
                 && (text.is_empty()
-                    || [node.label(), node.value()]
+                    || [label(node), node.value()]
                         .into_iter()
                         .flatten()
                         .any(|s| s.to_lowercase().contains(&text)))
