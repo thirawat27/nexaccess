@@ -9,6 +9,7 @@
 use accesskit_consumer::{FullNodeId, NodeRef, TreeState};
 use std::{
     ops::Range,
+    rc::Rc,
     sync::{Arc, OnceLock},
 };
 
@@ -33,8 +34,10 @@ pub(crate) struct Children {
 impl Children {
     /// `scope` is that of the children.
     fn new(node: &NodeRef<'_>, scope: Scope) -> Self {
+        let mut ids = Vec::with_capacity(node.child_ids().len());
+        ids.extend(scoped_children(node, Rc::new(scope), false).map(|(child, _)| child.id()));
         Self {
-            ids: scoped_children(node, scope, false).map(|(child, _)| child.id()).collect(),
+            ids,
             places: OnceLock::new(),
         }
     }

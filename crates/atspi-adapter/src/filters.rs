@@ -10,7 +10,7 @@ pub(crate) use accesskit_consumer::common_filter as filter;
 use accesskit::{Affine, Point, Rect, Role};
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef};
 
-use std::cell::RefCell;
+use std::{cell::RefCell, rc::Rc};
 
 use crate::{ids::IdMap, table::is_table};
 
@@ -161,8 +161,13 @@ impl Scope {
     }
 
     /// The scope of the children of `child`, a child of the node of this scope that is on the bus.
-    pub(crate) fn child(&self, child: &NodeRef<'_>) -> Self {
-        self.child_with(child, FilterResult::Include)
+    /// If it has none, this one will do.
+    pub(crate) fn child(self: &Rc<Self>, child: &NodeRef<'_>) -> Rc<Self> {
+        if child.child_ids().len() == 0 {
+            Rc::clone(self)
+        } else {
+            Rc::new(self.child_with(child, FilterResult::Include))
+        }
     }
 
     /// The scope of the children of `child`, a child of the node of this scope; `result` is what
@@ -268,10 +273,13 @@ impl Scopes {
 
     /// The same as [`filtered_children`].
     pub(crate) fn children<'a>(&self, node: &NodeRef<'a>) -> Vec<NodeRef<'a>> {
-        if node.child_ids().len() == 0 {
-            return Vec::new();
+        let count = node.child_ids().len();
+        let mut children = Vec::with_capacity(count);
+        if count != 0 {
+            let scope = Rc::new(self.of(node));
+            children.extend(scoped_children(node, scope, false).map(|(child, _)| child));
         }
-        scoped_children(node, self.of(node), false).map(|(child, _)| child).collect()
+        children
     }
 }
 
@@ -429,13 +437,14 @@ pub(crate) fn siblings_filter<'a>(node: &NodeRef<'a>) -> impl Fn(&NodeRef) -> Fi
 }
 
 /// The children that `node.filtered_children(filter)` gives, in the same order, each with the
-/// scope it is in: [`Scope::child`] of that is the scope of its own children. They are found by walking the children directly, not through
-/// that iterator, which looks for the last child first and for each sibling in its parent.
+/// scope it is in: [`Scope::child`] of that is the scope of its own children. They are found by
+/// walking the children directly, not through that iterator, which looks for the last child first
+/// and for each sibling in its parent. The scope is shared, as it is long to copy for each child.
 pub(crate) fn scoped_children<'a>(
     node: &NodeRef<'a>,
-    scope: Scope,
+    scope: Rc<Scope>,
     backward: bool,
-) -> impl Iterator<Item = (NodeRef<'a>, Scope)> + use<'a> {
+) -> impl Iterator<Item = (NodeRef<'a>, Rc<Scope>)> + use<'a> {
     let order = move |node: &NodeRef<'a>| Ordered {
         children: node.children(),
         backward,
@@ -447,14 +456,13 @@ pub(crate) fn scoped_children<'a>(
     }
     std::iter::from_fn(move || {
         while let Some((children, scope)) = stack.last_mut() {
-            let scope = *scope;
             if let Some(child) = children.next() {
                 match scope.filter(&child) {
-                    FilterResult::Include => return Some((child, scope)),
+                    FilterResult::Include => return Some((child, Rc::clone(scope))),
                     FilterResult::ExcludeNode if !has_children(&child) => {}
                     FilterResult::ExcludeNode => {
                         let inner = scope.child_with(&child, FilterResult::ExcludeNode);
-                        stack.push((order(&child), inner));
+                        stack.push((order(&child), Rc::new(inner)));
                     }
                     FilterResult::ExcludeSubtree => {}
                 }
@@ -486,7 +494,7 @@ impl<I: DoubleEndedIterator> Iterator for Ordered<I> {
 
 /// The same nodes, in the same order, as `node.filtered_children(filter)`.
 pub(crate) fn filtered_children<'a>(node: &NodeRef<'a>) -> impl Iterator<Item = NodeRef<'a>> + use<'a> {
-    scoped_children(node, Scope::of(node), false).map(|(child, _)| child)
+    scoped_children(node, Rc::new(Scope::of(node)), false).map(|(child, _)| child)
 }
 
 /// [`filtered_children`] from the last to the first.
@@ -494,7 +502,7 @@ pub(crate) fn filtered_children<'a>(node: &NodeRef<'a>) -> impl Iterator<Item = 
 pub(crate) fn filtered_children_backward<'a>(
     node: &NodeRef<'a>,
 ) -> impl Iterator<Item = NodeRef<'a>> + use<'a> {
-    scoped_children(node, Scope::of(node), true).map(|(child, _)| child)
+    scoped_children(node, Rc::new(Scope::of(node)), true).map(|(child, _)| child)
 }
 
 #[cfg(test)]
@@ -505,6 +513,7 @@ mod tests {
     };
     use accesskit::{Action, Node, NodeId, Rect, Role, TreeId, TreeInfo, TreeUpdate};
     use accesskit_consumer::{FilterResult, NodeRef, Tree};
+    use std::rc::Rc;
 
     fn node(role: Role, children: &[u64]) -> Node {
         let mut node = Node::new(role);
@@ -631,7 +640,7 @@ mod tests {
     }
 
     /// The same, with each scope found from that of the parent.
-    fn descendants(node: NodeRef<'_>, scope: Scope, backward: bool, out: &mut Vec<u128>) {
+    fn descendants(node: NodeRef<'_>, scope: Rc<Scope>, backward: bool, out: &mut Vec<u128>) {
         for (child, scope) in scoped_children(&node, scope, backward) {
             out.push(child.id().into());
             descendants(child, scope.child(&child), backward, out);
@@ -651,7 +660,7 @@ mod tests {
                 for backward in [false, true] {
                     let (mut expected, mut actual) = (Vec::new(), Vec::new());
                     expected_descendants(*node, backward, &mut expected);
-                    descendants(*node, Scope::of(node), backward, &mut actual);
+                    descendants(*node, Rc::new(Scope::of(node)), backward, &mut actual);
                     assert_eq!(actual, expected, "below {:?}, focus {focus}", node.id());
                 }
                 assert_eq!(super::node_filter(node), reachable_filter(node), "{:?}, focus {focus}", node.id());

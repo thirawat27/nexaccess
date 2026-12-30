@@ -9,7 +9,7 @@
 use accesskit::NodeId;
 use accesskit_consumer::{FullNodeId, NodeRef, Tree};
 use atspi_common::{Interface, MatchType, Role as AtspiRole, State, TreeTraversalType};
-use std::ops::ControlFlow;
+use std::{ops::ControlFlow, rc::Rc};
 
 use crate::{
     Error, PlatformNode, Result,
@@ -114,10 +114,10 @@ type Visit<'v, 'a> = dyn FnMut(&NodeRef<'a>) -> ControlFlow<()> + 'v;
 
 /// `node`'s descendants in reading order.
 fn descend<'a>(node: &NodeRef<'a>, visit: &mut Visit<'_, 'a>) -> ControlFlow<()> {
-    descend_in(node, Scope::of(node), visit)
+    descend_in(node, Rc::new(Scope::of(node)), visit)
 }
 
-fn descend_in<'a>(node: &NodeRef<'a>, scope: Scope, visit: &mut Visit<'_, 'a>) -> ControlFlow<()> {
+fn descend_in<'a>(node: &NodeRef<'a>, scope: Rc<Scope>, visit: &mut Visit<'_, 'a>) -> ControlFlow<()> {
     for (child, scope) in scoped_children(node, scope, false) {
         visit(&child)?;
         descend_in(&child, scope.child(&child), visit)?;
@@ -127,12 +127,12 @@ fn descend_in<'a>(node: &NodeRef<'a>, scope: Scope, visit: &mut Visit<'_, 'a>) -
 
 /// `node`'s descendants, last one first.
 fn descend_backward<'a>(node: &NodeRef<'a>, visit: &mut Visit<'_, 'a>) -> ControlFlow<()> {
-    descend_backward_in(node, Scope::of(node), visit)
+    descend_backward_in(node, Rc::new(Scope::of(node)), visit)
 }
 
 fn descend_backward_in<'a>(
     node: &NodeRef<'a>,
-    scope: Scope,
+    scope: Rc<Scope>,
     visit: &mut Visit<'_, 'a>,
 ) -> ControlFlow<()> {
     for (child, scope) in scoped_children(node, scope, true) {

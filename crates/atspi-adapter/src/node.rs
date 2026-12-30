@@ -23,6 +23,7 @@ use std::{
     cell::OnceCell,
     collections::HashMap,
     hash::{Hash, Hasher},
+    rc::Rc,
     sync::{Arc, RwLock, RwLockReadGuard, Weak},
 };
 
@@ -2123,7 +2124,7 @@ impl PlatformRoot {
         fn collect_descendants<I>(
             node: NodeRef<'_>,
             place: Place<'_>,
-            scope: Scope,
+            scope: Rc<Scope>,
             index_in_parent: i32,
             adapter_id: usize,
             window_focused: bool,
@@ -2179,7 +2180,7 @@ impl PlatformRoot {
                 collect_descendants(
                     root,
                     Place::of(&root),
-                    Scope::of(&root),
+                    Rc::new(Scope::of(&root)),
                     index_in_parent,
                     *adapter_id,
                     window_focused,

@@ -28,6 +28,7 @@ use atspi_common::{InterfaceSet, Politeness, State};
 use std::fmt::{Debug, Formatter};
 use std::{
     iter::successors,
+    rc::Rc,
     sync::{
         Arc, RwLock,
         atomic::{AtomicUsize, Ordering},
@@ -101,7 +102,7 @@ impl<'a> AdapterChangeHandler<'a> {
 
     /// Add `node`, which was not on the bus in `old_state`, with what is in it.
     fn add_subtree(&mut self, node: &NodeRef, old_state: &TreeState) {
-        let (place, scope) = (self.new_scopes.place(node), self.new_scopes.of(node));
+        let (place, scope) = (self.new_scopes.place(node), Rc::new(self.new_scopes.of(node)));
         self.add_subtree_in(node, place, scope, old_state, false);
     }
 
@@ -110,7 +111,7 @@ impl<'a> AdapterChangeHandler<'a> {
         &mut self,
         node: &NodeRef,
         place: Place,
-        scope: Scope,
+        scope: Rc<Scope>,
         old_state: &TreeState,
         was_there: bool,
     ) {
@@ -147,7 +148,7 @@ impl<'a> AdapterChangeHandler<'a> {
 
     /// Remove `node`, which is not on the bus in `new_state`, with what is in it.
     fn remove_subtree(&mut self, node: &NodeRef, new_state: &TreeState) {
-        let (place, scope) = (self.old_scopes.place(node), self.old_scopes.of(node));
+        let (place, scope) = (self.old_scopes.place(node), Rc::new(self.old_scopes.of(node)));
         self.remove_subtree_in(node, place, scope, new_state, false);
     }
 
@@ -156,7 +157,7 @@ impl<'a> AdapterChangeHandler<'a> {
         &mut self,
         node: &NodeRef,
         place: Place,
-        scope: Scope,
+        scope: Rc<Scope>,
         new_state: &TreeState,
         stays: bool,
     ) {
@@ -678,14 +679,14 @@ fn is_clipped(node: &NodeRef, place: &Place) -> bool {
 /// Append the descendants of `node` that are published on the bus, with their interfaces.
 fn add_children(node: NodeRef<'_>, objects: &mut Vec<(FullNodeId, InterfaceSet)>) {
     let on_bus = (node_filter(&node) == FilterResult::Include).then_some(node);
-    add_children_in(node, on_bus, Scope::of(&node), objects);
+    add_children_in(node, on_bus, Rc::new(Scope::of(&node)), objects);
 }
 
 /// `on_bus` is `node` too, unless that is not on the bus.
 fn add_children_in(
     node: NodeRef<'_>,
     on_bus: Option<NodeRef<'_>>,
-    scope: Scope,
+    scope: Rc<Scope>,
     objects: &mut Vec<(FullNodeId, InterfaceSet)>,
 ) {
     for (child, scope) in scoped_children(&node, scope, false) {
