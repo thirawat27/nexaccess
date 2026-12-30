@@ -18,7 +18,7 @@ use crate::{
     },
     ids::IdSet,
     node::{NodeIdOrRoot, NodeWrapper, PlatformNode, PlatformRoot},
-    text_attributes::{changed_children_differ_from_neighbors, supports_text, text_attributes_differ},
+    text_attributes::{UnchangedFormats, changed_children_differ_from_neighbors, supports_text},
     text_index::offset_of,
     util::WindowBounds,
 };
@@ -47,6 +47,7 @@ struct AdapterChangeHandler<'a> {
     relations_changed: bool,
     old_scopes: Scopes,
     new_scopes: Scopes,
+    unchanged_formats: UnchangedFormats,
 }
 
 impl<'a> AdapterChangeHandler<'a> {
@@ -62,6 +63,7 @@ impl<'a> AdapterChangeHandler<'a> {
             relations_changed: false,
             old_scopes: Scopes::default(),
             new_scopes: Scopes::default(),
+            unchanged_formats: UnchangedFormats::default(),
         }
     }
 
@@ -69,10 +71,9 @@ impl<'a> AdapterChangeHandler<'a> {
     /// not there, if it can have been in the tree already.
     fn add_node(&mut self, node: &NodeRef, place: Place, old_state: Option<&TreeState>) {
         let id = node.id();
-        if self.added_nodes.contains(&id) {
+        if !self.added_nodes.insert(id) {
             return;
         }
-        self.added_nodes.insert(id);
 
         let role = node.role();
         let is_root = node.is_root();
@@ -118,6 +119,9 @@ impl<'a> AdapterChangeHandler<'a> {
         if !was_there {
             self.add_node(node, place, Some(old_state));
         }
+        if !has_children(node) {
+            return;
+        }
         for (child, scope) in scoped_children(node, scope, false) {
             let was_there = is_apart_from(&child, was_there, old_state, &self.old_scopes);
             let place = Place::below(Some(*node), &scope);
@@ -128,10 +132,9 @@ impl<'a> AdapterChangeHandler<'a> {
     /// Remove `node`, which was at `place` in the old state, from the bus.
     fn remove_node(&mut self, node: &NodeRef, place: Place) {
         let id = node.id();
-        if self.removed_nodes.contains(&id) {
+        if !self.removed_nodes.insert(id) {
             return;
         }
-        self.removed_nodes.insert(id);
 
         let role = node.role();
         let is_root = node.is_root();
@@ -259,11 +262,11 @@ impl<'a> AdapterChangeHandler<'a> {
     }
 
     fn emit_text_change_if_needed_parent(&mut self, old_node: &NodeRef, new_node: &NodeRef) {
-        if !supports_text(new_node) || !supports_text(old_node) {
-            return;
-        }
         let id = new_node.id();
-        if self.checked_text_change.contains(&id) {
+        if self.checked_text_change.contains(&id)
+            || !supports_text(new_node)
+            || !supports_text(old_node)
+        {
             return;
         }
         self.checked_text_change.insert(id);
@@ -353,7 +356,7 @@ impl<'a> AdapterChangeHandler<'a> {
         {
             return;
         }
-        if text_attributes_differ(old_node, new_node)
+        if self.unchanged_formats.differ(old_node, new_node)
             || (old_node.data().children() != new_node.data().children()
                 && (changed_children_differ_from_neighbors(new_node, old_node, &new_root)
                     || changed_children_differ_from_neighbors(old_node, new_node, &old_root)))

@@ -613,7 +613,10 @@ impl<'a> NodeWrapper<'a> {
     }
 
     pub(crate) fn live(&self) -> Politeness {
-        let live = self.0.live();
+        let live = match self.1.get() {
+            Some(place) => place.live(self.0),
+            None => self.0.live(),
+        };
         match live {
             Live::Off => Politeness::None,
             Live::Polite => Politeness::Polite,

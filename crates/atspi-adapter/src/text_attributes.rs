@@ -9,7 +9,7 @@ use accesskit::{Color, Node, Role, TextAlign, TextDecorationStyle};
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef};
 use std::collections::HashMap;
 
-use crate::text_index::text_runs;
+use crate::{ids::IdMap, text_index::text_runs};
 
 trait AttributeValue {
     fn to_attribute_string(&self) -> String;
@@ -180,6 +180,56 @@ text_attributes! {
     ("invalid", invalid)
 }
 
+/// Whether everything that `text_attributes` looks for, first in the node itself, is the same.
+fn has_same_format(a: &Node, b: &Node) -> bool {
+    macro_rules! same {
+        ($($name:ident),+) => { $(a.$name() == b.$name())&&+ };
+    }
+    same!(
+        font_family,
+        font_size,
+        font_weight,
+        is_italic,
+        strikethrough,
+        underline,
+        background_color,
+        foreground_color,
+        language,
+        text_align,
+        is_spelling_error,
+        is_grammar_error
+    )
+}
+
+/// Which nodes have the same format in two states of the tree, with all that they are in. The
+/// text runs that change together are in the same few, which are gone through once and not for
+/// each attribute of each run.
+#[derive(Default)]
+pub(crate) struct UnchangedFormats(IdMap<bool>);
+
+impl UnchangedFormats {
+    /// The same as [`text_attributes_differ`] for a node in both states.
+    pub(crate) fn differ(&mut self, old_node: &NodeRef, new_node: &NodeRef) -> bool {
+        !self.contains(old_node, new_node) && text_attributes_differ(old_node, new_node)
+    }
+
+    fn contains(&mut self, old_node: &NodeRef, new_node: &NodeRef) -> bool {
+        has_same_format(old_node.data(), new_node.data())
+            && match (old_node.parent(), new_node.parent()) {
+                (None, None) => true,
+                (Some(old), Some(new)) if old.id() == new.id() => match self.0.get(&old.id()) {
+                    Some(is_unchanged) => *is_unchanged,
+                    None => {
+                        let is_unchanged = self.contains(&old, &new);
+                        self.0.insert(old.id(), is_unchanged);
+                        is_unchanged
+                    }
+                },
+                _ => false,
+            }
+    }
+}
+
 /// A filter for the text runs of a node.
 fn text_runs_of(root_id: FullNodeId) -> impl Fn(&NodeRef) -> FilterResult {
     move |node| {
@@ -271,4 +321,76 @@ pub(crate) fn changed_children_differ_from_neighbors(
                     .next()
                     .is_some_and(|neighbor| text_attributes_differ(&child, &neighbor))
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{UnchangedFormats, text_attributes_differ};
+    use accesskit::{Color, Node, NodeId, Role, TextAlign, TreeId, TreeInfo, TreeUpdate};
+    use accesskit_consumer::Tree;
+
+    /// Two runs in a container in a paragraph in a window, with `set` applied to some of them.
+    fn tree(set: fn(&mut Node), on: &[u64]) -> Tree {
+        let nodes = [
+            (0, Role::Window, vec![1]),
+            (1, Role::Label, vec![2]),
+            (2, Role::GenericContainer, vec![3, 4]),
+            (3, Role::TextRun, vec![]),
+            (4, Role::TextRun, vec![]),
+        ]
+        .map(|(id, role, children)| {
+            let mut node = Node::new(role);
+            node.set_children(children.into_iter().map(NodeId).collect::<Vec<_>>());
+            if on.contains(&id) {
+                set(&mut node);
+            }
+            (NodeId(id), node)
+        });
+        let update = TreeUpdate {
+            nodes: nodes.into(),
+            tree: Some(TreeInfo::new(NodeId(0))),
+            tree_id: TreeId::ROOT,
+            focus: NodeId(0),
+        };
+        Tree::new(update, true)
+    }
+
+    #[test]
+    fn unchanged_formats_differ_like_text_attributes() {
+        let attributes: [fn(&mut Node); 10] = [
+            |node| node.set_font_family("Noto"),
+            |node| node.set_font_size(12.0),
+            |node| node.set_font_weight(700.0),
+            |node| node.set_italic(),
+            |node| node.set_language("th"),
+            |node| node.set_text_align(TextAlign::Right),
+            |node| node.set_is_spelling_error(),
+            |node| node.set_is_grammar_error(),
+            |node| {
+                node.set_background_color(Color { red: 1, green: 2, blue: 3, alpha: 255 });
+            },
+            |node| {
+                node.set_foreground_color(Color { red: 1, green: 2, blue: 3, alpha: 255 });
+            },
+        ];
+        let places: [&[u64]; 8] = [&[], &[0], &[1], &[2], &[3], &[4], &[1, 3], &[0, 2]];
+        for (index, set) in attributes.into_iter().enumerate() {
+            for (old_on, new_on) in places.iter().flat_map(|old| places.map(|new| (*old, new))) {
+                let (old, new) = (tree(set, old_on), tree(set, new_on));
+                let mut formats = UnchangedFormats::default();
+                for id in [3, 4, 1, 3] {
+                    let find = |tree: &Tree| {
+                        tree.state().node_by_tree_local_id(NodeId(id), TreeId::ROOT).unwrap().id()
+                    };
+                    let old_node = old.state().node_by_id(find(&old)).unwrap();
+                    let new_node = new.state().node_by_id(find(&new)).unwrap();
+                    assert_eq!(
+                        formats.differ(&old_node, &new_node),
+                        text_attributes_differ(&old_node, &new_node),
+                        "attribute {index} of {id}, from {old_on:?} to {new_on:?}"
+                    );
+                }
+            }
+        }
+    }
 }

@@ -17,15 +17,14 @@ use crate::{ids::IdMap, text_attributes::invalid};
 
 /// The text runs in `root`, in order.
 pub(crate) fn text_runs<'a>(root: &NodeRef<'a>) -> impl Iterator<Item = NodeRef<'a>> + use<'a> {
-    let mut stack = vec![root.children()];
+    let mut children = Some(root.children());
+    let mut outer = Vec::new();
     std::iter::from_fn(move || {
-        while let Some(children) = stack.last_mut() {
-            match children.next() {
+        while let Some(current) = &mut children {
+            match current.next() {
                 Some(child) if child.role() == Role::TextRun => return Some(child),
-                Some(child) => stack.push(child.children()),
-                None => {
-                    stack.pop();
-                }
+                Some(child) => outer.extend(children.replace(child.children())),
+                None => children = outer.pop(),
             }
         }
         None

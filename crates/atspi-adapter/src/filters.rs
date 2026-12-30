@@ -7,7 +7,7 @@
 
 pub(crate) use accesskit_consumer::common_filter as filter;
 
-use accesskit::{Affine, Point, Rect, Role};
+use accesskit::{Affine, Live, Point, Rect, Role};
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef};
 
 use std::{cell::RefCell, iter::successors, rc::Rc};
@@ -31,6 +31,8 @@ pub(crate) struct Scope {
     clip: Option<Clip>,
     /// Whether any ancestor clips what is in it, also one that is not on the bus.
     in_clipped: bool,
+    /// What the children are if they don't say it themselves.
+    live: Live,
 }
 
 /// The node that clips the children of a [`Scope`].
@@ -89,6 +91,7 @@ impl Scope {
             focused_descendant,
             clip: if keeps { Clip::new(node) } else { None },
             in_clipped: node.clips_children(),
+            live: node.live(),
         }
     }
 
@@ -202,6 +205,7 @@ impl Scope {
             excludes_subtree: result == FilterResult::ExcludeSubtree,
             clip,
             in_clipped: self.in_clipped || child.clips_children(),
+            live: child.data().live().unwrap_or(self.live),
             ..*self
         }
     }
@@ -215,6 +219,8 @@ pub(crate) struct Place<'a> {
     pub(crate) parent: Option<NodeRef<'a>>,
     /// Whether it is in a node that clips what is in it.
     pub(crate) in_clipped: bool,
+    /// What it is if it doesn't say so itself.
+    live: Live,
 }
 
 impl<'a> Place<'a> {
@@ -224,29 +230,39 @@ impl<'a> Place<'a> {
             result: FilterResult::Include,
             parent,
             in_clipped: scope.in_clipped,
+            live: scope.live,
         }
     }
 
     pub(crate) fn of(node: &NodeRef<'a>) -> Self {
-        Self::in_scope(node, node.parent().map(|parent| Scope::of(&parent)).as_ref())
+        Self::in_scope(node, |parent| Scope::of(parent))
     }
 
-    /// `scope` is that of the children of the parent of `node`, if it has one.
-    pub(crate) fn in_scope(node: &NodeRef<'a>, scope: Option<&Scope>) -> Self {
-        match scope {
-            Some(scope) => Self {
-                result: scope.filter(node),
-                parent: scope
-                    .parent_on_bus
-                    .and_then(|parent| node.tree_state.node_by_id(parent)),
-                in_clipped: scope.in_clipped,
-            },
-            None => Self {
+    /// `scope_of` gives the scope of the children of a node.
+    fn in_scope(node: &NodeRef<'a>, scope_of: impl FnOnce(&NodeRef<'a>) -> Scope) -> Self {
+        let Some(parent) = node.parent() else {
+            return Self {
                 result: filter(node),
                 parent: None,
                 in_clipped: false,
+                live: Live::Off,
+            };
+        };
+        let scope = scope_of(&parent);
+        Self {
+            result: scope.filter_child(node),
+            parent: match scope.parent_on_bus {
+                Some(id) if id == parent.id() => Some(parent),
+                other => other.and_then(|id| node.tree_state.node_by_id(id)),
             },
+            in_clipped: scope.in_clipped,
+            live: scope.live,
         }
+    }
+
+    /// The same as `node.live()`, for the node that this is the place of.
+    pub(crate) fn live(&self, node: &NodeRef<'_>) -> Live {
+        node.data().live().unwrap_or(self.live)
     }
 }
 
@@ -271,7 +287,7 @@ impl Scopes {
 
     /// The same as [`Place::of`].
     pub(crate) fn place<'a>(&self, node: &NodeRef<'a>) -> Place<'a> {
-        Place::in_scope(node, node.parent().map(|parent| self.of(&parent)).as_ref())
+        Place::in_scope(node, |parent| self.of(parent))
     }
 
     /// The same as [`node_filter`].
@@ -444,8 +460,9 @@ pub(crate) fn scoped_children<'a>(
     nearest(node, scope, backward, |_| true)
 }
 
+/// The same as `node.child_ids().len() != 0`.
 pub(crate) fn has_children(node: &NodeRef<'_>) -> bool {
-    node.child_ids().len() != 0
+    !node.data().children().is_empty() || node.is_graft()
 }
 
 /// The nodes on the bus in `node` that are `wanted`, but not those inside of another one, like
@@ -461,25 +478,24 @@ fn nearest<'a, F: Fn(&NodeRef<'a>) -> bool>(
         let next = move || if backward { children.next_back() } else { children.next() };
         Walk::new(next, scope, backward)
     };
-    let mut stack = Vec::new();
-    if has_children(node) {
-        stack.push(walk(node, scope));
-    }
+    let mut children = has_children(node).then(|| walk(node, scope));
+    // Those of the nodes around, for which there is no need to get memory if there are none.
+    let mut outer = Vec::new();
     std::iter::from_fn(move || {
-        while let Some(children) = stack.last_mut() {
-            let Some((child, result)) = children.next() else {
-                stack.pop();
+        while let Some(current) = &mut children {
+            let Some((child, result)) = current.next() else {
+                children = outer.pop();
                 continue;
             };
             match result {
                 FilterResult::Include if wanted(&child) => {
-                    return Some((child, Rc::clone(&children.scope)));
+                    return Some((child, Rc::clone(&current.scope)));
                 }
                 FilterResult::ExcludeSubtree => {}
                 _ if !has_children(&child) => {}
                 result => {
-                    let inner = children.scope.child_with(&child, result);
-                    stack.push(walk(&child, Rc::new(inner)));
+                    let inner = Rc::new(current.scope.child_with(&child, result));
+                    outer.extend(children.replace(walk(&child, inner)));
                 }
             }
         }
