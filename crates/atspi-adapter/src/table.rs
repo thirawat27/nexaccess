@@ -11,10 +11,13 @@
 
 use accesskit::{ActionRequest, Role};
 use accesskit_consumer::{FullNodeId, NodeRef};
-use std::collections::{BTreeSet, HashMap};
+use std::{
+    collections::{BTreeSet, HashMap},
+    rc::Rc,
+};
 
 use crate::{
-    Error, PlatformNode, Result, filters::{filtered_children, filtered_parent}, multi_selection::selection_requests,
+    Error, PlatformNode, Result, filters::{Scope, filtered_parent, scoped_children}, multi_selection::selection_requests,
 };
 
 /// No real cell spans more columns; keeps a bad value from filling the memory.
@@ -94,8 +97,8 @@ struct Collector {
 }
 
 impl Collector {
-    fn visit(&mut self, node: &NodeRef<'_>, row: Option<usize>) {
-        for child in filtered_children(node) {
+    fn visit(&mut self, node: &NodeRef<'_>, scope: Rc<Scope>, row: Option<usize>) {
+        for (child, scope) in scoped_children(node, scope, false) {
             if is_table(&child) {
                 continue;
             }
@@ -117,12 +120,12 @@ impl Collector {
                     selected: child.is_selected() == Some(true),
                     cells: Vec::new(),
                 });
-                self.visit(&child, Some(self.rows.len() - 1));
+                self.visit(&child, scope.child(&child), Some(self.rows.len() - 1));
             } else {
                 if child.role() == Role::Caption && self.caption.is_none() {
                     self.caption = Some(child.id());
                 }
-                self.visit(&child, row);
+                self.visit(&child, scope.child(&child), row);
             }
         }
     }
@@ -159,7 +162,7 @@ pub(crate) struct TableModel {
 impl TableModel {
     pub(crate) fn new(table: &NodeRef<'_>) -> Self {
         let mut collector = Collector::default();
-        collector.visit(table, None);
+        collector.visit(table, Rc::new(Scope::of(table)), None);
         let Collector { caption, rows, .. } = collector;
 
         // When every cell says which column it is in, believe it: a row may leave cells out.

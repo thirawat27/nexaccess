@@ -32,8 +32,8 @@ use crate::{
     adapter::Adapter,
     context::{AppContext, Context},
     filters::{
-        Place, Scope, filter, filtered_children, filtered_parent, is_item, items, node_at_point,
-        scoped_children, siblings_filter, size_of_set_from_container, supports_action,
+        Place, Scope, filtered_parent, is_item, items, node_at_point, scoped_children,
+        siblings_filter, size_of_set_from_container, supports_action,
     },
     node_actions, node_attributes,
     relations::relations,
@@ -2062,17 +2062,19 @@ impl PlatformRoot {
     {
         fn collect_descendants<I>(
             node: NodeRef<'_>,
+            scope: Rc<Scope>,
             index_in_parent: usize,
             adapter_id: usize,
             context: &Arc<Context>,
             f: &impl Fn(PlatformNode, usize, usize) -> I,
             results: &mut Vec<I>,
         ) {
-            let children: Vec<_> = filtered_children(&node).collect();
+            let children: Vec<_> = scoped_children(&node, scope, false).collect();
             let platform_node = PlatformNode::new(context, adapter_id, node.id());
             results.push(f(platform_node, index_in_parent, children.len()));
-            for (child_index, child) in children.into_iter().enumerate() {
-                collect_descendants(child, child_index, adapter_id, context, f, results);
+            for (child_index, (child, scope)) in children.into_iter().enumerate() {
+                let scope = scope.child(&child);
+                collect_descendants(child, scope, child_index, adapter_id, context, f, results);
             }
         }
 
@@ -2087,6 +2089,7 @@ impl PlatformRoot {
 
                 collect_descendants(
                     root,
+                    Rc::new(Scope::of(&root)),
                     adapter_slot,
                     *adapter_id,
                     adapter_context,

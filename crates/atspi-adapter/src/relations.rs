@@ -10,10 +10,10 @@
 use accesskit::{NodeId, Role};
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef, TreeState};
 use atspi_common::RelationType;
-use std::collections::HashMap;
+use std::{collections::HashMap, rc::Rc};
 
 use crate::{
-    filters::{filtered_children, node_filter},
+    filters::{Scope, node_filter, scoped_children},
     ids::IdMap,
 };
 
@@ -62,7 +62,14 @@ fn reciprocal(relation: RelationType) -> Option<RelationType> {
 }
 
 pub(crate) fn find_reverse_relations(state: &TreeState) -> ReverseRelations {
-    fn visit(node: &NodeRef<'_>, found: &mut ReverseRelations) {
+    /// `documents` gets those that are in no other one.
+    fn visit(
+        node: &NodeRef<'_>,
+        scope: Rc<Scope>,
+        found: &mut ReverseRelations,
+        documents: &mut Vec<FullNodeId>,
+        in_document: bool,
+    ) {
         for_each_declared(node, |relation, target| {
             if let Some(reciprocal) = reciprocal(relation) {
                 found
@@ -71,33 +78,32 @@ pub(crate) fn find_reverse_relations(state: &TreeState) -> ReverseRelations {
                     .push((reciprocal, node.id()));
             }
         });
-        for child in filtered_children(node) {
-            visit(&child, found);
+        for (child, scope) in scoped_children(node, scope, false) {
+            let is_document = child.role() == Role::RootWebArea;
+            if is_document && !in_document {
+                documents.push(child.id());
+            }
+            let scope = scope.child(&child);
+            visit(&child, scope, found, documents, in_document || is_document);
         }
     }
     let mut found = ReverseRelations::default();
+    let mut documents = Vec::new();
     let root = state.root();
-    visit(&root, &mut found);
+    visit(&root, Rc::new(Scope::of(&root)), &mut found, &mut documents, false);
+    // As in Firefox and Chromium, a window embeds the documents that are shown in it, which is
+    // where Orca looks for the document of a browser (AccessKit #778). Those in a document are not
+    // told.
     if root.role() == Role::Window {
-        embed_documents(&root, root.id(), &mut found);
-    }
-    found
-}
-
-/// As in Firefox and Chromium, a window embeds the documents that are shown in it, which is where
-/// Orca looks for the document of a browser (AccessKit #778). Those in a document are not told.
-fn embed_documents(node: &NodeRef<'_>, window: FullNodeId, found: &mut ReverseRelations) {
-    for child in filtered_children(node) {
-        if child.role() == Role::RootWebArea {
+        for document in documents {
             let mut add = |source, relation, target| {
                 found.entry(source).or_default().push((relation, target));
             };
-            add(window, RelationType::Embeds, child.id());
-            add(child.id(), RelationType::EmbeddedBy, window);
-        } else {
-            embed_documents(&child, window, found);
+            add(root.id(), RelationType::Embeds, document);
+            add(document, RelationType::EmbeddedBy, root.id());
         }
     }
+    found
 }
 
 /// Every relation of `node`, its own and those that [`find_reverse_relations`] found.

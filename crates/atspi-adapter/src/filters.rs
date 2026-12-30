@@ -514,6 +514,7 @@ impl<I: DoubleEndedIterator> Iterator for Ordered<I> {
 }
 
 /// The same nodes, in the same order, as `node.filtered_children(filter)`.
+#[cfg(test)]
 pub(crate) fn filtered_children<'a>(node: &NodeRef<'a>) -> impl Iterator<Item = NodeRef<'a>> + use<'a> {
     scoped_children(node, Rc::new(Scope::of(node)), false).map(|(child, _)| child)
 }
