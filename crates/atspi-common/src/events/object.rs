@@ -269,6 +269,7 @@ mod test_children_changed {
 
 #[cfg(test)]
 mod test_property {
+	use super::OwnedValue;
 	use crate::events::object::{Property, PropertyChangeEvent};
 	use crate::events::{EventBody, EventBodyOwned};
 	use crate::{ObjectRef, Role};
@@ -348,6 +349,31 @@ mod test_property {
 		Property::HelpText,
 		"Accessible help text here!".to_string()
 	);
+	property_subtype_test!(
+		test_prop_type_table_summary,
+		"accessible-table-summary",
+		Property::TableSummary,
+		"Accessible table summary here!".to_string()
+	);
+
+	#[test]
+	fn table_property_that_is_no_string_keeps_its_value() {
+		let object = OwnedValue::from(Property::Parent(TEST_OBJECT_REF.clone().into()));
+		for (kind, any_data) in [
+			("accessible-table-column-header", object.clone()),
+			("accessible-table-row-header", object.clone()),
+			("accessible-table-summary", object),
+			("accessible-table-caption", 0_i32.into()),
+		] {
+			let body = EventBodyOwned {
+				kind: kind.to_string(),
+				any_data: any_data.clone(),
+				..Default::default()
+			};
+			let property = Property::try_from(EventBody::from(body)).unwrap();
+			assert_eq!(property, Property::Other((kind.to_string(), any_data)));
+		}
+	}
 }
 
 /// An event triggered when the visual bounds for an item have changed.
