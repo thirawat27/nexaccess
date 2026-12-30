@@ -19,7 +19,7 @@ use crate::{ids::IdMap, table::is_table};
 /// up through every ancestor for each node, several times over, so a long list in a deep tree
 /// took the length times the square of the depth. A scope is found once for a node, and that of
 /// each child from it without a walk.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Scope {
     parent: FullNodeId,
     /// The node on the bus that the children are in.
@@ -36,7 +36,7 @@ pub(crate) struct Scope {
 }
 
 /// The node that clips the children of a [`Scope`].
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Clip {
     bounds: Rect,
     /// From the coordinates of the children to those of `bounds`.
@@ -300,11 +300,9 @@ impl Scopes {
 
     /// The same as [`filtered_children`].
     pub(crate) fn children<'a>(&self, node: &NodeRef<'a>) -> Vec<NodeRef<'a>> {
-        let count = node.child_ids().len();
-        let mut children = Vec::with_capacity(count);
-        if count != 0 {
-            let scope = Rc::new(self.of(node));
-            children.extend(scoped_children(node, scope, false).map(|(child, _)| child));
+        let mut children = Vec::with_capacity(node.child_ids().len());
+        if has_children(node) {
+            collect_children(node, &self.of(node), &mut children);
         }
         children
     }
@@ -463,6 +461,24 @@ pub(crate) fn scoped_children<'a>(
 /// The same as `node.child_ids().len() != 0`.
 pub(crate) fn has_children(node: &NodeRef<'_>) -> bool {
     !node.data().children().is_empty() || node.is_graft()
+}
+
+/// Append what [`scoped_children`] gives, without a scope for each.
+pub(crate) fn collect_children<'a>(node: &NodeRef<'a>, scope: &Scope, found: &mut Vec<NodeRef<'a>>) {
+    if scope.clip.is_some() {
+        found.extend(scoped_children(node, Rc::new(*scope), false).map(|(child, _)| child));
+        return;
+    }
+    for child in node.children() {
+        match scope.filter_child(&child) {
+            FilterResult::Include => found.push(child),
+            FilterResult::ExcludeNode if has_children(&child) => {
+                let scope = scope.child_with(&child, FilterResult::ExcludeNode);
+                collect_children(&child, &scope, found);
+            }
+            _ => {}
+        }
+    }
 }
 
 /// The nodes on the bus in `node` that are `wanted`, but not those inside of another one, like

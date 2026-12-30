@@ -22,7 +22,7 @@ use crate::{
     text_index::offset_of,
     util::WindowBounds,
 };
-use accesskit::{ActionHandler, Role, TreeUpdate};
+use accesskit::{ActionHandler, NodeId, Role, TreeId, TreeUpdate};
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef, Tree, TreeChangeHandler, TreeState};
 use atspi_common::{InterfaceSet, Politeness, State};
 use std::fmt::{Debug, Formatter};
@@ -48,6 +48,8 @@ struct AdapterChangeHandler<'a> {
     old_scopes: Scopes,
     new_scopes: Scopes,
     unchanged_formats: UnchangedFormats,
+    /// The node of an update that has no other one.
+    only_changed: Option<(NodeId, TreeId)>,
 }
 
 impl<'a> AdapterChangeHandler<'a> {
@@ -64,6 +66,7 @@ impl<'a> AdapterChangeHandler<'a> {
             old_scopes: Scopes::default(),
             new_scopes: Scopes::default(),
             unchanged_formats: UnchangedFormats::default(),
+            only_changed: None,
         }
     }
 
@@ -237,6 +240,18 @@ impl<'a> AdapterChangeHandler<'a> {
         }
     }
 
+    /// [`Self::check_children`] for a changed node, unless its change can't make a difference to
+    /// them. What changes in the children themselves is checked when they are gone through.
+    fn check_own_children(&mut self, old_node: &NodeRef, new_node: &NodeRef) {
+        let (old, new) = (old_node.data(), new_node.data());
+        if old.children() != new.children()
+            || old.tree_id() != new.tree_id()
+            || (has_children(new_node) && self.old_scopes.of(old_node) != self.new_scopes.of(new_node))
+        {
+            self.check_children(old_node, new_node);
+        }
+    }
+
     /// [`Self::check_children`] for the node on the bus that a changed node is in.
     fn check_children_of_parent(&mut self, old_place: &Place, new_place: &Place) {
         // If it has moved, what it was in and what it is in have changed themselves.
@@ -326,6 +341,10 @@ impl<'a> AdapterChangeHandler<'a> {
         (old_node, old_place): (&NodeRef, &Place),
         (new_node, new_place): (&NodeRef, &Place),
     ) {
+        // For example, when the caret moves in a long text.
+        if self.only_changed == Some(new_node.locate()) && !may_change_text(old_node, new_node) {
+            return;
+        }
         if let Role::TextRun | Role::GenericContainer = new_node.role() {
             if let (Some(old_parent), Some(new_parent)) = (old_place.parent, new_place.parent) {
                 self.emit_text_change_if_needed_parent(&old_parent, &new_parent);
@@ -500,7 +519,7 @@ impl TreeChangeHandler for AdapterChangeHandler<'_> {
                 .register_interfaces(new_node.id(), new_interfaces ^ kept_interfaces);
             let bounds = *self.adapter.context.read_root_window_bounds();
             new_wrapper.notify_changes(&bounds, self.adapter, &old_wrapper);
-            self.check_children(old_node, new_node);
+            self.check_own_children(old_node, new_node);
             new_wrapper.notify_document_changes(self.adapter, &old_wrapper);
             self.emit_text_selection_change(Some(old_node), new_node);
         }
@@ -561,54 +580,57 @@ impl TreeChangeHandler for AdapterChangeHandler<'_> {
 /// starts at. The text runs before and after are the same in both and are left out, so that a key
 /// press in a long document doesn't copy and compare all of it.
 fn changed_text(old_node: &NodeRef, new_node: &NodeRef) -> (i32, String, String) {
-    if let (Some(old_runs), Some(new_runs)) = (direct_runs(old_node), direct_runs(new_node)) {
-        let same_before = old_runs
-            .iter()
-            .zip(&new_runs)
-            .take_while(|(old, new)| old == new)
-            .count();
-        let (before, old_runs) = old_runs.split_at(same_before);
-        let new_runs = &new_runs[same_before..];
-        let same_after = old_runs
-            .iter()
-            .rev()
-            .zip(new_runs.iter().rev())
-            .take_while(|(old, new)| old == new)
-            .count();
-        let start: usize = before.iter().map(|(_, text)| text.chars().count()).sum();
-        if let Ok(start) = start.try_into() {
-            let text = |runs: &[(FullNodeId, &str)]| {
-                runs[..runs.len() - same_after]
-                    .iter()
-                    .map(|(_, text)| *text)
-                    .collect()
-            };
-            return (start, text(old_runs), text(new_runs));
-        }
-    }
-    (
-        0,
-        old_node.document_range().text(),
-        new_node.document_range().text(),
-    )
+    changed_runs(old_node, new_node).unwrap_or_else(|| {
+        (
+            0,
+            old_node.document_range().text(),
+            new_node.document_range().text(),
+        )
+    })
 }
 
-/// The text runs of a node with their texts, if all its children are text runs. `None` too for a
-/// password input, whose text is masked or not depending on all of it.
-fn direct_runs<'a>(node: &NodeRef<'a>) -> Option<Vec<(FullNodeId, &'a str)>> {
-    if node.is_password_input() {
+/// [`changed_text`] if all children are text runs. `None` too for a password input, whose text is
+/// masked or not depending on all of it.
+fn changed_runs(old_node: &NodeRef, new_node: &NodeRef) -> Option<(i32, String, String)> {
+    if old_node.is_password_input() || new_node.is_password_input() {
         return None;
     }
-    node.children()
-        .map(|child| {
-            let data = child.data();
-            let text = match data.character_lengths() {
-                [] => "",
-                _ => data.value()?,
-            };
-            (child.role() == Role::TextRun).then_some((child.id(), text))
-        })
-        .collect()
+    let is_same = |old: &NodeRef, new: &NodeRef| {
+        Some(old.id() == new.id() && run_text(old)? == run_text(new)?)
+    };
+    let mut old_runs = old_node.children().peekable();
+    let mut new_runs = new_node.children().peekable();
+    let mut start = 0;
+    while let (Some(old), Some(new)) = (old_runs.peek(), new_runs.peek())
+        && is_same(old, new)?
+    {
+        start += run_text(new)?.chars().count();
+        (old_runs.next(), new_runs.next());
+    }
+    // Then from the last, up to those that are not the same, which are the last ones that differ.
+    let (old_last, new_last) = loop {
+        match (old_runs.next_back(), new_runs.next_back()) {
+            (Some(old), Some(new)) if is_same(&old, &new)? => {}
+            last => break last,
+        }
+    };
+    Some((
+        start.try_into().ok()?,
+        old_runs.chain(old_last).map(|run| run_text(&run)).collect::<Option<_>>()?,
+        new_runs.chain(new_last).map(|run| run_text(&run)).collect::<Option<_>>()?,
+    ))
+}
+
+/// The text of a text run. `None` if it is not one, or says that it has text but not which.
+fn run_text<'a>(node: &NodeRef<'a>) -> Option<&'a str> {
+    let data = node.data();
+    if data.role() != Role::TextRun {
+        return None;
+    }
+    match data.character_lengths() {
+        [] => Some(""),
+        _ => data.value(),
+    }
 }
 
 /// Whether a node was in `state` too, and not hidden, but out of sight in one that clips it.
@@ -632,6 +654,19 @@ fn is_apart_from(node: &NodeRef, parent_is: bool, state: &TreeState, scopes: &Sc
         (parent_is || other.is_focused() || other.parent_id() != node.parent_id())
             && scopes.filter(&other) == FilterResult::Include
     })
+}
+
+/// Whether the text that `new_node` is or has can be another one, if nothing else has changed.
+fn may_change_text(old_node: &NodeRef, new_node: &NodeRef) -> bool {
+    let (old, new) = (old_node.data(), new_node.data());
+    // What is hidden or has the focus decides which node the text is in.
+    old_node.tree_state.focus_id() != new_node.tree_state.focus_id()
+        || old.is_hidden() != new.is_hidden()
+        || old.role() != new.role()
+        || old.children() != new.children()
+        || old.tree_id() != new.tree_id()
+        || (new.role() == Role::TextRun
+            && (old.value() != new.value() || old.character_lengths() != new.character_lengths()))
 }
 
 /// Whether a change of a node, other than of its own filter, can put other nodes that are in the
@@ -674,9 +709,11 @@ fn may_change_relations(old_node: &NodeRef, new_node: &NodeRef, place: &Place) -
 }
 
 /// Whether the bounds of `node` decide what of it, or of the nodes beside it, is on the bus.
-/// Text runs and plain containers never are on it themselves.
+/// Text runs and plain containers are only on it themselves if they have the focus.
 fn is_clipped(node: &NodeRef, place: &Place) -> bool {
-    place.in_clipped && !matches!(node.role(), Role::TextRun | Role::GenericContainer)
+    place.in_clipped
+        && (place.result == FilterResult::Include
+            || !matches!(node.role(), Role::TextRun | Role::GenericContainer))
 }
 
 /// Append the descendants of `node` that are published on the bus, with their interfaces.
@@ -880,6 +917,9 @@ impl Adapter {
 
     pub fn update(&mut self, update: TreeUpdate) {
         let mut handler = AdapterChangeHandler::new(self);
+        if let [(id, _)] = update.nodes[..] {
+            handler.only_changed = Some((id, update.tree_id));
+        }
         let mut tree = self.context.tree.write().unwrap();
         tree.update_and_process_changes(update, &mut handler);
         self.context.clear_derived(handler.relations_changed);

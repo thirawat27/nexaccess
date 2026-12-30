@@ -2108,3 +2108,34 @@ fn what_is_in_sight_is_what_is_on_the_bus() {
     adapter.update(update(vec![(1, list(15.0))], None));
     assert_eq!(registered(&log), reachable(&adapter));
 }
+
+/// A plain container is on the bus itself while it has the focus, and what is beside it in a list
+/// that clips is there if it is in sight.
+#[test]
+fn a_focused_container_that_moves_takes_its_neighbors_along() {
+    let list = {
+        let mut list = node(Role::List, &[10, 11]);
+        list.set_clips_children();
+        list.set_bounds(Rect::new(0.0, 0.0, 100.0, 50.0));
+        list
+    };
+    let at = |role, y: f64| {
+        let mut item = node(role, &[]);
+        item.set_bounds(Rect::new(0.0, y, 100.0, y + 10.0));
+        item
+    };
+    let (mut adapter, log) = adapter(vec![
+        (0, node(Role::Window, &[1])),
+        (1, list),
+        (10, at(Role::ListItem, 100.0)),
+        (11, at(Role::GenericContainer, 110.0)),
+    ]);
+    let focused = |nodes| TreeUpdate { focus: NodeId(11), ..update(nodes, None) };
+    adapter.update(focused(vec![]));
+    assert_eq!(registered(&log), [0, 1, 11]);
+    for (y, expected) in [(20.0, vec![0, 1, 10, 11]), (110.0, vec![0, 1, 11])] {
+        adapter.update(focused(vec![(11, at(Role::GenericContainer, y))]));
+        assert_eq!(registered(&log), expected, "moved to {y}");
+        assert_eq!(registered(&log), reachable(&adapter), "moved to {y}");
+    }
+}
