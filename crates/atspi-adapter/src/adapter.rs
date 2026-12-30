@@ -618,7 +618,8 @@ fn filter_differs(node: &NodeRef, other_state: &TreeState) -> bool {
 /// or not depending on where the node is and whether it clips what is in it.
 fn may_change_relations(old_node: &NodeRef, new_node: &NodeRef) -> bool {
     let (old, new) = (old_node.data(), new_node.data());
-    old.children() != new.children()
+    old.role() != new.role()
+        || old.children() != new.children()
         || old.controls() != new.controls()
         || old.labelled_by() != new.labelled_by()
         || old.described_by() != new.described_by()

@@ -1927,3 +1927,34 @@ fn a_splitter_that_can_be_moved_is_a_split_pane() {
     splitter.clear_numeric_value();
     assert_eq!(role(&splitter), AtspiRole::Separator);
 }
+
+/// Orca looks for the document of a browser window by this relation (AccessKit #778).
+#[test]
+fn a_window_embeds_the_documents_in_it() {
+    let mut other = node(Role::RootWebArea, &[]);
+    other.set_hidden();
+    let nodes = |document| vec![
+        (0, node(Role::Window, &[1, 2])),
+        (1, node(Role::Group, &[3, 4])),
+        (2, Node::new(Role::UrlInput)),
+        (3, node(document, &[5])),
+        (4, other.clone()),
+        // A frame in the document.
+        (5, node(Role::RootWebArea, &[])),
+    ];
+    let (mut adapter, _) = adapter(nodes(Role::RootWebArea));
+    let related = |adapter: &Adapter, id, relation| {
+        find(adapter, id).relation_set(local).unwrap().remove(&relation).unwrap_or_default()
+    };
+    assert_eq!(related(&adapter, 0, RelationType::Embeds), [3]);
+    assert_eq!(related(&adapter, 3, RelationType::EmbeddedBy), [0]);
+    assert_eq!(related(&adapter, 5, RelationType::EmbeddedBy), [0; 0]);
+    // The document in the tab that is shown now.
+    let mut hidden = node(Role::RootWebArea, &[5]);
+    hidden.set_hidden();
+    adapter.update(update(vec![(3, hidden), (4, node(Role::RootWebArea, &[]))], None));
+    assert_eq!(related(&adapter, 0, RelationType::Embeds), [4]);
+    // Only the role changes.
+    adapter.update(update(vec![(4, node(Role::Group, &[]))], None));
+    assert_eq!(related(&adapter, 0, RelationType::Embeds), [0; 0]);
+}

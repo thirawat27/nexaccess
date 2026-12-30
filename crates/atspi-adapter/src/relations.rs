@@ -4,9 +4,10 @@
 // the LICENSE-MIT file), at your option.
 
 //! The relations between nodes, in both directions: AccessKit only stores "labelled by", but
-//! AT-SPI clients also ask a label what it is the label for.
+//! AT-SPI clients also ask a label what it is the label for. And those between a window and the
+//! documents in it, which no node declares.
 
-use accesskit::NodeId;
+use accesskit::{NodeId, Role};
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef, TreeState};
 use atspi_common::RelationType;
 use std::collections::HashMap;
@@ -72,11 +73,31 @@ pub(crate) fn find_reverse_relations(state: &TreeState) -> ReverseRelations {
         }
     }
     let mut found = HashMap::new();
-    visit(&state.root(), &mut found);
+    let root = state.root();
+    visit(&root, &mut found);
+    if root.role() == Role::Window {
+        embed_documents(&root, root.id(), &mut found);
+    }
     found
 }
 
-/// Every relation of `node`, its own and those that other nodes declare to it.
+/// As in Firefox and Chromium, a window embeds the documents that are shown in it, which is where
+/// Orca looks for the document of a browser (AccessKit #778). Those in a document are not told.
+fn embed_documents(node: &NodeRef<'_>, window: FullNodeId, found: &mut ReverseRelations) {
+    for child in filtered_children(node) {
+        if child.role() == Role::RootWebArea {
+            let mut add = |source, relation, target| {
+                found.entry(source).or_default().push((relation, target));
+            };
+            add(window, RelationType::Embeds, child.id());
+            add(child.id(), RelationType::EmbeddedBy, window);
+        } else {
+            embed_documents(&child, window, found);
+        }
+    }
+}
+
+/// Every relation of `node`, its own and those that [`find_reverse_relations`] found.
 pub(crate) fn relations(
     node: &NodeRef<'_>,
     reverse: &ReverseRelations,
