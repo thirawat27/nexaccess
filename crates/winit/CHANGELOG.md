@@ -25,7 +25,8 @@ the tag `nexaccess-unix-v0.3.13`.
   the bus is found once per update, from the parent down: when all 5 000 items of a list move, 31 ms
   instead of 64 ms, and 100 hit tests there take 46 ms instead of 515 ms. Questions about a text no
   longer go through all of it: in 5 000 lines, 100 words take 0.02 ms instead of 28 ms, and the
-  attributes 50 times 0.02 ms instead of 181 ms. An application with 2 000 items is on the bus after
+  attributes 50 times 0.02 ms instead of 181 ms. Moving the caret there takes 0.8 ms instead of
+  3.4 ms, as only what the change can have touched is compared. An application with 2 000 items is on the bus after
   45 ms instead of 61 ms.
 
 ### Fixed
@@ -34,6 +35,8 @@ the tag `nexaccess-unix-v0.3.13`.
   clips its children is on the bus. To find it, a scrolled list is compared with what it was: 0.2 ms
   for 1 000 items and 3 ms for 5 000, if all of them are in the tree.
 - What is in a plain container that is out of sight is not on the bus either.
+- When a plain container that has the focus moves in a node that clips its children, what is beside it
+  comes to the bus with it.
 - An item of a live region, for example of a log, is not announced again when it is scrolled back
   into sight.
 - No `SelectionChanged` is sent for a container that has just been added or shown. Orca takes only
