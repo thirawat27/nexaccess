@@ -4,7 +4,8 @@
 // the LICENSE-MIT file), at your option.
 
 // Modified for nexaccess-macos: notifications for expanding and collapsing and for
-// added nodes, and announcements of values in live regions. See NOTICE.md.
+// added nodes, announcements of values in live regions, and selected rows of grids.
+// See NOTICE.md.
 
 use accesskit::{Live, Role};
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef, TreeChangeHandler, TreeState};
@@ -16,7 +17,7 @@ use std::{collections::VecDeque, rc::Rc};
 
 use crate::{
     context::Context,
-    filters::filter,
+    filters::{filter, selection_container},
     node::{NodeWrapper, Value},
     outline,
 };
@@ -243,7 +244,7 @@ impl EventGenerator {
         if !wrapper.is_item_like() {
             return;
         }
-        if let Some(node) = node.selection_container(&filter) {
+        if let Some(node) = selection_container(node) {
             self.enqueue_selected_rows_change_if_needed_parent(node);
         }
     }

@@ -37,7 +37,7 @@ use std::rc::{Rc, Weak};
 use crate::{
     column::{self, PlatformColumn},
     context::Context,
-    filters::{controls, filter, label, labelled_by},
+    filters::{controls, filter, items, label, labelled_by, selection_container},
     outline, rotor,
     search::Search,
     table,
@@ -524,7 +524,8 @@ impl NodeWrapper<'_> {
     }
 
     pub(crate) fn is_item_like(&self) -> bool {
-        self.0.is_item_like() && self.0.role() != Role::Tab
+        (self.0.is_item_like() && self.0.role() != Role::Tab)
+            || (table::is_row(self.0.role()) && selection_container(self.0).is_some())
     }
 }
 
@@ -587,8 +588,7 @@ define_class!(
                 if !wrapper.is_container_with_selectable_children() {
                     return None;
                 }
-                let platform_nodes = node
-                    .items(filter)
+                let platform_nodes = items(node)
                     .filter(|item| item.is_selected() == Some(true))
                     .map(|child| context.get_or_create_platform_node(child.id()))
                     .collect::<Vec<Retained<PlatformNode>>>();
@@ -1392,8 +1392,7 @@ define_class!(
                 if !wrapper.is_container_with_selectable_children() {
                     return None;
                 }
-                let platform_nodes = node
-                    .items(filter)
+                let platform_nodes = items(node)
                     .map(|child| context.get_or_create_platform_node(child.id()))
                     .collect::<Vec<Retained<PlatformNode>>>();
                 Some(NSArray::from_retained_slice(&platform_nodes))
@@ -1415,8 +1414,7 @@ define_class!(
                 if !wrapper.is_container_with_selectable_children() {
                     return None;
                 }
-                let platform_nodes = node
-                    .items(filter)
+                let platform_nodes = items(node)
                     .filter(|item| item.is_selected() == Some(true))
                     .map(|child| context.get_or_create_platform_node(child.id()))
                     .collect::<Vec<Retained<PlatformNode>>>();

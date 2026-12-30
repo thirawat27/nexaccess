@@ -3,12 +3,15 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 
-// Modified for nexaccess-macos: relations to nodes that are not in the tree. See NOTICE.md.
+// Modified for nexaccess-macos: relations to nodes that are not in the tree, and the rows of
+// grids as items. See NOTICE.md.
 
 use accesskit::NodeId;
-use accesskit_consumer::NodeRef;
+use accesskit_consumer::{FilterResult, NodeRef};
 
 pub(crate) use accesskit_consumer::common_filter as filter;
+
+use crate::table;
 
 /// The nodes that `node` names in a relation. Those that are not in the tree are left out, where
 /// accesskit_consumer panics (AccessKit #937).
@@ -51,6 +54,30 @@ pub(crate) fn label(node: &NodeRef) -> Option<String> {
         })
         .collect();
     (!labels.is_empty()).then(|| labels.join(" "))
+}
+
+/// The same as `node.items(filter)`, with the rows if `node` is a table, which accesskit_consumer
+/// leaves out (AccessKit #932).
+pub(crate) fn items<'a>(node: &NodeRef<'a>) -> impl Iterator<Item = NodeRef<'a>> + use<'a> {
+    let has_rows = table::is_table(node.role());
+    node.filtered_children(move |child| match filter(child) {
+        FilterResult::Include if child.is_item_like() => FilterResult::Include,
+        FilterResult::Include if has_rows && table::is_row(child.role()) => FilterResult::Include,
+        FilterResult::Include => FilterResult::ExcludeNode,
+        result => result,
+    })
+}
+
+/// The container that `node` can be selected in, if it is an item of one.
+pub(crate) fn selection_container<'a>(node: &NodeRef<'a>) -> Option<NodeRef<'a>> {
+    if table::is_row(node.role()) {
+        // A plain table can be inside of another container, but its rows are not items of that.
+        table::containing_table(node).filter(NodeRef::is_container_with_selectable_children)
+    } else if node.is_item_like() {
+        node.selection_container(&filter)
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]
