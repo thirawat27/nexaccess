@@ -360,51 +360,27 @@ pub(crate) fn size_of_set_from_container(node: &NodeRef<'_>) -> Option<usize> {
 /// The same as `node.node_at_point(point, &filter)`, except that a node that clips its children
 /// has none of them outside of its bounds (AccessKit #848).
 pub(crate) fn node_at_point<'a>(node: &NodeRef<'a>, point: Point) -> Option<NodeRef<'a>> {
-    let (result, scope) = match node.parent() {
-        None => {
-            let result = filter(node);
-            (result, Scope::top(node, result))
-        }
-        Some(parent) => {
-            let scope = Scope::of(&parent);
-            let result = scope.filter(node);
-            (result, scope.child_with(node, result))
-        }
-    };
-    node_at_point_in(node, result, scope, point)
-}
-
-/// `result` is what the filter decides for `node`, and `scope` that of its children.
-fn node_at_point_in<'a>(
-    node: &NodeRef<'a>,
-    result: FilterResult,
-    scope: Scope,
-    point: Point,
-) -> Option<NodeRef<'a>> {
-    if result == FilterResult::ExcludeSubtree {
-        return None;
-    }
     let bounds = node.raw_bounds();
     let is_inside = bounds.is_some_and(|bounds| bounds.contains(point));
+    let mut found = None;
     if bounds.is_none() || is_inside || !node.clips_children() {
-        let found = node.children().rev().find_map(|child| {
+        found = node.children().rev().find_map(|child| {
             let point = match child.data().transform() {
                 Some(transform) => transform.inverse() * point,
                 None => point,
             };
-            if !has_children(&child)
-                && !child.raw_bounds().is_some_and(|bounds| bounds.contains(point))
-            {
-                return None;
-            }
-            let result = scope.filter(&child);
-            node_at_point_in(&child, result, scope.child_with(&child, result), point)
+            node_at_point(&child, point)
         });
-        if found.is_some() {
-            return found;
-        }
     }
-    (is_inside && result == FilterResult::Include).then_some(*node)
+    if found.is_none() && !is_inside {
+        return None;
+    }
+    // Only now, because it goes up through all ancestors, and most nodes are somewhere else.
+    match filter(node) {
+        FilterResult::Include => found.or(Some(*node)),
+        FilterResult::ExcludeNode => found,
+        FilterResult::ExcludeSubtree => None,
+    }
 }
 
 /// Whether the filter keeps a node, apart from what its ancestors decide.

@@ -83,22 +83,27 @@ pub(crate) fn selection_container<'a>(node: &NodeRef<'a>) -> Option<NodeRef<'a>>
 /// The same as `node.node_at_point(point, &filter)`, except that a node that clips its children
 /// has none of them outside of its bounds (AccessKit #848).
 pub(crate) fn node_at_point<'a>(node: &NodeRef<'a>, point: Point) -> Option<NodeRef<'a>> {
-    let result = filter(node);
-    if result == FilterResult::ExcludeSubtree {
-        return None;
-    }
     let bounds = node.raw_bounds();
     let is_inside = bounds.is_some_and(|bounds| bounds.contains(point));
+    let mut found = None;
     if bounds.is_none() || is_inside || !node.clips_children() {
-        let found = node
-            .children()
-            .rev()
-            .find_map(|child| node_at_point(&child, child.direct_transform().inverse() * point));
-        if found.is_some() {
-            return found;
-        }
+        found = node.children().rev().find_map(|child| {
+            let point = match child.data().transform() {
+                Some(transform) => transform.inverse() * point,
+                None => point,
+            };
+            node_at_point(&child, point)
+        });
     }
-    (is_inside && result == FilterResult::Include).then_some(*node)
+    if found.is_none() && !is_inside {
+        return None;
+    }
+    // Only now, because it goes up through all ancestors, and most nodes are somewhere else.
+    match filter(node) {
+        FilterResult::Include => found.or(Some(*node)),
+        FilterResult::ExcludeNode => found,
+        FilterResult::ExcludeSubtree => None,
+    }
 }
 
 #[cfg(test)]
