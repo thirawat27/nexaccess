@@ -3,28 +3,70 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 //
-// Modified for nexaccess in 2026 (faster filters, plain containers out of sight, hit tests in nodes that clip, rows as items; forked from accesskit_atspi_common 0.21.2). See NOTICE.md.
+// Modified for nexaccess in 2026 (faster filters, each found from that of the parent, plain containers out of sight, hit tests in nodes that clip, rows as items; forked from accesskit_atspi_common 0.21.2). See NOTICE.md.
 
 pub(crate) use accesskit_consumer::common_filter as filter;
 
-use accesskit::{Point, Role};
+use accesskit::{Affine, Point, Rect, Role};
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef};
 
-use crate::table::is_table;
+use std::cell::RefCell;
+
+use crate::{ids::IdMap, table::is_table};
 
 /// What the children of one node share for [`filter`]: whether the node is hidden or left out
-/// with what is in it, where the focus is, and whether an ancestor clips them. [`filter`] walks
+/// with what is in it, where the focus is, and what an ancestor clips them to. [`filter`] walks
 /// up through every ancestor for each node, several times over, so a long list in a deep tree
 /// took the length times the square of the depth. A scope is found once for a node, and that of
 /// each child from it without a walk.
 #[derive(Clone, Copy)]
 pub(crate) struct Scope {
     parent: FullNodeId,
+    /// The node on the bus that the children are in.
+    parent_on_bus: Option<FullNodeId>,
     hidden: bool,
     excludes_subtree: bool,
     focus: Option<FullNodeId>,
     focused_descendant: Option<FullNodeId>,
-    clipped: bool,
+    clip: Option<Clip>,
+    /// Whether any ancestor clips what is in it, also one that is not on the bus.
+    in_clipped: bool,
+}
+
+/// The node that clips the children of a [`Scope`].
+#[derive(Clone, Copy)]
+struct Clip {
+    bounds: Rect,
+    /// From the coordinates of the children to those of `bounds`.
+    transform: Affine,
+}
+
+impl Clip {
+    fn new(node: &NodeRef<'_>) -> Option<Self> {
+        node.clips_children().then(|| node.bounding_box()).flatten().map(|bounds| Self {
+            bounds,
+            transform: node.transform(),
+        })
+    }
+
+    /// Whether a child is at least partly inside; `None` if that is too close to say, because
+    /// `NodeRef::bounding_box` may round otherwise.
+    fn shows(&self, child: &NodeRef<'_>) -> Option<bool> {
+        const MARGIN: f64 = 1e-3;
+        let Some(bounds) = child.raw_bounds() else {
+            return Some(false);
+        };
+        let bounds = (self.transform * child.direct_transform()).transform_rect_bbox(bounds);
+        let width = bounds.x1.min(self.bounds.x1) - bounds.x0.max(self.bounds.x0);
+        let height = bounds.y1.min(self.bounds.y1) - bounds.y0.max(self.bounds.y0);
+        if width > MARGIN && height > MARGIN {
+            Some(true)
+        } else if width < -MARGIN || height < -MARGIN {
+            Some(false)
+        } else {
+            None
+        }
+    }
 }
 
 impl Scope {
@@ -40,85 +82,204 @@ impl Scope {
         let keeps = keeps_itself(base(node, hidden, focus, focused_descendant));
         Self {
             parent: node.id(),
+            parent_on_bus: (result == FilterResult::Include).then(|| node.id()),
             hidden,
             excludes_subtree: result == FilterResult::ExcludeSubtree,
             focus,
             focused_descendant,
-            clipped: keeps && node.clips_children(),
+            clip: if keeps { Clip::new(node) } else { None },
+            in_clipped: node.clips_children(),
         }
     }
 
     /// The scope of the children of `parent`, found from the top of the tree down in one walk.
     pub(crate) fn of(parent: &NodeRef<'_>) -> Self {
-        Self::down_to(parent, &mut |_, _| {})
+        match parent.parent() {
+            None => Self::top(parent, filter(parent)),
+            Some(grandparent) => Self::of(&grandparent).below(parent),
+        }
     }
 
-    /// The scope of the children of `node`, with what the filter decides for `node` and each of
-    /// its ancestors given to `each`, from the top down.
-    fn down_to<'a>(node: &NodeRef<'a>, each: &mut dyn FnMut(NodeRef<'a>, FilterResult)) -> Self {
-        match node.parent() {
-            None => {
-                let result = filter(node);
-                each(*node, result);
-                Self::top(node, result)
-            }
-            Some(parent) => {
-                let scope = Self::down_to(&parent, each);
-                let result = scope.filter(node);
-                each(*node, result);
-                scope.child_with(node, result == FilterResult::ExcludeSubtree)
-            }
-        }
+    /// The scope of the children of `child`, a child of the node of this scope.
+    fn below(&self, child: &NodeRef<'_>) -> Self {
+        self.child_with(child, self.filter(child))
     }
 
     /// The same as [`filter`] for a child of the node of this scope, except that what is in a node
     /// that is left out with what is in it is left out also through a plain container, which
-    /// [`filter`] takes for one that is not left out. A node that is not a child, and every child
-    /// of a node whose content is clipped, goes to [`filter`] itself.
+    /// [`filter`] takes for one that is not left out. A node that is not a child goes to [`filter`]
+    /// itself.
     pub(crate) fn filter(&self, node: &NodeRef<'_>) -> FilterResult {
-        if node.parent_id() != Some(self.parent) || (self.clipped && !self.excludes_subtree) {
+        if node.parent_id() != Some(self.parent) {
             return filter(node);
         }
-        let hidden = self.hidden || node.data().is_hidden();
-        match base(node, hidden, self.focus, self.focused_descendant) {
+        match self.base(node) {
             Some(FilterResult::Include) => FilterResult::Include,
             _ if self.excludes_subtree => FilterResult::ExcludeSubtree,
-            result => result.unwrap_or(FilterResult::Include),
+            Some(result) => result,
+            None => match &self.clip {
+                None => FilterResult::Include,
+                Some(clip) => self.filter_clipped(node, clip).unwrap_or_else(|| filter(node)),
+            },
         }
     }
 
-    /// The scope of the children of `child`, a child of the node of this scope that the filter
-    /// does not leave out with what is in it.
-    pub(crate) fn child(&self, child: &NodeRef<'_>) -> Self {
-        self.child_with(child, false)
+    /// What is out of sight is left out, unless the node beside it is in sight, so that one can
+    /// go on to it. `None` if it is too close to say.
+    fn filter_clipped(&self, node: &NodeRef<'_>, clip: &Clip) -> Option<FilterResult> {
+        let is_shown = !node.has_bounds()
+            || clip.shows(node)?
+            || self.is_neighbor_shown(node.following_siblings(), clip)?
+            || self.is_neighbor_shown(node.preceding_siblings(), clip)?;
+        Some(if is_shown {
+            FilterResult::Include
+        } else {
+            FilterResult::ExcludeSubtree
+        })
     }
 
-    /// The scope of the children of `child`, a child of the node of this scope; `excludes_subtree`
-    /// is whether the filter leaves `child` out with what is in it.
-    fn child_with(&self, child: &NodeRef<'_>, excludes_subtree: bool) -> Self {
+    /// Whether the first of `siblings` that the filter keeps is in sight. `None` too if that is
+    /// not one of them, but in or beside a plain container.
+    fn is_neighbor_shown<'a>(
+        &self,
+        siblings: impl Iterator<Item = NodeRef<'a>>,
+        clip: &Clip,
+    ) -> Option<bool> {
+        for sibling in siblings {
+            match self.base(&sibling) {
+                None | Some(FilterResult::Include) => return clip.shows(&sibling),
+                Some(FilterResult::ExcludeNode) => return None,
+                Some(FilterResult::ExcludeSubtree) => {}
+            }
+        }
+        (self.parent_on_bus == Some(self.parent)).then_some(false)
+    }
+
+    fn base(&self, child: &NodeRef<'_>) -> Option<FilterResult> {
         let hidden = self.hidden || child.data().is_hidden();
-        let keeps = keeps_itself(base(child, hidden, self.focus, self.focused_descendant));
+        base(child, hidden, self.focus, self.focused_descendant)
+    }
+
+    /// The scope of the children of `child`, a child of the node of this scope that is on the bus.
+    pub(crate) fn child(&self, child: &NodeRef<'_>) -> Self {
+        self.child_with(child, FilterResult::Include)
+    }
+
+    /// The scope of the children of `child`, a child of the node of this scope; `result` is what
+    /// the filter decides for it.
+    fn child_with(&self, child: &NodeRef<'_>, result: FilterResult) -> Self {
+        let clip = if keeps_itself(self.base(child)) {
+            Clip::new(child)
+        } else {
+            self.clip.map(|clip| Clip {
+                transform: clip.transform * child.direct_transform(),
+                ..clip
+            })
+        };
         Self {
             parent: child.id(),
-            hidden,
-            excludes_subtree,
-            clipped: if keeps { child.clips_children() } else { self.clipped },
+            parent_on_bus: match result {
+                FilterResult::Include => Some(child.id()),
+                _ => self.parent_on_bus,
+            },
+            hidden: self.hidden || child.data().is_hidden(),
+            excludes_subtree: result == FilterResult::ExcludeSubtree,
+            clip,
+            in_clipped: self.in_clipped || child.clips_children(),
             ..*self
         }
+    }
+}
+
+/// What its ancestors decide about a node.
+#[derive(Clone, Copy)]
+pub(crate) struct Place<'a> {
+    pub(crate) result: FilterResult,
+    /// The node on the bus that it is in.
+    pub(crate) parent: Option<NodeRef<'a>>,
+    /// Whether it is in a node that clips what is in it.
+    pub(crate) in_clipped: bool,
+}
+
+impl<'a> Place<'a> {
+    /// That of a node on the bus, found by going down from `parent`, the one that it is in.
+    pub(crate) fn below(parent: Option<NodeRef<'a>>, scope: &Scope) -> Self {
+        Self {
+            result: FilterResult::Include,
+            parent,
+            in_clipped: scope.in_clipped,
+        }
+    }
+
+    pub(crate) fn of(node: &NodeRef<'a>) -> Self {
+        Self::in_scope(node, node.parent().map(|parent| Scope::of(&parent)).as_ref())
+    }
+
+    /// `scope` is that of the children of the parent of `node`, if it has one.
+    pub(crate) fn in_scope(node: &NodeRef<'a>, scope: Option<&Scope>) -> Self {
+        match scope {
+            Some(scope) => Self {
+                result: scope.filter(node),
+                parent: scope
+                    .parent_on_bus
+                    .and_then(|parent| node.tree_state.node_by_id(parent)),
+                in_clipped: scope.in_clipped,
+            },
+            None => Self {
+                result: filter(node),
+                parent: None,
+                in_clipped: false,
+            },
+        }
+    }
+}
+
+/// The scopes in one state of the tree, kept while its changes are gone through: many of the nodes
+/// that change together are in the same few.
+#[derive(Default)]
+pub(crate) struct Scopes(RefCell<IdMap<Scope>>);
+
+impl Scopes {
+    /// The same as [`Scope::of`].
+    pub(crate) fn of(&self, parent: &NodeRef<'_>) -> Scope {
+        if let Some(scope) = self.0.borrow().get(&parent.id()) {
+            return *scope;
+        }
+        let scope = match parent.parent() {
+            None => Scope::top(parent, filter(parent)),
+            Some(grandparent) => self.of(&grandparent).below(parent),
+        };
+        self.0.borrow_mut().insert(parent.id(), scope);
+        scope
+    }
+
+    /// The same as [`Place::of`].
+    pub(crate) fn place<'a>(&self, node: &NodeRef<'a>) -> Place<'a> {
+        Place::in_scope(node, node.parent().map(|parent| self.of(&parent)).as_ref())
+    }
+
+    /// The same as [`node_filter`].
+    pub(crate) fn filter(&self, node: &NodeRef<'_>) -> FilterResult {
+        match node.parent() {
+            Some(parent) => self.of(&parent).filter(node),
+            None => filter(node),
+        }
+    }
+
+    /// The same as [`filtered_children`].
+    pub(crate) fn children<'a>(&self, node: &NodeRef<'a>) -> Vec<NodeRef<'a>> {
+        if node.child_ids().len() == 0 {
+            return Vec::new();
+        }
+        scoped_children(node, self.of(node), false).map(|(child, _)| child).collect()
     }
 }
 
 /// The same as `node.filtered_parent(&filter)`, which works out the filter of each ancestor by
 /// walking up through all of theirs; this goes down from the top once.
 pub(crate) fn filtered_parent<'a>(node: &NodeRef<'a>) -> Option<NodeRef<'a>> {
-    let parent = node.parent()?;
-    let mut found = None;
-    Scope::down_to(&parent, &mut |ancestor, result| {
-        if result == FilterResult::Include {
-            found = Some(ancestor);
-        }
-    });
-    found
+    let scope = Scope::of(&node.parent()?);
+    node.tree_state.node_by_id(scope.parent_on_bus?)
 }
 
 /// The same as [`filter`], going down from the top once instead of walking up through the
@@ -172,17 +333,45 @@ pub(crate) fn selection_container<'a>(node: &NodeRef<'a>) -> Option<NodeRef<'a>>
 /// The same as `node.node_at_point(point, &filter)`, except that a node that clips its children
 /// has none of them outside of its bounds (AccessKit #848).
 pub(crate) fn node_at_point<'a>(node: &NodeRef<'a>, point: Point) -> Option<NodeRef<'a>> {
-    let result = filter(node);
+    let (result, scope) = match node.parent() {
+        None => {
+            let result = filter(node);
+            (result, Scope::top(node, result))
+        }
+        Some(parent) => {
+            let scope = Scope::of(&parent);
+            let result = scope.filter(node);
+            (result, scope.child_with(node, result))
+        }
+    };
+    node_at_point_in(node, result, scope, point)
+}
+
+/// `result` is what the filter decides for `node`, and `scope` that of its children.
+fn node_at_point_in<'a>(
+    node: &NodeRef<'a>,
+    result: FilterResult,
+    scope: Scope,
+    point: Point,
+) -> Option<NodeRef<'a>> {
     if result == FilterResult::ExcludeSubtree {
         return None;
     }
     let bounds = node.raw_bounds();
     let is_inside = bounds.is_some_and(|bounds| bounds.contains(point));
     if bounds.is_none() || is_inside || !node.clips_children() {
-        let found = node
-            .children()
-            .rev()
-            .find_map(|child| node_at_point(&child, child.direct_transform().inverse() * point));
+        let found = node.children().rev().find_map(|child| {
+            let point = match child.data().transform() {
+                Some(transform) => transform.inverse() * point,
+                None => point,
+            };
+            let is_leaf = child.child_ids().len() == 0;
+            if is_leaf && !child.raw_bounds().is_some_and(|bounds| bounds.contains(point)) {
+                return None;
+            }
+            let result = scope.filter(&child);
+            node_at_point_in(&child, result, scope.child_with(&child, result), point)
+        });
         if found.is_some() {
             return found;
         }
@@ -251,15 +440,20 @@ pub(crate) fn scoped_children<'a>(
         children: node.children(),
         backward,
     };
-    let mut stack = vec![(order(node), scope)];
+    let has_children = |node: &NodeRef<'a>| node.child_ids().len() != 0;
+    let mut stack = Vec::new();
+    if has_children(node) {
+        stack.push((order(node), scope));
+    }
     std::iter::from_fn(move || {
         while let Some((children, scope)) = stack.last_mut() {
             let scope = *scope;
             if let Some(child) = children.next() {
                 match scope.filter(&child) {
                     FilterResult::Include => return Some((child, scope)),
+                    FilterResult::ExcludeNode if !has_children(&child) => {}
                     FilterResult::ExcludeNode => {
-                        let inner = scope.child(&child);
+                        let inner = scope.child_with(&child, FilterResult::ExcludeNode);
                         stack.push((order(&child), inner));
                     }
                     FilterResult::ExcludeSubtree => {}

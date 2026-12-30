@@ -16,6 +16,7 @@ mod error;
 mod events;
 mod filters;
 mod hypertext;
+mod ids;
 mod multi_selection;
 mod node;
 mod node_actions;

@@ -53,7 +53,7 @@ fn criterion_matches<T>(
 
 impl MatchRule {
     fn matches(&self, node: &NodeRef<'_>, window_focused: bool) -> bool {
-        let node = NodeWrapper(node);
+        let node = NodeWrapper::new(node);
         // From the cheapest to the most expensive.
         let matches = self.role_matches(&node)
             && self.interfaces_match(&node)
@@ -273,7 +273,7 @@ impl PlatformNode {
         f: impl for<'a> FnOnce(NodeRef<'a>, &'a Tree) -> Result<T>,
     ) -> Result<T> {
         self.resolve_with_context(|node, tree, _| {
-            if NodeWrapper(&node).supports_collection() {
+            if NodeWrapper::new(&node).supports_collection() {
                 f(node, tree)
             } else {
                 Err(Error::UnsupportedInterface)
@@ -282,7 +282,7 @@ impl PlatformNode {
     }
 
     pub fn supports_collection(&self) -> Result<bool> {
-        self.resolve(|node| Ok(NodeWrapper(&node).supports_collection()))
+        self.resolve(|node| Ok(NodeWrapper::new(&node).supports_collection()))
     }
 
     /// The descendants that match, at most `limit` of them unless it is 0.

@@ -50,19 +50,27 @@ impl From<NodeAction> for AtspiAction {
 /// The same as `node.supports_action(action, &filter)` for each action, with the parent found
 /// once instead of for every action the node does not have itself.
 fn plain_actions<'a>(node: &NodeRef<'a>) -> impl Iterator<Item = (Action, &'static str)> + use<'a> {
-    let data = node.data();
-    let parent = std::cell::OnceCell::new();
     let node = *node;
+    let parent = std::cell::OnceCell::new();
     PLAIN_ACTIONS.iter().copied().filter(move |(action, _)| {
-        data.supports_action(*action)
+        node.data().supports_action(*action)
             || parent
                 .get_or_init(|| filtered_parent(&node))
                 .is_some_and(|parent: NodeRef<'a>| parent.data().child_supports_action(*action))
     })
 }
 
-pub(crate) fn has_actions(node: &NodeRef<'_>) -> bool {
-    !node.data().custom_actions().is_empty() || plain_actions(node).next().is_some()
+/// `parent` gives the node on the bus that `node` is in.
+pub(crate) fn has_actions<'a>(
+    node: &NodeRef<'_>,
+    parent: impl FnOnce() -> Option<NodeRef<'a>>,
+) -> bool {
+    let data = node.data();
+    !data.custom_actions().is_empty()
+        || PLAIN_ACTIONS.iter().any(|(action, _)| data.supports_action(*action))
+        || parent().is_some_and(|parent| {
+            PLAIN_ACTIONS.iter().any(|(action, _)| parent.data().child_supports_action(*action))
+        })
 }
 
 pub(crate) fn n_actions(node: &NodeRef<'_>) -> usize {

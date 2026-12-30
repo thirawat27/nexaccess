@@ -12,9 +12,12 @@ use accesskit_consumer::{FilterResult, FullNodeId, NodeRef, TreeState};
 use atspi_common::RelationType;
 use std::collections::HashMap;
 
-use crate::filters::{filtered_children, node_filter};
+use crate::{
+    filters::{filtered_children, node_filter},
+    ids::IdMap,
+};
 
-pub(crate) type ReverseRelations = HashMap<FullNodeId, Vec<(RelationType, FullNodeId)>>;
+pub(crate) type ReverseRelations = IdMap<Vec<(RelationType, FullNodeId)>>;
 
 /// Call `f` with every relation that `node` itself declares to a node that is on the bus.
 fn for_each_declared(node: &NodeRef<'_>, mut f: impl FnMut(RelationType, FullNodeId)) {
@@ -72,7 +75,7 @@ pub(crate) fn find_reverse_relations(state: &TreeState) -> ReverseRelations {
             visit(&child, found);
         }
     }
-    let mut found = HashMap::new();
+    let mut found = ReverseRelations::default();
     let root = state.root();
     visit(&root, &mut found);
     if root.role() == Role::Window {

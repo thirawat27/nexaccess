@@ -20,6 +20,7 @@ use atspi_common::{
     Role as AtspiRole, ScrollType, State, StateSet,
 };
 use std::{
+    cell::OnceCell,
     collections::HashMap,
     hash::{Hash, Hasher},
     sync::{Arc, RwLock, RwLockReadGuard, Weak},
@@ -30,8 +31,8 @@ use crate::{
     adapter::Adapter,
     context::{AppContext, Context},
     filters::{
-        filter, filtered_children, filtered_parent, is_item, items, node_at_point, node_filter,
-        siblings_filter, supports_action,
+        Place, Scope, filter, filtered_children, filtered_parent, is_item, items, node_at_point,
+        scoped_children, siblings_filter, supports_action,
     },
     node_actions, node_attributes,
     relations::relations,
@@ -62,9 +63,42 @@ fn label(node: &NodeRef) -> Option<String> {
     (!labels.is_empty()).then(|| labels.join(" "))
 }
 
-pub(crate) struct NodeWrapper<'a>(pub(crate) &'a NodeRef<'a>);
+pub(crate) struct NodeWrapper<'a>(
+    pub(crate) &'a NodeRef<'a>,
+    OnceCell<Place<'a>>,
+    Option<&'a Context>,
+);
 
-impl NodeWrapper<'_> {
+impl<'a> NodeWrapper<'a> {
+    pub(crate) fn new(node: &'a NodeRef<'a>) -> Self {
+        Self(node, OnceCell::new(), None)
+    }
+
+    /// For a node of the state that `context` has now, which may know its place.
+    pub(crate) fn in_context(node: &'a NodeRef<'a>, context: &'a Context) -> Self {
+        Self(node, OnceCell::new(), Some(context))
+    }
+
+    /// For a caller that already knows the place of `node`, which takes a walk to find.
+    pub(crate) fn with_place(node: &'a NodeRef<'a>, place: Place<'a>) -> Self {
+        Self(node, OnceCell::from(place), None)
+    }
+
+    fn place(&self) -> &Place<'a> {
+        self.1.get_or_init(|| match self.2 {
+            Some(context) => context.place(self.0),
+            None => Place::of(self.0),
+        })
+    }
+
+    fn supports(&self, action: Action) -> bool {
+        self.0.data().supports_action(action)
+            || self
+                .place()
+                .parent
+                .is_some_and(|parent| parent.data().child_supports_action(action))
+    }
+
     pub(crate) fn name(&self) -> Option<String> {
         if self.0.label_comes_from_value() {
             self.0.value()
@@ -92,7 +126,9 @@ impl NodeWrapper<'_> {
         child_count: i32,
         window_focused: bool,
     ) -> CacheNode {
-        let parent = filtered_parent(self.0)
+        let parent = self
+            .place()
+            .parent
             .map_or(NodeIdOrRoot::Root, |node| NodeIdOrRoot::Node(node.id()));
         CacheNode {
             adapter_id,
@@ -272,7 +308,7 @@ impl NodeWrapper<'_> {
             Role::SpinButton => AtspiRole::SpinButton,
             // Orca doesn't speak the value of a separator, also if it can be moved (AccessKit #935).
             Role::Splitter
-                if self.0.numeric_value().is_some() && supports_action(self.0, Action::Focus) =>
+                if self.0.numeric_value().is_some() && self.supports(Action::Focus) =>
             {
                 AtspiRole::SplitPane
             }
@@ -343,11 +379,10 @@ impl NodeWrapper<'_> {
             atspi_state.insert(State::Editable);
         }
         // TODO: Focus and selection.
-        if supports_action(state, Action::Focus) || state.is_focused_in_tree() {
+        if self.supports(Action::Focus) || state.is_focused_in_tree() {
             atspi_state.insert(State::Focusable);
         }
-        let filter_result = node_filter(self.0);
-        if filter_result == FilterResult::Include {
+        if self.place().result == FilterResult::Include {
             atspi_state.insert(State::Visible | State::Showing);
         }
         if state.is_required() {
@@ -488,7 +523,7 @@ impl NodeWrapper<'_> {
     }
 
     fn supports_action(&self) -> bool {
-        node_actions::has_actions(self.0)
+        node_actions::has_actions(self.0, || self.place().parent)
     }
 
     /// Only the node's own data counts here: an adapter hears of a change in that, and has to
@@ -606,11 +641,13 @@ impl NodeWrapper<'_> {
             }
         }
         bounds.map(|bounds| {
-            let new_origin = window_bounds.accesskit_point_to_atspi_point(
-                bounds.origin(),
-                filtered_parent(self.0),
-                coord_type,
-            );
+            // Only these are relative to it.
+            let parent = match coord_type {
+                CoordType::Parent => self.place().parent,
+                CoordType::Screen | CoordType::Window => None,
+            };
+            let new_origin =
+                window_bounds.accesskit_point_to_atspi_point(bounds.origin(), parent, coord_type);
             bounds.with_origin(new_origin)
         })
     }
@@ -746,7 +783,9 @@ impl NodeWrapper<'_> {
     }
 
     pub(crate) fn emit_parent_changed(&self, adapter: &Adapter) {
-        let parent = filtered_parent(self.0)
+        let parent = self
+            .place()
+            .parent
             .map_or(NodeIdOrRoot::Root, |node| NodeIdOrRoot::Node(node.id()));
         adapter.emit_object_event(
             self.id(),
@@ -872,7 +911,7 @@ impl PlatformNode {
         for<'a> F: FnOnce(NodeRef<'a>, &'a Tree, &Context) -> Result<T>,
     {
         self.resolve_with_context(|node, tree, context| {
-            let wrapper = NodeWrapper(&node);
+            let wrapper = NodeWrapper::new(&node);
             if wrapper.supports_selection() {
                 f(node, tree, context)
             } else {
@@ -886,7 +925,7 @@ impl PlatformNode {
         for<'a> F: FnOnce(NodeRef<'a>, &'a Tree, &Context) -> Result<T>,
     {
         self.resolve_with_context(|node, tree, context| {
-            let wrapper = NodeWrapper(&node);
+            let wrapper = NodeWrapper::new(&node);
             if wrapper.supports_text() {
                 f(node, tree, context)
             } else {
@@ -907,7 +946,7 @@ impl PlatformNode {
         for<'a> F: FnOnce(NodeRef<'a>) -> Result<T>,
     {
         self.resolve(|node| {
-            let wrapper = NodeWrapper(&node);
+            let wrapper = NodeWrapper::new(&node);
             if wrapper.supports_selection() {
                 f(node)
             } else {
@@ -941,14 +980,14 @@ impl PlatformNode {
 
     pub fn name(&self) -> Result<String> {
         self.resolve(|node| {
-            let wrapper = NodeWrapper(&node);
+            let wrapper = NodeWrapper::new(&node);
             Ok(wrapper.name().unwrap_or_default())
         })
     }
 
     pub fn description(&self) -> Result<String> {
         self.resolve(|node| {
-            let wrapper = NodeWrapper(&node);
+            let wrapper = NodeWrapper::new(&node);
             Ok(wrapper.description().unwrap_or_default())
         })
     }
@@ -975,8 +1014,10 @@ impl PlatformNode {
     }
 
     pub fn parent(&self) -> Result<NodeIdOrRoot> {
-        self.resolve(|node| {
-            let parent = filtered_parent(&node)
+        self.resolve_with_context(|node, _, context| {
+            let parent = context
+                .place(&node)
+                .parent
                 .map_or(NodeIdOrRoot::Root, |node| NodeIdOrRoot::Node(node.id()));
             Ok(parent)
         })
@@ -1024,7 +1065,7 @@ impl PlatformNode {
 
     pub fn index_in_parent(&self) -> Result<i32> {
         self.resolve_with_context(|node, _tree, context| {
-            if let Some(parent) = filtered_parent(&node) {
+            if let Some(parent) = context.place(&node).parent {
                 i32::try_from(place_among_siblings(&node, &parent, context))
                     .map_err(|_| Error::IndexOutOfRange)
             } else {
@@ -1039,7 +1080,7 @@ impl PlatformNode {
 
     pub fn cache_node(&self) -> Result<CacheNode> {
         self.resolve_with_context(|node, tree, context| {
-            let index_in_parent = if let Some(parent) = filtered_parent(&node) {
+            let index_in_parent = if let Some(parent) = context.place(&node).parent {
                 i32::try_from(place_among_siblings(&node, &parent, context))
                     .map_err(|_| Error::IndexOutOfRange)?
             } else {
@@ -1051,7 +1092,7 @@ impl PlatformNode {
             };
             let child_count = i32::try_from(context.children(&node).ids.len())
                 .map_err(|_| Error::TooManyChildren)?;
-            let wrapper = NodeWrapper(&node);
+            let wrapper = NodeWrapper::in_context(&node, context);
             Ok(wrapper.cache_node(
                 self.adapter_id,
                 index_in_parent,
@@ -1075,8 +1116,8 @@ impl PlatformNode {
     }
 
     pub fn role(&self) -> Result<AtspiRole> {
-        self.resolve(|node| {
-            let wrapper = NodeWrapper(&node);
+        self.resolve_with_context(|node, _, context| {
+            let wrapper = NodeWrapper::in_context(&node, context);
             Ok(wrapper.role())
         })
     }
@@ -1086,8 +1127,8 @@ impl PlatformNode {
     }
 
     pub fn state(&self) -> StateSet {
-        self.resolve_with_context(|node, tree, _| {
-            let wrapper = NodeWrapper(&node);
+        self.resolve_with_context(|node, tree, context| {
+            let wrapper = NodeWrapper::in_context(&node, context);
             Ok(wrapper.state(tree.state().focus_id().is_some()))
         })
         .unwrap_or(State::Defunct.into())
@@ -1095,80 +1136,80 @@ impl PlatformNode {
 
     pub fn attributes(&self) -> Result<HashMap<&'static str, String>> {
         self.resolve(|node| {
-            let wrapper = NodeWrapper(&node);
+            let wrapper = NodeWrapper::new(&node);
             Ok(wrapper.attributes())
         })
     }
 
     pub fn supports_action(&self) -> Result<bool> {
-        self.resolve(|node| {
-            let wrapper = NodeWrapper(&node);
+        self.resolve_with_context(|node, _, context| {
+            let wrapper = NodeWrapper::in_context(&node, context);
             Ok(wrapper.supports_action())
         })
     }
 
     pub fn supports_component(&self) -> Result<bool> {
         self.resolve(|node| {
-            let wrapper = NodeWrapper(&node);
+            let wrapper = NodeWrapper::new(&node);
             Ok(wrapper.supports_component())
         })
     }
 
     pub fn supports_document(&self) -> Result<bool> {
-        self.resolve(|node| Ok(NodeWrapper(&node).supports_document()))
+        self.resolve(|node| Ok(NodeWrapper::new(&node).supports_document()))
     }
 
     pub fn document_attributes(&self) -> Result<HashMap<&'static str, String>> {
-        self.resolve(|node| Ok(NodeWrapper(&node).document_attributes()))
+        self.resolve(|node| Ok(NodeWrapper::new(&node).document_attributes()))
     }
 
     pub fn document_attribute_value(&self, name: &str) -> Result<String> {
         self.resolve(|node| {
-            Ok(NodeWrapper(&node)
+            Ok(NodeWrapper::new(&node)
                 .document_attribute_value(name)
                 .unwrap_or_default())
         })
     }
 
     pub fn supports_editable_text(&self) -> Result<bool> {
-        self.resolve(|node| Ok(NodeWrapper(&node).supports_editable_text()))
+        self.resolve(|node| Ok(NodeWrapper::new(&node).supports_editable_text()))
     }
 
     pub fn supports_hyperlink(&self) -> Result<bool> {
         self.resolve(|node| {
-            let wrapper = NodeWrapper(&node);
+            let wrapper = NodeWrapper::new(&node);
             Ok(wrapper.supports_hyperlink())
         })
     }
 
     pub fn supports_image(&self) -> Result<bool> {
-        self.resolve(|node| Ok(NodeWrapper(&node).supports_image()))
+        self.resolve(|node| Ok(NodeWrapper::new(&node).supports_image()))
     }
 
     pub fn supports_selection(&self) -> Result<bool> {
         self.resolve(|node| {
-            let wrapper = NodeWrapper(&node);
+            let wrapper = NodeWrapper::new(&node);
             Ok(wrapper.supports_selection())
         })
     }
 
     pub fn supports_text(&self) -> Result<bool> {
         self.resolve(|node| {
-            let wrapper = NodeWrapper(&node);
+            let wrapper = NodeWrapper::new(&node);
             Ok(wrapper.supports_text())
         })
     }
 
     pub fn supports_value(&self) -> Result<bool> {
         self.resolve(|node| {
-            let wrapper = NodeWrapper(&node);
+            let wrapper = NodeWrapper::new(&node);
             Ok(wrapper.supports_value())
         })
     }
 
     pub fn interfaces(&self) -> Result<InterfaceSet> {
-        self.resolve(|node| {
-            let wrapper = NodeWrapper(&node);
+        self.resolve_with_context(|node, _, context| {
+            let wrapper = NodeWrapper::in_context(&node, context);
             Ok(wrapper.interfaces())
         })
     }
@@ -1232,7 +1273,7 @@ impl PlatformNode {
     pub fn contains(&self, x: i32, y: i32, coord_type: CoordType) -> Result<bool> {
         self.resolve_with_context(|node, _, context| {
             let window_bounds = context.read_root_window_bounds();
-            let wrapper = NodeWrapper(&node);
+            let wrapper = NodeWrapper::new(&node);
             if let Some(extents) = wrapper.extents(&window_bounds, coord_type) {
                 Ok(extents.contains(Point::new(x.into(), y.into())))
             } else {
@@ -1262,7 +1303,7 @@ impl PlatformNode {
     pub fn extents(&self, coord_type: CoordType) -> Result<AtspiRect> {
         self.resolve_with_context(|node, _, context| {
             let window_bounds = context.read_root_window_bounds();
-            let wrapper = NodeWrapper(&node);
+            let wrapper = NodeWrapper::new(&node);
             Ok(wrapper
                 .extents(&window_bounds, coord_type)
                 .map_or(AtspiRect::INVALID, AtspiRect::from))
@@ -1271,7 +1312,7 @@ impl PlatformNode {
 
     pub fn layer(&self) -> Result<Layer> {
         self.resolve(|node| {
-            let wrapper = NodeWrapper(&node);
+            let wrapper = NodeWrapper::new(&node);
             if wrapper.role() == AtspiRole::Window {
                 Ok(Layer::Window)
             } else {
@@ -1839,14 +1880,14 @@ impl PlatformNode {
 
     pub fn current_value(&self) -> Result<f64> {
         self.resolve(|node| {
-            let wrapper = NodeWrapper(&node);
+            let wrapper = NodeWrapper::new(&node);
             Ok(wrapper.current_value().unwrap_or(0.0))
         })
     }
 
     pub fn value_text(&self) -> Result<String> {
         self.resolve(|node| {
-            let wrapper = NodeWrapper(&node);
+            let wrapper = NodeWrapper::new(&node);
             Ok(wrapper.value_text().unwrap_or_default())
         })
     }
@@ -2049,15 +2090,18 @@ impl PlatformRoot {
     where
         T: FromIterator<I>,
     {
+        #[allow(clippy::too_many_arguments)]
         fn collect_descendants<I>(
             node: NodeRef<'_>,
+            place: Place<'_>,
+            scope: Scope,
             index_in_parent: i32,
             adapter_id: usize,
             window_focused: bool,
             f: &impl Fn(CacheNode) -> I,
             results: &mut Vec<Result<I>>,
         ) {
-            let children: Vec<_> = filtered_children(&node).collect();
+            let children: Vec<_> = scoped_children(&node, scope, false).collect();
             let child_count = match i32::try_from(children.len()) {
                 Ok(count) => count,
                 Err(_) => {
@@ -2065,11 +2109,12 @@ impl PlatformRoot {
                     return;
                 }
             };
-            let wrapper = NodeWrapper(&node);
+            let on_bus = (place.result == FilterResult::Include).then_some(node);
+            let wrapper = NodeWrapper::with_place(&node, place);
             let cache_node =
                 wrapper.cache_node(adapter_id, index_in_parent, child_count, window_focused);
             results.push(Ok(f(cache_node)));
-            for (child_index, child) in children.into_iter().enumerate() {
+            for (child_index, (child, scope)) in children.into_iter().enumerate() {
                 let child_index = match i32::try_from(child_index) {
                     Ok(index) => index,
                     Err(_) => {
@@ -2077,7 +2122,16 @@ impl PlatformRoot {
                         return;
                     }
                 };
-                collect_descendants(child, child_index, adapter_id, window_focused, f, results);
+                collect_descendants(
+                    child,
+                    Place::below(on_bus, &scope),
+                    scope.child(&child),
+                    child_index,
+                    adapter_id,
+                    window_focused,
+                    f,
+                    results,
+                );
             }
         }
 
@@ -2095,6 +2149,8 @@ impl PlatformRoot {
 
                 collect_descendants(
                     root,
+                    Place::of(&root),
+                    Scope::of(&root),
                     index_in_parent,
                     *adapter_id,
                     window_focused,

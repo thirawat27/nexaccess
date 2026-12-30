@@ -8,14 +8,14 @@
 
 use accesskit_consumer::{FullNodeId, NodeRef, TreeState};
 use std::{
-    collections::HashMap,
     ops::Range,
     sync::{Arc, OnceLock},
 };
 
 use crate::{
     context::Context,
-    filters::filtered_children,
+    filters::{Place, Scope, Scopes, scoped_children},
+    ids::IdMap,
     paragraphs::Paragraphs,
     relations::{ReverseRelations, find_reverse_relations},
     table::TableModel,
@@ -26,13 +26,14 @@ use crate::{
 /// grows with the square of their number.
 pub(crate) struct Children {
     pub(crate) ids: Vec<FullNodeId>,
-    places: OnceLock<HashMap<FullNodeId, usize>>,
+    places: OnceLock<IdMap<usize>>,
 }
 
 impl Children {
-    fn new(node: &NodeRef<'_>) -> Self {
+    /// `scope` is that of the children.
+    fn new(node: &NodeRef<'_>, scope: Scope) -> Self {
         Self {
-            ids: filtered_children(node).map(|child| child.id()).collect(),
+            ids: scoped_children(node, scope, false).map(|(child, _)| child.id()).collect(),
             places: OnceLock::new(),
         }
     }
@@ -51,10 +52,11 @@ pub(crate) type Links = Vec<(FullNodeId, Range<usize>)>;
 
 #[derive(Default)]
 pub(crate) struct Derived {
-    tables: HashMap<FullNodeId, Arc<TableModel>>,
-    links: HashMap<FullNodeId, Arc<Links>>,
-    children: HashMap<FullNodeId, Arc<Children>>,
-    paragraphs: HashMap<FullNodeId, Arc<Paragraphs>>,
+    tables: IdMap<Arc<TableModel>>,
+    links: IdMap<Arc<Links>>,
+    children: IdMap<Arc<Children>>,
+    paragraphs: IdMap<Arc<Paragraphs>>,
+    scopes: Scopes,
     /// Kept by updates that change no relation, because a screen reader asks for the relations
     /// of the focus after nearly every update, and finding them takes a walk over the tree.
     reverse_relations: Option<Arc<ReverseRelations>>,
@@ -74,11 +76,16 @@ impl Context {
 
     pub(crate) fn children(&self, node: &NodeRef<'_>) -> Arc<Children> {
         let mut derived = self.derived.lock().unwrap();
-        let children = derived
-            .children
+        let Derived { children, scopes, .. } = &mut *derived;
+        let children = children
             .entry(node.id())
-            .or_insert_with(|| Arc::new(Children::new(node)));
+            .or_insert_with(|| Arc::new(Children::new(node, scopes.of(node))));
         Arc::clone(children)
+    }
+
+    /// The same as [`Place::of`].
+    pub(crate) fn place<'a>(&self, node: &NodeRef<'a>) -> Place<'a> {
+        self.derived.lock().unwrap().scopes.place(node)
     }
 
     pub(crate) fn links(&self, text: &NodeRef<'_>, find: impl FnOnce() -> Links) -> Arc<Links> {
