@@ -385,8 +385,12 @@ impl TreeChangeHandler for EventGenerator {
 // These don't post anything, so they don't need the main thread.
 #[cfg(test)]
 mod tests {
-    use accesskit::{Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate};
+    use accesskit::{Node, NodeId, Role, Toggled, TreeId, TreeInfo, TreeUpdate};
     use accesskit_consumer::Tree;
+    use objc2_app_kit::{
+        NSAccessibilityNotificationName, NSAccessibilitySelectedRowsChangedNotification,
+        NSAccessibilityValueChangedNotification,
+    };
 
     use super::{EventGenerator, QueuedEvent, layout_changed_target};
 
@@ -450,6 +454,74 @@ mod tests {
         let mut tree = Tree::new(update(&[1, 2], ROOT, false), true);
         let events = events(&mut tree, update(&[1], NodeId(1), false));
         assert_eq!(layout_changes(&events), 0);
+    }
+
+    /// Node 1 is a container of the items 2 and 3, one of which is chosen.
+    fn choice(container: Role, item: Role, chosen: u64, select: fn(&mut Node, bool)) -> TreeUpdate {
+        let mut nodes = update(&[1], ROOT, false).nodes;
+        nodes[1].1.set_role(container);
+        nodes[1].1.set_children(vec![NodeId(2), NodeId(3)]);
+        nodes.extend([2, 3].map(|id| {
+            let mut node = Node::new(item);
+            select(&mut node, id == chosen);
+            (NodeId(id), node)
+        }));
+        TreeUpdate {
+            nodes,
+            tree: Some(TreeInfo::new(ROOT)),
+            tree_id: TreeId::ROOT,
+            focus: ROOT,
+        }
+    }
+
+    /// The nodes that the notification goes to when 3 is chosen instead of 2.
+    fn notified(
+        notification: &NSAccessibilityNotificationName,
+        container: Role,
+        item: Role,
+        select: fn(&mut Node, bool),
+    ) -> Vec<u64> {
+        let mut tree = Tree::new(choice(container, item, 2, select), true);
+        let events = events(&mut tree, choice(container, item, 3, select));
+        let mut nodes: Vec<_> = events
+            .iter()
+            .filter_map(|event| match event {
+                QueuedEvent::Generic {
+                    node_id,
+                    notification: posted,
+                } if *posted == notification => {
+                    Some(tree.state().locate_node(*node_id).unwrap().0.0)
+                }
+                _ => None,
+            })
+            .collect();
+        nodes.sort_unstable();
+        nodes
+    }
+
+    fn toggle(node: &mut Node, on: bool) {
+        node.set_toggled(Toggled::from(on));
+    }
+
+    #[test]
+    fn the_tab_or_radio_button_that_was_left_has_no_change_of_value() {
+        let value = unsafe { NSAccessibilityValueChangedNotification };
+        let select = Node::set_selected;
+        assert_eq!(notified(value, Role::TabList, Role::Tab, select), [3]);
+        assert_eq!(
+            notified(value, Role::RadioGroup, Role::RadioButton, toggle),
+            [3]
+        );
+        // Others can be turned off on their own.
+        assert_eq!(notified(value, Role::Group, Role::CheckBox, toggle), [2, 3]);
+    }
+
+    #[test]
+    fn a_grid_tells_that_its_selected_rows_changed() {
+        let rows = unsafe { NSAccessibilitySelectedRowsChangedNotification };
+        let select = Node::set_selected;
+        assert_eq!(notified(rows, Role::Grid, Role::Row, select), [1]);
+        assert_eq!(notified(rows, Role::Table, Role::Row, select), [0; 0]);
     }
 
     #[test]
