@@ -3,7 +3,8 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 
-// Modified for nexaccess-macos: views without a window, and text runs without text. See NOTICE.md.
+// Modified for nexaccess-macos: views without a window, text runs without text, and the names of
+// keys. See NOTICE.md.
 
 use accesskit::{Color, Point, Rect, Role};
 use accesskit_consumer::{FilterResult, NodeRef, TextPosition, TextRange};

@@ -6,7 +6,7 @@
 // Modified for nexaccess-macos: tables, expand/collapse, custom actions, the title UI element,
 // AXInvalid, heading levels, outline rows, custom rotors, table columns, AXLanguage,
 // AXDescription, searches in web content, dimmed controls, links in text, check marks of menu
-// items, the window, and the focus of inactive windows. See NOTICE.md.
+// items, the window, the focus of inactive windows, and keyboard shortcuts. See NOTICE.md.
 
 // Derived from Chromium's accessibility abstraction.
 // Copyright 2018 The Chromium Authors. All rights reserved.

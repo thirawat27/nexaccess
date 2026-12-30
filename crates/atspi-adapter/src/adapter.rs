@@ -3,7 +3,7 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 //
-// Modified for nexaccess in 2026 (objects are unregistered on drop, only changed text runs are compared; forked from accesskit_atspi_common 0.21.2). See NOTICE.md.
+// Modified for nexaccess in 2026 (objects are unregistered on drop, only changed text runs are compared, child events of nodes that are hidden, shown or scrolled; forked from accesskit_atspi_common 0.21.2). See NOTICE.md.
 
 // Derived from Chromium's accessibility abstraction.
 // Copyright 2017 The Chromium Authors. All rights reserved.

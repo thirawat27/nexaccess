@@ -4,7 +4,7 @@
 // the LICENSE-MIT file), at your option.
 
 // Modified for nexaccess-macos: the native subviews of the view, next to the AccessKit
-// nodes. See NOTICE.md.
+// nodes, and an event for the end of a scroll gesture. See NOTICE.md.
 
 use accesskit::{ActionHandler, ActivationHandler, TreeUpdate};
 use objc2::{

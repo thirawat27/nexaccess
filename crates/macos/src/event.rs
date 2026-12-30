@@ -4,8 +4,8 @@
 // the LICENSE-MIT file), at your option.
 
 // Modified for nexaccess-macos: notifications for expanding and collapsing and for
-// added nodes, announcements of values in live regions, no change of value for the tab or
-// radio button that was left, and selected rows of grids. See NOTICE.md.
+// nodes that were added or have moved, announcements of values in live regions, no change of
+// value for the tab or radio button that was left, and selected rows of grids. See NOTICE.md.
 
 use accesskit::{Live, Role, Toggled};
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef, TreeChangeHandler, TreeState};

@@ -4,8 +4,8 @@
 // the LICENSE-MIT file), at your option.
 
 // Modified for nexaccess-macos: no hit test without a window, a notification when
-// the first tree replaces the placeholder, and a focus also in a window that isn't
-// the active one. See NOTICE.md.
+// the first tree replaces the placeholder, a focus also in a window that isn't the
+// active one, and an event for the end of a scroll gesture. See NOTICE.md.
 
 use crate::{
     context::{ActionHandlerNoMut, ActionHandlerWrapper, Context},
