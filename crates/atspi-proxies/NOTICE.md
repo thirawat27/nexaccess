@@ -65,6 +65,9 @@ All packages
 - `Role::Switch` (130, at-spi2-core 2.56), as in https://github.com/odilia-app/atspi/pull/356.
 - Interfaces, roles, relations and states that are not known do not make what they came with
   unreadable. In an `ObjectMatchRule` they are an error.
+- The registry strings of `CharWidthChangedEvent` and `UUshadeEvent` name their signals, table
+  properties that are not strings are a `Property::Other`, and `CacheEvents` checks the body of
+  `RemoveAccessible`.
 
 `nexaccess-atspi-proxies`
 - zbus 6 with the `proxy` feature instead of zbus 5 with `async-io`.
@@ -117,6 +120,9 @@ All packages
   combo boxes.
 - Children are compared through sets instead of one by one, and of a text that changes only the runs
   that are not the same.
+- A node in `labelled_by` that is not in the tree is left out, where `accesskit_consumer` 0.39 panics.
+  Hit tests stop at nodes that clip their children, the rows of a grid are items that can be
+  selected, and of several changed selections the one with the focus is told first.
 
 `nexaccess-unix`
 - New files `collection.rs`, `table.rs` and `table_cell.rs` under `src/atspi/interfaces`: the
