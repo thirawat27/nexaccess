@@ -32,6 +32,7 @@ struct Log {
     attribute_changes: Arc<Mutex<Vec<u64>>>,
     value_changes: Arc<Mutex<Vec<u64>>>,
     text_changes: Arc<Mutex<Vec<TextChange>>>,
+    selection_changes: Arc<Mutex<Vec<u64>>>,
     requests: Arc<Mutex<Vec<ActionRequest>>>,
 }
 
@@ -65,6 +66,9 @@ impl AdapterCallback for Log {
         {
             if let ObjectEvent::TextAttributesChanged = event {
                 self.attribute_changes.lock().unwrap().push(local(target));
+            }
+            if let ObjectEvent::SelectionChanged = event {
+                self.selection_changes.lock().unwrap().push(local(target));
             }
             if let ObjectEvent::PropertyChanged(Property::Value(_)) = event {
                 self.value_changes.lock().unwrap().push(local(target));
@@ -1509,4 +1513,60 @@ fn what_is_clipped_is_not_at_a_point() {
     view.clear_clips_children();
     let (adapter, _) = self::adapter(tree(view, 30., 80.));
     assert_eq!(hit(&adapter, 40), Some(5));
+}
+
+/// 1 grid { 2 row group { 10 row, 11 row, 12 row } }, with 11 selected.
+fn grid_of_rows(selected: u64) -> Vec<(u64, Node)> {
+    let row = |id: u64| {
+        let mut row = item(Role::Row, id == selected);
+        row.set_children(vec![NodeId(id + 10)]);
+        (id, row)
+    };
+    let mut nodes = vec![
+        (0, node(Role::Window, &[1])),
+        (1, node(Role::Grid, &[2])),
+        (2, node(Role::RowGroup, &[10, 11, 12])),
+    ];
+    nodes.extend((10..13).map(row));
+    nodes.extend((20..23).map(|id| (id, labelled(Role::GridCell, "cell"))));
+    nodes
+}
+
+#[test]
+fn a_grid_says_which_rows_are_selected() {
+    let (mut adapter, log) = adapter(grid_of_rows(11));
+    let grid = find(&adapter, 1);
+    assert_eq!(grid.n_selected_children().unwrap(), 1);
+    assert_eq!(grid.selected_child(0).unwrap().map(local), Some(11));
+    assert_eq!(grid.selected_child(1).unwrap(), None);
+    assert!(grid.deselect_selected_child(0).unwrap());
+    assert_eq!(clicked(&log), [11]);
+
+    log.selection_changes.lock().unwrap().clear();
+    adapter.update(update(grid_of_rows(12), None));
+    assert_eq!(*log.selection_changes.lock().unwrap(), [1]);
+    assert_eq!(find(&adapter, 1).selected_child(0).unwrap().map(local), Some(12));
+
+    // Without the row group, a row is a child of the grid itself.
+    adapter.update(update(vec![(1, node(Role::Grid, &[10, 11, 12]))], None));
+    let grid = find(&adapter, 1);
+    assert!(!grid.is_child_selected(0).unwrap());
+    assert!(grid.is_child_selected(2).unwrap());
+}
+
+/// The rows of a table are not items of what the table is in.
+#[test]
+fn rows_of_a_table_are_not_selected_in_what_is_around_it() {
+    let nodes = |selected| {
+        let mut nodes = grid_of_rows(selected);
+        nodes[0].1.set_children(vec![NodeId(3)]);
+        nodes[1].1.set_role(Role::Table);
+        nodes.push((3, node(Role::Toolbar, &[1])));
+        nodes
+    };
+    let (mut adapter, log) = adapter(nodes(11));
+    log.selection_changes.lock().unwrap().clear();
+    adapter.update(update(nodes(12), None));
+    assert!(log.selection_changes.lock().unwrap().is_empty());
+    assert_eq!(find(&adapter, 3).n_selected_children().unwrap(), 0);
 }
