@@ -29,7 +29,7 @@ futures-lite = { version = "2.6.0", default-features = false, features = ["std"]
 tokio = { version = "1.54.1", default-features = false, features = ["rt"], optional = true }
 tracing = { version = "0.1.40", default-features = false, features = ["attributes", "std"], optional = true }
 zbus = { workspace = true, features = ["default-rt", "proxy"] }
-zruntime = { version = "0.2", default-features = false, features = ["helper", "runtime"], optional = true }
+zruntime = { version = "0.3", default-features = false, features = ["helper", "runtime"], optional = true }
 
 [dev-dependencies]
 futures-lite = "2.6.0"
