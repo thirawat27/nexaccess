@@ -37,6 +37,28 @@ use crate::{
     util::*,
 };
 
+/// The same as `node.label()`, which panics if `labelled_by` has a node that is not in the tree
+/// (AccessKit #937). Such a node is left out here.
+fn label(node: &NodeRef) -> Option<String> {
+    let ids = node.data().labelled_by();
+    if ids.is_empty() || node.data().label().is_some() {
+        return node.label();
+    }
+    let (_, tree_id) = node.locate();
+    let labels: Vec<String> = ids
+        .iter()
+        .filter_map(|id| node.tree_state.node_by_tree_local_id(*id, tree_id))
+        .filter_map(|label| {
+            if label.label_comes_from_value() {
+                label.value()
+            } else {
+                label.data().label().map(Into::into)
+            }
+        })
+        .collect();
+    (!labels.is_empty()).then(|| labels.join(" "))
+}
+
 pub(crate) struct NodeWrapper<'a>(pub(crate) &'a NodeRef<'a>);
 
 impl NodeWrapper<'_> {
@@ -44,7 +66,7 @@ impl NodeWrapper<'_> {
         if self.0.label_comes_from_value() {
             self.0.value()
         } else {
-            self.0.label()
+            label(self.0)
         }
     }
 
@@ -588,7 +610,7 @@ impl NodeWrapper<'_> {
 
     fn document_attributes(&self) -> HashMap<&'static str, String> {
         let mut attributes = HashMap::new();
-        if let Some(title) = self.0.label() {
+        if let Some(title) = label(self.0) {
             attributes.insert("Title", title);
         }
         if let Some(uri) = self.0.url() {
