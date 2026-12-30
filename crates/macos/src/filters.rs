@@ -85,7 +85,7 @@ mod tests {
     use accesskit::{Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate};
     use accesskit_consumer::{NodeRef, Tree};
 
-    use super::{controls, label, labelled_by};
+    use super::{controls, items, label, labelled_by, selection_container};
 
     fn ids(ids: &[u64]) -> Vec<NodeId> {
         ids.iter().copied().map(NodeId).collect()
@@ -153,5 +153,29 @@ mod tests {
         assert_eq!(label(&find(&tree, 4)), None);
         assert_eq!(label(&find(&tree, 5)).as_deref(), Some("inside"));
         assert_eq!(locals(labelled_by(&find(&tree, 5))), [6]);
+    }
+
+    #[test]
+    fn the_rows_of_a_grid_are_its_items() {
+        // A toolbar with a grid of a row group and a plain table.
+        let tree = tree(vec![
+            (0, node(Role::Window, &[1])),
+            (1, node(Role::Toolbar, &[2, 3])),
+            (2, node(Role::Grid, &[4, 5])),
+            (3, node(Role::Table, &[6])),
+            (4, node(Role::RowGroup, &[7])),
+            (5, node(Role::Row, &[])),
+            (6, node(Role::Row, &[])),
+            (7, node(Role::Row, &[])),
+        ]);
+        let container = |id| {
+            let node = find(&tree, id);
+            selection_container(&node).map(|node| node.locate().0.0)
+        };
+        assert_eq!(locals(items(&find(&tree, 2))), [7, 5]);
+        assert_eq!(container(7), Some(2));
+        assert_eq!(container(5), Some(2));
+        assert_eq!(container(6), None);
+        assert_eq!(locals(items(&find(&tree, 1))), [0; 0]);
     }
 }
