@@ -372,6 +372,9 @@ impl NodeWrapper<'_> {
         if state.is_modal() {
             atspi_state.insert(State::Modal);
         }
+        if self.has_silent_name() {
+            atspi_state.insert(State::Transient);
+        }
         if let Some(selected) = state.is_selected() {
             if !state.is_disabled() {
                 atspi_state.insert(State::Selectable);
@@ -677,14 +680,28 @@ impl NodeWrapper<'_> {
         }
     }
 
+    /// Whether the name is made from what the node contains, which can change while the user only
+    /// looks at it. If the change is not told, clients must not keep the name either, so such a
+    /// node is [`State::Transient`].
+    fn has_silent_name(&self) -> bool {
+        matches!(
+            self.0.role(),
+            Role::Row | Role::Cell | Role::GridCell | Role::TreeItem | Role::ListBoxOption
+        )
+    }
+
     fn notify_property_changes(&self, adapter: &Adapter, old: &NodeWrapper<'_>) {
         let name = self.name();
         if name != old.name() {
             let name = name.unwrap_or_default();
-            adapter.emit_object_event(
-                self.id(),
-                ObjectEvent::PropertyChanged(Property::Name(name.clone())),
-            );
+            // Orca speaks every change of the name of what has the focus, so an item that shows
+            // the progress of something would never be silent (AccessKit #934).
+            if !(self.has_silent_name() && self.0.is_focused() && old.0.is_focused()) {
+                adapter.emit_object_event(
+                    self.id(),
+                    ObjectEvent::PropertyChanged(Property::Name(name.clone())),
+                );
+            }
 
             let live = self.live();
             if live != Politeness::None {

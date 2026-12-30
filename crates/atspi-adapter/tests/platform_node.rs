@@ -32,6 +32,8 @@ struct Log {
     /// The nodes that the events in `children` are about.
     parents: Arc<Mutex<Vec<u64>>>,
     parent_changes: Arc<Mutex<Vec<String>>>,
+    name_changes: Arc<Mutex<Vec<(u64, String)>>>,
+    announcements: Arc<Mutex<Vec<String>>>,
     attribute_changes: Arc<Mutex<Vec<u64>>>,
     value_changes: Arc<Mutex<Vec<u64>>>,
     text_changes: Arc<Mutex<Vec<TextChange>>>,
@@ -73,9 +75,16 @@ impl AdapterCallback for Log {
             if let ObjectEvent::SelectionChanged = event {
                 self.selection_changes.lock().unwrap().push(local(target));
             }
+            if let ObjectEvent::PropertyChanged(Property::Name(name)) = &event {
+                let change = (local(target), name.clone());
+                self.name_changes.lock().unwrap().push(change);
+            }
             if let ObjectEvent::PropertyChanged(Property::Parent(NodeIdOrRoot::Node(parent))) = event {
                 let change = format!("{} in {}", local(target), local(parent));
                 self.parent_changes.lock().unwrap().push(change);
+            }
+            if let ObjectEvent::Announcement(text, _) = &event {
+                self.announcements.lock().unwrap().push(text.clone());
             }
             if let ObjectEvent::PropertyChanged(Property::Value(_)) = event {
                 self.value_changes.lock().unwrap().push(local(target));
@@ -1926,6 +1935,40 @@ fn a_splitter_that_can_be_moved_is_a_split_pane() {
     assert_eq!(role(&splitter), AtspiRole::SplitPane);
     splitter.clear_numeric_value();
     assert_eq!(role(&splitter), AtspiRole::Separator);
+}
+
+/// Orca speaks every change of the name of what has the focus.
+#[test]
+fn the_name_of_a_focused_item_changes_silently() {
+    let nodes = |role, step: u32, live| {
+        let mut item = labelled(role, &format!("Download, {step} %"));
+        if live {
+            item.set_live(accesskit::Live::Polite);
+        }
+        let other = labelled(role, &format!("Upload, {step} %"));
+        vec![(0, node(Role::Window, &[1])), (1, node(Role::Group, &[2, 3])), (2, item), (3, other)]
+    };
+    for role in [Role::ListBoxOption, Role::TreeItem, Role::Row, Role::Cell, Role::GridCell, Role::Button] {
+        let (mut adapter, log) = adapter(nodes(role, 0, false));
+        let mut changes = |focus, step, live| {
+            log.name_changes.lock().unwrap().clear();
+            adapter.update(TreeUpdate { focus: NodeId(focus), ..update(nodes(role, step, live), None) });
+            let changes = log.name_changes.lock().unwrap().iter().map(|(id, _)| *id).collect::<Vec<_>>();
+            let mut changes = changes;
+            changes.sort_unstable();
+            changes
+        };
+        let silent = role != Role::Button;
+        // The focus comes to it together with the name.
+        assert_eq!(changes(2, 1, false), [2, 3], "{role:?}");
+        assert_eq!(changes(2, 2, false), if silent { vec![3] } else { vec![2, 3] }, "{role:?}");
+        // What is live is still announced.
+        assert_eq!(changes(2, 3, true), if silent { vec![3] } else { vec![2, 3] }, "{role:?}");
+        assert_eq!(changes(3, 4, false), [2, 3], "{role:?}");
+        assert_eq!(*log.announcements.lock().unwrap(), ["Download, 3 %"]);
+        // libatspi must not answer with the name it knows.
+        assert_eq!(find(&adapter, 2).state().contains(State::Transient), silent, "{role:?}");
+    }
 }
 
 /// Orca looks for the document of a browser window by this relation (AccessKit #778).
