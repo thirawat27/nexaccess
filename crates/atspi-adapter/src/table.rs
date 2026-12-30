@@ -17,7 +17,9 @@ use std::{
 };
 
 use crate::{
-    Error, PlatformNode, Result, filters::{Scope, filtered_parent, scoped_children}, multi_selection::selection_requests,
+    Error, PlatformNode, Result,
+    filters::{Scope, filtered_parent, scoped_children},
+    multi_selection::selection_requests,
 };
 
 /// No real cell spans more columns; keeps a bad value from filling the memory.

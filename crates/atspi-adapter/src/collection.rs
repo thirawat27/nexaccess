@@ -117,7 +117,11 @@ fn descend<'a>(node: &NodeRef<'a>, visit: &mut Visit<'_, 'a>) -> ControlFlow<()>
     descend_in(node, Rc::new(Scope::of(node)), visit)
 }
 
-fn descend_in<'a>(node: &NodeRef<'a>, scope: Rc<Scope>, visit: &mut Visit<'_, 'a>) -> ControlFlow<()> {
+fn descend_in<'a>(
+    node: &NodeRef<'a>,
+    scope: Rc<Scope>,
+    visit: &mut Visit<'_, 'a>,
+) -> ControlFlow<()> {
     for (child, scope) in scoped_children(node, scope, false) {
         visit(&child)?;
         if has_children(&child) {

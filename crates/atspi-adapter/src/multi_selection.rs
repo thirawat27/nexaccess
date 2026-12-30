@@ -8,7 +8,12 @@
 use accesskit::{Action, ActionRequest};
 use accesskit_consumer::NodeRef;
 
-use crate::{Error, PlatformNode, Result, filters::{items, selection_container, supports_action}, node::action_request, table::is_table};
+use crate::{
+    Error, PlatformNode, Result,
+    filters::{items, selection_container, supports_action},
+    node::action_request,
+    table::is_table,
+};
 
 /// What to send so that all of `candidates` are selected, or none. Empty if they are already.
 ///

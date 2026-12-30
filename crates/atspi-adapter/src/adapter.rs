@@ -14,7 +14,7 @@ use crate::{
     AdapterCallback, CacheEvent, DocumentEvent, Event, ObjectEvent, WindowEvent,
     context::{ActionHandlerNoMut, ActionHandlerWrapper, AppContext, Context},
     filters::{
-        Place, Scope, Scopes, node_filter, has_children, scoped_children, selection_container,
+        Place, Scope, Scopes, has_children, node_filter, scoped_children, selection_container,
     },
     ids::IdSet,
     node::{NodeIdOrRoot, NodeWrapper, PlatformNode, PlatformRoot},
