@@ -284,7 +284,7 @@ dependencies = [
 
 [[package]]
 name = "nexaccess-atspi"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "nexaccess-atspi-common",
  "nexaccess-atspi-proxies",
