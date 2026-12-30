@@ -27,5 +27,8 @@ Not affiliated with or endorsed by the AccessKit project.
 - VoiceOver doesn't say "invalid data" for an invalid text field outside web content.
 - Pressing an expandable button doesn't announce the new state at once.
 - VoiceOver doesn't say the number of rows and columns of a table.
+- A polite announcement of a live region is dropped if VoiceOver is speaking; `Live::Assertive`
+  interrupts instead (from upstream,
+  [AccessKit#852](https://github.com/AccessKit/accesskit/issues/852)).
 - The selected state of ListBox items is not reported (from upstream,
   [AccessKit#520](https://github.com/AccessKit/accesskit/issues/520)).
