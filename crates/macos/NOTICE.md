@@ -62,8 +62,10 @@ modified for nexaccess-macos. In summary:
   `respondsToSelector:` for text and for setting the value.
 - `src/event.rs`: notifications when a node expands or collapses (`AXExpandedChanged`, and
   `AXRowExpanded`, `AXRowCollapsed` and `AXRowCountChanged` for outline rows), one
-  `AXLayoutChanged` for an update that adds nodes, and announcements when the value of a live region
-  changes. No change of value for a tab or radio button that was turned off. `src/adapter.rs`: the
+  `AXLayoutChanged` for an update that adds or moves nodes (moves after AccessKit pull request 826),
+  and announcements when the value of a live region changes. No change of value for a tab or radio
+  button that was turned off, nor of the selected rows of a new container. `src/adapter.rs` and
+  `src/subclass.rs`: `scroll_settled_event`, from the same pull request. `src/adapter.rs`: the
   same notification when the first tree replaces the placeholder, and the focus of windows that
   aren't the active one.
 - `src/filters.rs`: relations without the nodes that are not in the tree, where `accesskit_consumer`
@@ -72,6 +74,7 @@ modified for nexaccess-macos. In summary:
 - `src/subclass.rs`: the native subviews of the view, after the AccessKit nodes and in hit tests.
 - `src/util.rs`, `src/adapter.rs`: a view without a window has no place on the screen, where
   upstream panics; line numbers and the character at a position with text runs without text.
+- `src/util.rs`, `src/node.rs`: `AXKeyShortcutsValue`, with the names that WebKit gives the keys.
 - `src/context.rs`: `Context::platform_nodes`, a helper, and the column objects of tables.
 - `src/lib.rs`: the `column`, `table`, `outline`, `rotor` and `search` modules, and the crate is empty
   on systems other than macOS, where upstream doesn't build; its dependencies are macOS-only
