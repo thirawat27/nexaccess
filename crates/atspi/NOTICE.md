@@ -123,6 +123,9 @@ All packages
 - A node in `labelled_by` that is not in the tree is left out, where `accesskit_consumer` 0.39 panics.
   Hit tests stop at nodes that clip their children, the rows of a grid are items that can be
   selected, and of several changed selections the one with the focus is told first.
+- Children that are hidden, shown or scrolled, also in plain containers, are told in `adapter.rs`
+  (after AccessKit pull request 568); no change of the selection of a new container, nor of the name
+  of a focused item; splitters that can be moved; and the relation of a window to its documents.
 
 `nexaccess-unix`
 - New files `collection.rs`, `table.rs` and `table_cell.rs` under `src/atspi/interfaces`: the
