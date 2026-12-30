@@ -169,6 +169,8 @@ fn layout_changed_target(state: &TreeState) -> Option<FullNodeId> {
 
 #[derive(Default)]
 pub(crate) struct EventGenerator {
+    /// These come before `events`, the last one first.
+    first_events: Vec<QueuedEvent>,
     events: Vec<QueuedEvent>,
     text_changed: HashSet<FullNodeId>,
     selected_rows_changed: HashSet<FullNodeId>,
@@ -178,19 +180,21 @@ pub(crate) struct EventGenerator {
 
 impl EventGenerator {
     pub(crate) fn into_events(mut self) -> Vec<QueuedEvent> {
+        let mut events: Vec<_> = self.first_events.into_iter().rev().collect();
+        events.append(&mut self.events);
         // What has just been added has a selection, but no other one than before (AccessKit #667).
         let selected_rows_changed = unsafe { NSAccessibilitySelectedRowsChangedNotification };
-        self.events.retain(|event| {
+        events.retain(|event| {
             !matches!(event, QueuedEvent::Generic { node_id, notification }
                 if *notification == selected_rows_changed && self.added.contains(node_id))
         });
         if !self.added.is_empty() {
             // First, so that the new nodes are known when the focus moves to one of them.
-            self.events.insert(0, QueuedEvent::LayoutChanged);
+            events.insert(0, QueuedEvent::LayoutChanged);
         } else if self.nodes_moved {
-            self.events.push(QueuedEvent::LayoutChanged);
+            events.push(QueuedEvent::LayoutChanged);
         }
-        self.events
+        events
     }
 
     fn remove_subtree(&mut self, node: &NodeRef) {
@@ -217,13 +221,10 @@ impl EventGenerator {
         // Text change events must come before selection change
         // events. It doesn't matter if text change events come
         // before other events.
-        self.events.insert(
-            0,
-            QueuedEvent::Generic {
-                node_id: id,
-                notification: unsafe { NSAccessibilityValueChangedNotification },
-            },
-        );
+        self.first_events.push(QueuedEvent::Generic {
+            node_id: id,
+            notification: unsafe { NSAccessibilityValueChangedNotification },
+        });
         self.text_changed.insert(id);
     }
 
@@ -331,13 +332,10 @@ impl TreeChangeHandler for EventGenerator {
                 // in order for VoiceOver to announce it. Otherwise, if we raise
                 // toggled value changed events for other nodes after this one, VoiceOver
                 // will announce them instead.
-                self.events.insert(
-                    0,
-                    QueuedEvent::Generic {
-                        node_id,
-                        notification: unsafe { NSAccessibilityValueChangedNotification },
-                    },
-                );
+                self.first_events.push(QueuedEvent::Generic {
+                    node_id,
+                    notification: unsafe { NSAccessibilityValueChangedNotification },
+                });
             } else {
                 self.events.push(QueuedEvent::Generic {
                     node_id,
