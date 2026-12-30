@@ -29,7 +29,10 @@ use crate::{
     Action as AtspiAction, DocumentEvent, Error, ObjectEvent, Property, Rect as AtspiRect, Result,
     adapter::Adapter,
     context::{AppContext, Context},
-    filters::{filter, filtered_children, filtered_parent, node_filter, siblings_filter, supports_action},
+    filters::{
+        filter, filtered_children, filtered_parent, node_at_point, node_filter, siblings_filter,
+        supports_action,
+    },
     node_actions, node_attributes,
     relations::relations,
     table::{is_cell, is_table},
@@ -1269,7 +1272,7 @@ impl PlatformNode {
                 coord_type,
             );
             let point = node.transform().inverse() * point;
-            Ok(node.node_at_point(point, &filter).map(|node| node.id()))
+            Ok(node_at_point(&node, point).map(|node| node.id()))
         })
     }
 

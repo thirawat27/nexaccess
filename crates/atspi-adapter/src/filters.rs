@@ -5,7 +5,7 @@
 
 pub(crate) use accesskit_consumer::common_filter as filter;
 
-use accesskit::Role;
+use accesskit::{Point, Role};
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef};
 
 /// What the children of one node share for [`filter`]: whether the node is hidden or left out
@@ -130,6 +130,27 @@ pub(crate) fn node_filter(node: &NodeRef<'_>) -> FilterResult {
 pub(crate) fn supports_action(node: &NodeRef<'_>, action: accesskit::Action) -> bool {
     node.data().supports_action(action)
         || filtered_parent(node).is_some_and(|parent| parent.data().child_supports_action(action))
+}
+
+/// The same as `node.node_at_point(point, &filter)`, except that a node that clips its children
+/// has none of them outside of its bounds (AccessKit #848).
+pub(crate) fn node_at_point<'a>(node: &NodeRef<'a>, point: Point) -> Option<NodeRef<'a>> {
+    let result = filter(node);
+    if result == FilterResult::ExcludeSubtree {
+        return None;
+    }
+    let bounds = node.raw_bounds();
+    let is_inside = bounds.is_some_and(|bounds| bounds.contains(point));
+    if bounds.is_none() || is_inside || !node.clips_children() {
+        let found = node
+            .children()
+            .rev()
+            .find_map(|child| node_at_point(&child, child.direct_transform().inverse() * point));
+        if found.is_some() {
+            return found;
+        }
+    }
+    (is_inside && result == FilterResult::Include).then_some(*node)
 }
 
 /// Whether the filter keeps a node, apart from what its ancestors decide.
