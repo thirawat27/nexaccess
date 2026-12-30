@@ -13,7 +13,7 @@
 use crate::{
     AdapterCallback, CacheEvent, DocumentEvent, Event, ObjectEvent, WindowEvent,
     context::{ActionHandlerNoMut, ActionHandlerWrapper, AppContext, Context},
-    filters::{Scope, filter, filtered_parent, node_filter, scoped_children},
+    filters::{Scope, filtered_parent, node_filter, scoped_children, selection_container},
     node::{NodeIdOrRoot, NodeWrapper, PlatformNode, PlatformRoot},
     text_attributes::{changed_children_differ_from_neighbors, supports_text, text_attributes_differ},
     util::WindowBounds,
@@ -296,10 +296,7 @@ impl<'a> AdapterChangeHandler<'a> {
     }
 
     fn enqueue_selection_changed_if_needed(&mut self, node: &NodeRef) {
-        if !node.is_item_like() {
-            return;
-        }
-        if let Some(node) = node.selection_container(&filter) {
+        if let Some(node) = selection_container(node) {
             self.enqueue_selection_changed_if_needed_parent(node);
         }
     }

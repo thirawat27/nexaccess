@@ -30,8 +30,8 @@ use crate::{
     adapter::Adapter,
     context::{AppContext, Context},
     filters::{
-        filter, filtered_children, filtered_parent, node_at_point, node_filter, siblings_filter,
-        supports_action,
+        filter, filtered_children, filtered_parent, is_item, items, node_at_point, node_filter,
+        siblings_filter, supports_action,
     },
     node_actions, node_attributes,
     relations::relations,
@@ -431,8 +431,7 @@ impl NodeWrapper<'_> {
     fn size_of_set(&self) -> Option<String> {
         // In a tree without groups every level is a set of its own, so the items say how large it
         // is. On any other node this is about what is in it.
-        let is_item = self.0.is_item_like() || self.0.role() == Role::Row;
-        is_item
+        is_item(self.0)
             .then(|| self.0.size_of_set())
             .flatten()
             .or_else(|| self.0.size_of_set_from_container(&filter))
@@ -1403,7 +1402,7 @@ impl PlatformNode {
 
     pub fn n_selected_children(&self) -> Result<i32> {
         self.resolve_for_selection(|node| {
-            node.items(filter)
+            items(&node)
                 .filter(|item| item.is_selected() == Some(true))
                 .count()
                 .try_into()
@@ -1413,8 +1412,7 @@ impl PlatformNode {
 
     pub fn selected_child(&self, selected_child_index: usize) -> Result<Option<FullNodeId>> {
         self.resolve_for_selection(|node| {
-            Ok(node
-                .items(filter)
+            Ok(items(&node)
                 .filter(|item| item.is_selected() == Some(true))
                 .nth(selected_child_index)
                 .map(|node| node.id()))
@@ -1447,8 +1445,7 @@ impl PlatformNode {
 
     pub fn deselect_selected_child(&self, selected_child_index: usize) -> Result<bool> {
         self.resolve_for_selection_with_context(|node, tree, context| {
-            if let Some(child) = node
-                .items(filter)
+            if let Some(child) = items(&node)
                 .filter(|c| c.is_selected() == Some(true))
                 .nth(selected_child_index)
             {
@@ -1474,7 +1471,7 @@ impl PlatformNode {
     pub fn is_child_selected(&self, child_index: usize) -> Result<bool> {
         self.resolve_for_selection_with_context(|node, tree, context| {
             nth_child(&node, tree, context, child_index)
-                .map(|child| child.is_item_like() && child.is_selected() == Some(true))
+                .map(|child| is_item(&child) && child.is_selected() == Some(true))
                 .ok_or(Error::Defunct)
         })
     }

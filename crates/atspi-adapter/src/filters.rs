@@ -8,6 +8,8 @@ pub(crate) use accesskit_consumer::common_filter as filter;
 use accesskit::{Point, Role};
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef};
 
+use crate::table::is_table;
+
 /// What the children of one node share for [`filter`]: whether the node is hidden or left out
 /// with what is in it, where the focus is, and whether an ancestor clips them. [`filter`] walks
 /// up through every ancestor for each node, several times over, so a long list in a deep tree
@@ -130,6 +132,39 @@ pub(crate) fn node_filter(node: &NodeRef<'_>) -> FilterResult {
 pub(crate) fn supports_action(node: &NodeRef<'_>, action: accesskit::Action) -> bool {
     node.data().supports_action(action)
         || filtered_parent(node).is_some_and(|parent| parent.data().child_supports_action(action))
+}
+
+/// Whether a node is one of several things to choose from. The rows of a table are too, which
+/// `is_item_like` leaves out (AccessKit #932).
+pub(crate) fn is_item(node: &NodeRef<'_>) -> bool {
+    node.is_item_like() || node.role() == Role::Row
+}
+
+/// The same as `node.items(filter)`, with the rows if `node` is a table.
+pub(crate) fn items<'a>(node: &NodeRef<'a>) -> impl Iterator<Item = NodeRef<'a>> + use<'a> {
+    let has_rows = is_table(node);
+    node.filtered_children(move |child| match filter(child) {
+        FilterResult::Include if child.is_item_like() => FilterResult::Include,
+        FilterResult::Include if has_rows && child.role() == Role::Row => FilterResult::Include,
+        FilterResult::Include => FilterResult::ExcludeNode,
+        result => result,
+    })
+}
+
+/// The container that `node` can be selected in, if it is an item of one.
+pub(crate) fn selection_container<'a>(node: &NodeRef<'a>) -> Option<NodeRef<'a>> {
+    if node.is_item_like() {
+        node.selection_container(&filter)
+    } else if node.role() == Role::Row {
+        // A plain table can be inside of another container, but its rows are not items of that.
+        node.filtered_parent(&|parent| match filter(parent) {
+            FilterResult::Include if !is_table(parent) => FilterResult::ExcludeNode,
+            result => result,
+        })
+        .filter(NodeRef::is_container_with_selectable_children)
+    } else {
+        None
+    }
 }
 
 /// The same as `node.node_at_point(point, &filter)`, except that a node that clips its children
