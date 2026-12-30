@@ -9,6 +9,8 @@ use accesskit::{Color, Node, Role, TextAlign, TextDecorationStyle};
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef};
 use std::collections::HashMap;
 
+use crate::text_index::text_runs;
+
 trait AttributeValue {
     fn to_attribute_string(&self) -> String;
 }
@@ -78,7 +80,7 @@ impl AttributeValue for Underline {
 }
 
 #[derive(PartialEq)]
-enum Invalid {
+pub(crate) enum Invalid {
     Spelling,
     Grammar,
 }
@@ -120,7 +122,7 @@ fn inherited_flag(node: &NodeRef, flag: fn(&Node) -> bool) -> bool {
     false
 }
 
-fn invalid(node: &NodeRef) -> Option<Invalid> {
+pub(crate) fn invalid(node: &NodeRef) -> Option<Invalid> {
     if inherited_flag(node, Node::is_spelling_error) {
         Some(Invalid::Spelling)
     } else if inherited_flag(node, Node::is_grammar_error) {
@@ -192,9 +194,12 @@ fn text_runs_of(root_id: FullNodeId) -> impl Fn(&NodeRef) -> FilterResult {
 /// Whether `node` has the Text interface. Unlike `NodeRef::supports_text_ranges`, this includes
 /// headings with text runs: Orca takes the words of a heading from there.
 pub(crate) fn supports_text(node: &NodeRef) -> bool {
-    node.supports_text_ranges()
-        || (matches!(node.role(), Role::Heading | Role::DocSubtitle)
-            && node.filtered_children(text_runs_of(node.id())).next().is_some())
+    (node.is_text_input()
+        || matches!(
+            node.role(),
+            Role::Label | Role::Document | Role::Terminal | Role::Heading | Role::DocSubtitle
+        ))
+        && text_runs(node).next().is_some()
 }
 
 /// The part of `start..end`, offsets in the text of `root`, around `run` where the spelling and

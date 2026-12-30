@@ -28,6 +28,7 @@ mod relations;
 pub mod simplified;
 mod table;
 mod text_attributes;
+mod text_index;
 mod util;
 
 pub use accesskit_consumer::FullNodeId;

@@ -19,6 +19,7 @@ use crate::{
     paragraphs::Paragraphs,
     relations::{ReverseRelations, find_reverse_relations},
     table::TableModel,
+    text_index::TextIndex,
 };
 
 /// The children of a node that are on the bus, in order. A screen reader asks for them one at a
@@ -56,6 +57,7 @@ pub(crate) struct Derived {
     links: IdMap<Arc<Links>>,
     children: IdMap<Arc<Children>>,
     paragraphs: IdMap<Arc<Paragraphs>>,
+    texts: IdMap<Option<Arc<TextIndex>>>,
     scopes: Scopes,
     /// Kept by updates that change no relation, because a screen reader asks for the relations
     /// of the focus after nearly every update, and finding them takes a walk over the tree.
@@ -86,6 +88,16 @@ impl Context {
     /// The same as [`Place::of`].
     pub(crate) fn place<'a>(&self, node: &NodeRef<'a>) -> Place<'a> {
         self.derived.lock().unwrap().scopes.place(node)
+    }
+
+    /// `None` if accesskit_consumer has to be asked about the text.
+    pub(crate) fn text_index(&self, text: &NodeRef<'_>) -> Option<Arc<TextIndex>> {
+        let mut derived = self.derived.lock().unwrap();
+        derived
+            .texts
+            .entry(text.id())
+            .or_insert_with(|| TextIndex::new(text).map(Arc::new))
+            .clone()
     }
 
     pub(crate) fn links(&self, text: &NodeRef<'_>, find: impl FnOnce() -> Links) -> Arc<Links> {

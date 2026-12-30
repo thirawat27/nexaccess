@@ -14,7 +14,7 @@ use accesskit::{
     Action, ActionData, ActionRequest, Affine, Live, NodeId, Orientation, Point, Rect, Role,
     Toggled, TreeId,
 };
-use accesskit_consumer::{FilterResult, FullNodeId, NodeRef, Tree, TreeState};
+use accesskit_consumer::{FilterResult, FullNodeId, NodeRef, TextPosition, Tree, TreeState};
 use atspi_common::{
     CoordType, Granularity, Interface, InterfaceSet, Layer, Politeness, RelationType,
     Role as AtspiRole, ScrollType, State, StateSet,
@@ -828,6 +828,13 @@ fn place_among_siblings(node: &NodeRef<'_>, parent: &NodeRef<'_>, context: &Cont
         .unwrap_or_else(|| node.preceding_filtered_siblings(siblings_filter(node)).count())
 }
 
+/// The same as `position.to_global_usv_index()`, for a position in the text of `node`.
+fn offset_in(node: &NodeRef<'_>, position: &TextPosition<'_>, context: &Context) -> usize {
+    context
+        .text_index(node)
+        .map_or_else(|| position.to_global_usv_index(), |index| index.offset_of(position))
+}
+
 pub(crate) fn action_request(
     node: &NodeRef<'_>,
     action: Action,
@@ -1526,20 +1533,22 @@ impl PlatformNode {
     }
 
     pub fn character_count(&self) -> Result<i32> {
-        self.resolve_for_text(|node| {
-            node.document_range()
-                .end()
-                .to_global_usv_index()
+        self.resolve_for_text_with_context(|node, _, context| {
+            context
+                .text_index(&node)
+                .map_or_else(
+                    || node.document_range().end().to_global_usv_index(),
+                    |index| index.length(),
+                )
                 .try_into()
                 .map_err(|_| Error::TooManyCharacters)
         })
     }
 
     pub fn caret_offset(&self) -> Result<i32> {
-        self.resolve_for_text(|node| {
+        self.resolve_for_text_with_context(|node, _, context| {
             node.text_selection_focus().map_or(Ok(-1), |focus| {
-                focus
-                    .to_global_usv_index()
+                offset_in(&node, &focus, context)
                     .try_into()
                     .map_err(|_| Error::TooManyCharacters)
             })
@@ -1570,6 +1579,13 @@ impl PlatformNode {
                 let to_i32 = |index: usize| index.try_into().map_err(|_| Error::TooManyCharacters);
                 return Ok((text.to_owned(), to_i32(range.start)?, to_i32(range.end)?));
             }
+            if let Some((text, start, end)) = context
+                .text_index(&node)
+                .and_then(|index| index.string_at(node.tree_state, offset, granularity))
+            {
+                let to_i32 = |index: usize| index.try_into().map_err(|_| Error::TooManyCharacters);
+                return Ok((text, to_i32(start)?, to_i32(end)?));
+            }
             let range = text_range_from_offset(&node, offset, granularity)?;
             let text = range.text();
             let start = range
@@ -1588,7 +1604,12 @@ impl PlatformNode {
     }
 
     pub fn text(&self, start_offset: i32, end_offset: i32) -> Result<String> {
-        self.resolve_for_text(|node| {
+        self.resolve_for_text_with_context(|node, _, context| {
+            if let Some(index) = context.text_index(&node) {
+                return index
+                    .text(node.tree_state, start_offset, end_offset)
+                    .ok_or(Error::IndexOutOfRange);
+            }
             let range = text_range_from_offsets(&node, start_offset, end_offset)
                 .ok_or(Error::IndexOutOfRange)?;
             Ok(range.text())
@@ -1613,7 +1634,11 @@ impl PlatformNode {
     }
 
     pub fn text_attribute_value(&self, offset: i32, attribute_name: &str) -> Result<String> {
-        self.resolve_for_text(|node| {
+        self.resolve_for_text_with_context(|node, _, context| {
+            if let Some(index) = context.text_index(&node) {
+                let run = index.run_at(node.tree_state, offset).ok_or(Error::IndexOutOfRange)?;
+                return Ok(text_attribute(&run, attribute_name).unwrap_or_default());
+            }
             let pos = text_position_from_offset(&node, offset).ok_or(Error::IndexOutOfRange)?;
             Ok(text_attribute(pos.inner_node(), attribute_name).unwrap_or_default())
         })
@@ -1656,8 +1681,7 @@ impl PlatformNode {
                 coord_type,
             );
             let point = node.transform().inverse() * point;
-            node.text_position_at_point(point)
-                .to_global_usv_index()
+            offset_in(&node, &node.text_position_at_point(point), context)
                 .try_into()
                 .map_err(|_| Error::TooManyCharacters)
         })
@@ -1677,18 +1701,14 @@ impl PlatformNode {
             return Ok((-1, -1));
         }
 
-        self.resolve_for_text(|node| {
+        self.resolve_for_text_with_context(|node, _, context| {
             node.text_selection()
                 .filter(|range| !range.is_degenerate())
                 .map_or(Ok((-1, -1)), |range| {
-                    let start = range
-                        .start()
-                        .to_global_usv_index()
+                    let start = offset_in(&node, &range.start(), context)
                         .try_into()
                         .map_err(|_| Error::TooManyCharacters)?;
-                    let end = range
-                        .end()
-                        .to_global_usv_index()
+                    let end = offset_in(&node, &range.end(), context)
                         .try_into()
                         .map_err(|_| Error::TooManyCharacters)?;
 
@@ -1778,7 +1798,16 @@ impl PlatformNode {
         offset: i32,
         include_defaults: bool,
     ) -> Result<(HashMap<&'static str, String>, i32, i32)> {
-        self.resolve_for_text(|node| {
+        self.resolve_for_text_with_context(|node, _, context| {
+            if let Some(index) = context.text_index(&node) {
+                let (run, start, end) =
+                    index.format_at(node.tree_state, offset).ok_or(Error::IndexOutOfRange)?;
+                return Ok((
+                    text_attributes(&run, (!include_defaults).then_some(&node)),
+                    start.try_into().map_err(|_| Error::TooManyCharacters)?,
+                    end.try_into().map_err(|_| Error::TooManyCharacters)?,
+                ));
+            }
             let pos = text_position_from_offset(&node, offset).ok_or(Error::IndexOutOfRange)?;
             let result = text_attributes(pos.inner_node(), (!include_defaults).then_some(&node));
             let start = if pos.is_format_start() {

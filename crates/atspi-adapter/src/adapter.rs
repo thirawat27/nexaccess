@@ -19,6 +19,7 @@ use crate::{
     ids::IdSet,
     node::{NodeIdOrRoot, NodeWrapper, PlatformNode, PlatformRoot},
     text_attributes::{changed_children_differ_from_neighbors, supports_text, text_attributes_differ},
+    text_index::offset_of,
     util::WindowBounds,
 };
 use accesskit::{ActionHandler, Role, TreeUpdate};
@@ -373,7 +374,7 @@ impl<'a> AdapterChangeHandler<'a> {
                         .emit_object_event(new_node.id(), ObjectEvent::TextSelectionChanged);
                 }
             if let Some(selection_focus) = new_node.text_selection_focus()
-                && let Ok(offset) = selection_focus.to_global_usv_index().try_into() {
+                && let Ok(offset) = offset_of(new_node, &selection_focus).try_into() {
                     self.adapter
                         .emit_object_event(new_node.id(), ObjectEvent::CaretMoved(offset));
                 }
@@ -403,7 +404,7 @@ impl<'a> AdapterChangeHandler<'a> {
             .map(|selection| selection.focus);
         if old_caret_position != new_caret_position
             && let Some(selection_focus) = new_node.text_selection_focus()
-                && let Ok(offset) = selection_focus.to_global_usv_index().try_into() {
+                && let Ok(offset) = offset_of(new_node, &selection_focus).try_into() {
                     self.adapter
                         .emit_object_event(new_node.id(), ObjectEvent::CaretMoved(offset));
                 }
