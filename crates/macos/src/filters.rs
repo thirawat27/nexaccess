@@ -3,10 +3,10 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 
-// Modified for nexaccess-macos: relations to nodes that are not in the tree, and the rows of
-// grids as items. See NOTICE.md.
+// Modified for nexaccess-macos: relations to nodes that are not in the tree, hit tests in nodes
+// that clip, and the rows of grids as items. See NOTICE.md.
 
-use accesskit::NodeId;
+use accesskit::{NodeId, Point};
 use accesskit_consumer::{FilterResult, NodeRef};
 
 pub(crate) use accesskit_consumer::common_filter as filter;
@@ -78,6 +78,27 @@ pub(crate) fn selection_container<'a>(node: &NodeRef<'a>) -> Option<NodeRef<'a>>
     } else {
         None
     }
+}
+
+/// The same as `node.node_at_point(point, &filter)`, except that a node that clips its children
+/// has none of them outside of its bounds (AccessKit #848).
+pub(crate) fn node_at_point<'a>(node: &NodeRef<'a>, point: Point) -> Option<NodeRef<'a>> {
+    let result = filter(node);
+    if result == FilterResult::ExcludeSubtree {
+        return None;
+    }
+    let bounds = node.raw_bounds();
+    let is_inside = bounds.is_some_and(|bounds| bounds.contains(point));
+    if bounds.is_none() || is_inside || !node.clips_children() {
+        let found = node
+            .children()
+            .rev()
+            .find_map(|child| node_at_point(&child, child.direct_transform().inverse() * point));
+        if found.is_some() {
+            return found;
+        }
+    }
+    (is_inside && result == FilterResult::Include).then_some(*node)
 }
 
 #[cfg(test)]

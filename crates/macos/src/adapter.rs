@@ -10,7 +10,7 @@
 use crate::{
     context::{ActionHandlerNoMut, ActionHandlerWrapper, Context},
     event::{EventGenerator, QueuedEvent, QueuedEvents, focus_event},
-    filters::filter,
+    filters::{filter, node_at_point},
     node::focus_in_view,
     util::*,
 };
@@ -303,7 +303,7 @@ impl Adapter {
         let Some(point) = from_ns_point(&view, &root, point) else {
             return null_mut();
         };
-        let node = root.node_at_point(point, &filter).unwrap_or(root);
+        let node = node_at_point(&root, point).unwrap_or(root);
         Retained::autorelease_return(context.get_or_create_platform_node(node.id())) as *mut _
     }
 }
