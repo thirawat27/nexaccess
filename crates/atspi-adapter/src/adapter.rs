@@ -411,9 +411,12 @@ impl<'a> AdapterChangeHandler<'a> {
     /// several containers whose selections change together, so the one with the focus goes first
     /// (AccessKit #936).
     fn emit_selection_changed(&mut self, focus: &[FullNodeId]) {
+        // A container that has just come has a selection, but no other one than before. Orca would
+        // speak it over what the user has chosen (AccessKit #667).
         let mut changed: Vec<_> = self
             .selection_changed
-            .difference(&self.removed_nodes)
+            .iter()
+            .filter(|id| !self.removed_nodes.contains(id) && !self.added_nodes.contains(id))
             .copied()
             .collect();
         changed.sort_by_key(|id| focus.iter().position(|node| node == id).unwrap_or(usize::MAX));

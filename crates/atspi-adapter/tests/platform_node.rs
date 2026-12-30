@@ -1877,3 +1877,37 @@ fn random_changes_are_told_in_full() {
         }
     }
 }
+
+/// Orca speaks the selection of every container that changes, and a container that has just come
+/// has not changed.
+#[test]
+fn a_new_container_does_not_change_its_selection() {
+    let tree = |selected: u64| {
+        let mut nodes = vec![(1, node(Role::Tree, &[10, 11]))];
+        nodes.extend([10, 11].map(|id| (id, item(Role::TreeItem, id == selected))));
+        nodes
+    };
+    let tabs = |selected: u64, hidden| {
+        let mut list = node(Role::TabList, &[20, 21]);
+        if hidden {
+            list.set_hidden();
+        }
+        let mut nodes = vec![(2, list)];
+        nodes.extend([20, 21].map(|id| (id, item(Role::Tab, id == selected))));
+        nodes
+    };
+    let window = |children: &[u64]| vec![(0, node(Role::Window, children))];
+    let (mut adapter, log) = adapter([window(&[1]), tree(10)].concat());
+    let mut changes = |nodes: Vec<Vec<(u64, Node)>>| {
+        log.selection_changes.lock().unwrap().clear();
+        adapter.update(update(nodes.concat(), None));
+        log.selection_changes.lock().unwrap().clone()
+    };
+    assert_eq!(changes(vec![window(&[1, 2]), tree(11), tabs(20, false)]), [1]);
+    assert_eq!(changes(vec![tabs(21, false)]), [2]);
+    assert_eq!(changes(vec![tabs(21, true)]), [0; 0]);
+    assert_eq!(changes(vec![tabs(21, false)]), [0; 0], "shown again");
+    // A new item that is selected does change it.
+    let more = vec![(2, node(Role::TabList, &[20, 21, 22])), (22, item(Role::Tab, true))];
+    assert_eq!(changes(vec![more]), [2]);
+}
