@@ -19,6 +19,8 @@ None of this has been tried with VoiceOver yet. To go back, use the tag `nexacce
   follow them (from AccessKit pull request 826).
 - No change of the selected rows is posted for a table or outline that has just been added or shown
   (AccessKit #667).
+- An item of a live region, for example of a log, is not announced again when it is scrolled back
+  into sight.
 
 ## 0.5.3 (2026-12-30)
 

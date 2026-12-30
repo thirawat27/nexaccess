@@ -28,6 +28,8 @@ the tag `nexaccess-unix-v0.3.13`.
   clips its children is on the bus. To find it, a scrolled list is compared with what it was: 2 ms
   for 1 000 items and 12 ms for 5 000, if all of them are in the tree.
 - What is in a plain container that is out of sight is not on the bus either.
+- An item of a live region, for example of a log, is not announced again when it is scrolled back
+  into sight.
 - No `SelectionChanged` is sent for a container that has just been added or shown. Orca takes only
   one of several at once, which could be the wrong one (AccessKit #667).
 
