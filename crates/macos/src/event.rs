@@ -4,10 +4,10 @@
 // the LICENSE-MIT file), at your option.
 
 // Modified for nexaccess-macos: notifications for expanding and collapsing and for
-// added nodes, announcements of values in live regions, and selected rows of grids.
-// See NOTICE.md.
+// added nodes, announcements of values in live regions, no change of value for the tab or
+// radio button that was left, and selected rows of grids. See NOTICE.md.
 
-use accesskit::{Live, Role};
+use accesskit::{Live, Role, Toggled};
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef, TreeChangeHandler, TreeState};
 use hashbrown::HashSet;
 use objc2::runtime::{AnyObject, ProtocolObject};
@@ -298,8 +298,14 @@ impl TreeChangeHandler for EventGenerator {
             });
         }
         let new_value = new_wrapper.value();
-        if old_wrapper.value() != new_value
-            || old_wrapper.value_description() != new_wrapper.value_description()
+        let value_changed = old_wrapper.value() != new_value;
+        // VoiceOver would announce the tab or radio button that was left instead of the one that
+        // was pressed (AccessKit #933).
+        let was_left = value_changed
+            && matches!(new_node.role(), Role::Tab | Role::RadioButton)
+            && new_value == Some(Value::Toggled(Toggled::False));
+        if !was_left
+            && (value_changed || old_wrapper.value_description() != new_wrapper.value_description())
         {
             if !new_node.is_focused() && new_value.is_some_and(|v| matches!(v, Value::Toggled(_))) {
                 // Toggled value changed event for the focused node must come last
