@@ -1570,3 +1570,27 @@ fn rows_of_a_table_are_not_selected_in_what_is_around_it() {
     assert!(log.selection_changes.lock().unwrap().is_empty());
     assert_eq!(find(&adapter, 3).n_selected_children().unwrap(), 0);
 }
+
+#[test]
+fn the_selection_that_has_the_focus_changes_first() {
+    // Lists 1 to 8, each with the items 10 * list + 1 and 10 * list + 2.
+    let lists = |selected: u64| {
+        let mut nodes = vec![(0, node(Role::Window, &[1, 2, 3, 4, 5, 6, 7, 8]))];
+        for list in 1..=8 {
+            let items = [10 * list + 1, 10 * list + 2];
+            nodes.push((list, node(Role::ListBox, &items)));
+            nodes.extend(items.map(|id| (id, item(Role::ListBoxOption, id % 10 == selected))));
+        }
+        nodes
+    };
+    let (mut adapter, log) = adapter(lists(1));
+    for (focus, selected) in [(5, 2), (52, 1), (3, 2), (81, 1)] {
+        log.selection_changes.lock().unwrap().clear();
+        adapter.update(TreeUpdate { focus: NodeId(focus), ..update(lists(selected), None) });
+        let mut changes = log.selection_changes.lock().unwrap().clone();
+        let list = if focus > 10 { focus / 10 } else { focus };
+        assert_eq!(changes[0], list, "{changes:?}");
+        changes.sort_unstable();
+        assert_eq!(changes, [1, 2, 3, 4, 5, 6, 7, 8]);
+    }
+}
