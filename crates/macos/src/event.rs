@@ -361,10 +361,13 @@ impl TreeChangeHandler for EventGenerator {
             });
         }
         if new_node.live() != Live::Off {
+            // Going back in a live log must not speak it again.
+            let was_scrolled_away =
+                old_filter_result == FilterResult::ExcludeSubtree && !old_node.is_hidden();
             let new_label = new_wrapper.label().filter(|label| {
                 Some(label) != old_wrapper.label().as_ref()
                     || new_node.live() != old_node.live()
-                    || old_filter_result != FilterResult::Include
+                    || (old_filter_result != FilterResult::Include && !was_scrolled_away)
             });
             let new_value = || {
                 new_node
@@ -404,7 +407,9 @@ impl TreeChangeHandler for EventGenerator {
 // These don't post anything, so they don't need the main thread.
 #[cfg(test)]
 mod tests {
-    use accesskit::{Affine, Node, NodeId, Rect, Role, Toggled, TreeId, TreeInfo, TreeUpdate};
+    use accesskit::{
+        Affine, Live, Node, NodeId, Rect, Role, Toggled, TreeId, TreeInfo, TreeUpdate,
+    };
     use accesskit_consumer::Tree;
     use objc2_app_kit::{
         NSAccessibilityNotificationName, NSAccessibilitySelectedRowsChangedNotification,
@@ -506,6 +511,35 @@ mod tests {
         });
         assert_eq!(layout_changes(&hidden), 0);
         assert_eq!(layout_changes(&moved(Role::Group, |_| {})), 0);
+    }
+
+    #[test]
+    fn what_is_scrolled_into_sight_is_not_announced() {
+        let log = |y: f64, hidden: bool| {
+            let mut update = choice(Role::Log, Role::ListItem, 0, |_, _| {});
+            update.nodes[1].1.set_live(Live::Polite);
+            update.nodes[1].1.set_clips_children();
+            update.nodes[1]
+                .1
+                .set_bounds(Rect::new(0.0, 0.0, 100.0, 10.0));
+            for (index, (_, node)) in update.nodes[2..].iter_mut().enumerate() {
+                let y = y + index as f64 * 500.0;
+                node.set_bounds(Rect::new(0.0, y, 100.0, y + 10.0));
+                node.set_label("Message");
+                if hidden {
+                    node.set_hidden();
+                }
+            }
+            update
+        };
+        let announced = |from, to| {
+            events(&mut Tree::new(from, true), to)
+                .iter()
+                .filter(|event| matches!(event, QueuedEvent::Announcement { .. }))
+                .count()
+        };
+        assert_eq!(announced(log(200.0, false), log(0.0, false)), 0);
+        assert_eq!(announced(log(0.0, true), log(0.0, false)), 2);
     }
 
     #[test]
