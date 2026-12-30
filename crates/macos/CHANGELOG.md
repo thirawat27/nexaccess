@@ -3,6 +3,23 @@
 All notable changes to nexaccess-macos are recorded here. The changelog of the upstream release it
 was forked from is kept as `crates/macos/CHANGELOG-upstream.md`.
 
+## 0.5.4 (unreleased)
+
+None of this has been tried with VoiceOver yet. To go back, use the tag `nexaccess-macos-v0.5.3`.
+
+### Added
+- `Adapter::scroll_settled_event` and `SubclassingAdapter::scroll_settled_event`, for the end of a
+  scroll gesture: VoiceOver moves its cursor to where the focused element is then (from AccessKit
+  pull request 826).
+- `AXKeyShortcutsValue` from `keyboard_shortcut`, with `Command` and `Option` for `Meta` and `Alt`, as
+  in WebKit (AccessKit #869).
+
+### Fixed
+- One `AXLayoutChanged` is posted for an update that moves or resizes elements, so that VoiceOver can
+  follow them (from AccessKit pull request 826).
+- No change of the selected rows is posted for a table or outline that has just been added or shown
+  (AccessKit #667).
+
 ## 0.5.3 (2026-12-30)
 
 None of this has been tried with VoiceOver yet. Nothing in the API is changed. To go back, use the
