@@ -6,7 +6,7 @@ use accesskit::{
     TextPosition, TextSelection, TreeId, TreeInfo, TreeUpdate,
 };
 use nexaccess_atspi_adapter::{
-    Adapter, AdapterCallback, AppContext, CellExtents, Event, FullNodeId, Granularity, Interface,
+    Adapter, AdapterCallback, AppContext, CellExtents, CoordType, Event, FullNodeId, Granularity, Interface,
     InterfaceSet,
     MatchRule, MatchType, NodeIdOrRoot, ObjectEvent, PlatformNode, Property, RelationType, Role as AtspiRole,
     State, TreeTraversalType, WindowBounds,
@@ -1469,4 +1469,44 @@ fn a_label_that_is_not_in_the_tree_is_left_out() {
     input.set_placeholder("changed");
     adapter.update(update(vec![(3, input)], None));
     assert_eq!(name(&adapter, 3), "name");
+}
+
+#[test]
+fn what_is_clipped_is_not_at_a_point() {
+    let at = |mut node: Node, y0: f64, y1: f64| {
+        node.set_bounds(Rect::new(0., y0, 200., y1));
+        node
+    };
+    let mut view = at(node(Role::ScrollView, &[3, 4]), 50., 300.);
+    view.set_clips_children();
+    let tree = |view: Node, y0, y1| {
+        vec![
+            (0, at(node(Role::Window, &[1, 2]), 0., 300.)),
+            (1, at(Node::new(Role::Button), 0., 50.)),
+            (2, view),
+            (3, at(node(Role::Group, &[5]), y0, y1)),
+            (4, at(Node::new(Role::Button), 90., 120.)),
+            (5, at(Node::new(Role::Button), y0, y1 + 100.)),
+        ]
+    };
+    let hit = |adapter: &Adapter, y| {
+        find(adapter, 0)
+            .accessible_at_point(100, y, CoordType::Window)
+            .unwrap()
+            .map(local)
+    };
+    // Scrolled out of sight, but kept on the bus because it is next to one in sight.
+    let (adapter, _) = self::adapter(tree(view.clone(), 10., 40.));
+    assert_eq!(hit(&adapter, 25), Some(1));
+    assert_eq!(hit(&adapter, 100), Some(4));
+    assert_eq!(hit(&adapter, 130), Some(5), "in sight, outside of its parent");
+    assert_eq!(hit(&adapter, 290), Some(2));
+    // Partly in sight.
+    let (adapter, _) = self::adapter(tree(view.clone(), 30., 80.));
+    assert_eq!(hit(&adapter, 40), Some(1));
+    assert_eq!(hit(&adapter, 60), Some(5));
+    // What sticks out of a node that doesn't clip can be hit.
+    view.clear_clips_children();
+    let (adapter, _) = self::adapter(tree(view, 30., 80.));
+    assert_eq!(hit(&adapter, 40), Some(5));
 }
