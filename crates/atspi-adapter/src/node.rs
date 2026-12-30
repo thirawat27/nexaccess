@@ -20,7 +20,7 @@ use atspi_common::{
     Role as AtspiRole, ScrollType, State, StateSet,
 };
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     hash::{Hash, Hasher},
     sync::{Arc, RwLock, RwLockReadGuard, Weak},
 };
@@ -106,10 +106,6 @@ impl NodeWrapper<'_> {
             role: self.role(),
             states: self.state(window_focused),
         }
-    }
-
-    fn filtered_child_ids(&self) -> impl Iterator<Item = FullNodeId> {
-        filtered_children(self.0).map(|child| child.id())
     }
 
     pub(crate) fn role(&self) -> AtspiRole {
@@ -657,8 +653,6 @@ impl NodeWrapper<'_> {
         self.notify_state_changes(adapter, old);
         self.notify_property_changes(adapter, old);
         self.notify_bounds_changes(window_bounds, adapter, old);
-        self.notify_children_changes(adapter, old);
-        self.notify_document_changes(adapter, old);
     }
 
     fn notify_state_changes(&self, adapter: &Adapter, old: &NodeWrapper<'_>) {
@@ -702,12 +696,7 @@ impl NodeWrapper<'_> {
         }
         let parent_id = self.parent_id();
         if parent_id != old.parent_id() {
-            let parent = filtered_parent(self.0)
-                .map_or(NodeIdOrRoot::Root, |node| NodeIdOrRoot::Node(node.id()));
-            adapter.emit_object_event(
-                self.id(),
-                ObjectEvent::PropertyChanged(Property::Parent(parent)),
-            );
+            self.emit_parent_changed(adapter);
         }
         let role = self.role();
         if role != old.role() {
@@ -733,6 +722,15 @@ impl NodeWrapper<'_> {
         }
     }
 
+    pub(crate) fn emit_parent_changed(&self, adapter: &Adapter) {
+        let parent = filtered_parent(self.0)
+            .map_or(NodeIdOrRoot::Root, |node| NodeIdOrRoot::Node(node.id()));
+        adapter.emit_object_event(
+            self.id(),
+            ObjectEvent::PropertyChanged(Property::Parent(parent)),
+        );
+    }
+
     fn notify_bounds_changes(
         &self,
         window_bounds: &WindowBounds,
@@ -746,46 +744,9 @@ impl NodeWrapper<'_> {
         }
     }
 
-    fn notify_document_changes(&self, adapter: &Adapter, old: &NodeWrapper<'_>) {
+    pub(crate) fn notify_document_changes(&self, adapter: &Adapter, old: &NodeWrapper<'_>) {
         if self.supports_document() && old.0.is_busy() && !self.0.is_busy() {
             adapter.emit_document_event(self.id(), DocumentEvent::LoadComplete);
-        }
-    }
-
-    fn notify_children_changes(&self, adapter: &Adapter, old: &NodeWrapper<'_>) {
-        let old_filtered_children = old.filtered_child_ids().collect::<Vec<FullNodeId>>();
-        let new_filtered_children = self.filtered_child_ids().collect::<Vec<FullNodeId>>();
-        if old_filtered_children == new_filtered_children {
-            return;
-        }
-        // A node is the child of one parent once, so what the lists share at either end is in
-        // both and needs no set; only what lies between them can have come or gone.
-        let prefix = old_filtered_children
-            .iter()
-            .zip(&new_filtered_children)
-            .take_while(|(old, new)| old == new)
-            .count();
-        let suffix = old_filtered_children[prefix..]
-            .iter()
-            .rev()
-            .zip(new_filtered_children[prefix..].iter().rev())
-            .take_while(|(old, new)| old == new)
-            .count();
-        let old_middle = &old_filtered_children[prefix..old_filtered_children.len() - suffix];
-        let new_middle = &new_filtered_children[prefix..new_filtered_children.len() - suffix];
-        // Sets, because comparing two long lists item by item takes quadratic time.
-        let old_ids: HashSet<FullNodeId> = old_middle.iter().copied().collect();
-        let new_ids: HashSet<FullNodeId> = new_middle.iter().copied().collect();
-        for (index, child) in new_middle.iter().enumerate() {
-            if !old_ids.contains(child) {
-                adapter
-                    .emit_object_event(self.id(), ObjectEvent::ChildAdded(prefix + index, *child));
-            }
-        }
-        for &child in old_middle {
-            if !new_ids.contains(&child) {
-                adapter.emit_object_event(self.id(), ObjectEvent::ChildRemoved(child));
-            }
         }
     }
 }

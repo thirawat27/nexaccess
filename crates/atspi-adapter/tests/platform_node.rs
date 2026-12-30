@@ -29,6 +29,9 @@ enum TextChange {
 struct Log {
     registered: Arc<Mutex<Registered>>,
     children: Arc<Mutex<Vec<String>>>,
+    /// The nodes that the events in `children` are about.
+    parents: Arc<Mutex<Vec<u64>>>,
+    parent_changes: Arc<Mutex<Vec<String>>>,
     attribute_changes: Arc<Mutex<Vec<u64>>>,
     value_changes: Arc<Mutex<Vec<u64>>>,
     text_changes: Arc<Mutex<Vec<TextChange>>>,
@@ -70,6 +73,10 @@ impl AdapterCallback for Log {
             if let ObjectEvent::SelectionChanged = event {
                 self.selection_changes.lock().unwrap().push(local(target));
             }
+            if let ObjectEvent::PropertyChanged(Property::Parent(NodeIdOrRoot::Node(parent))) = event {
+                let change = format!("{} in {}", local(target), local(parent));
+                self.parent_changes.lock().unwrap().push(change);
+            }
             if let ObjectEvent::PropertyChanged(Property::Value(_)) = event {
                 self.value_changes.lock().unwrap().push(local(target));
             }
@@ -87,6 +94,9 @@ impl AdapterCallback for Log {
                 _ => {}
             }
             let mut children = self.children.lock().unwrap();
+            if let ObjectEvent::ChildAdded(..) | ObjectEvent::ChildRemoved(_) = event {
+                self.parents.lock().unwrap().push(local(target));
+            }
             match event {
                 ObjectEvent::ChildAdded(index, id) => {
                     children.push(format!("+{index}:{}", local(id)))
@@ -1592,5 +1602,278 @@ fn the_selection_that_has_the_focus_changes_first() {
         assert_eq!(changes[0], list, "{changes:?}");
         changes.sort_unstable();
         assert_eq!(changes, [1, 2, 3, 4, 5, 6, 7, 8]);
+    }
+}
+
+/// 0 window { 1 button, 2 plain container { 3 button, 4 button }, 5 button }
+fn with_a_plain_container() -> Vec<(u64, Node)> {
+    let button = |id| (id, Node::new(Role::Button));
+    vec![
+        (0, node(Role::Window, &[1, 2, 5])),
+        button(1),
+        (2, node(Role::GenericContainer, &[3, 4])),
+        button(3),
+        button(4),
+        button(5),
+    ]
+}
+
+#[test]
+fn child_events_tell_what_is_hidden_and_shown() {
+    let (mut adapter, log) = adapter(with_a_plain_container());
+    let mut changes = |nodes| {
+        adapter.update(update(nodes, None));
+        for parent in std::mem::take(&mut *log.parents.lock().unwrap()) {
+            assert_eq!(parent, 0);
+        }
+        std::mem::take(&mut *log.children.lock().unwrap())
+    };
+    let button = |id, hidden| {
+        let mut node = Node::new(Role::Button);
+        if hidden {
+            node.set_hidden();
+        }
+        (id, node)
+    };
+    assert_eq!(changes(vec![button(3, true)]), ["-3"]);
+    assert_eq!(changes(vec![button(3, false)]), ["+1:3"]);
+    // Two at once are told once each, also if their parent changes with them.
+    assert_eq!(changes(vec![button(3, true), button(4, true)]), ["-3", "-4"]);
+    let window = (0, node(Role::Window, &[1, 2]));
+    assert_eq!(
+        changes(vec![window, button(3, false), button(4, false)]),
+        ["+1:3", "+2:4", "-5"]
+    );
+}
+
+#[test]
+fn child_events_see_through_plain_containers() {
+    let (mut adapter, log) = adapter(with_a_plain_container());
+    let mut changes = |nodes| {
+        adapter.update(update(nodes, None));
+        let parents = std::mem::take(&mut *log.parents.lock().unwrap());
+        let children = std::mem::take(&mut *log.children.lock().unwrap());
+        parents.into_iter().zip(children).map(|(parent, child)| format!("{parent}{child}")).collect::<Vec<_>>()
+    };
+    let container = |role, children: &[u64]| (2, node(role, children));
+    // A child of the container is one of the window.
+    let added = vec![container(Role::GenericContainer, &[3, 4, 6]), (6, Node::new(Role::Button))];
+    assert_eq!(changes(added), ["0+3:6"]);
+    assert_eq!(changes(vec![container(Role::GenericContainer, &[3, 6])]), ["0-4"]);
+    // Until the container is on the bus itself.
+    assert_eq!(changes(vec![container(Role::Group, &[3, 6])]), ["0+1:2", "0-3", "0-6"]);
+    assert_eq!(*log.parent_changes.lock().unwrap(), ["3 in 2", "6 in 2"]);
+    log.parent_changes.lock().unwrap().clear();
+    assert_eq!(changes(vec![container(Role::Group, &[6])]), ["2-3"]);
+    assert_eq!(changes(vec![container(Role::GenericContainer, &[6])]), ["0+1:6", "0-2"]);
+    assert_eq!(*log.parent_changes.lock().unwrap(), ["6 in 0"]);
+}
+
+/// Items in a list that clips them, moved by the transform of what they are in.
+#[test]
+fn what_is_scrolled_into_sight_is_on_the_bus() {
+    let content = |y: f64| {
+        let mut content = node(Role::GenericContainer, &(10..20).collect::<Vec<_>>());
+        content.set_transform(accesskit::Affine::translate((0., -y)));
+        (2, content)
+    };
+    let mut list = node(Role::List, &[2]);
+    list.set_clips_children();
+    list.set_bounds(Rect::new(0., 0., 100., 30.));
+    let mut nodes = vec![(0, node(Role::Window, &[1])), (1, list), content(0.)];
+    nodes.extend((10..20).map(|id| {
+        let mut item = Node::new(Role::ListItem);
+        let y = (id - 10) as f64 * 10.;
+        item.set_bounds(Rect::new(0., y, 100., y + 10.));
+        (id, item)
+    }));
+    let (mut adapter, log) = adapter(nodes);
+    let check = |adapter: &Adapter, expected: std::ops::Range<u64>| {
+        let children: Vec<u64> = find(adapter, 1).map_children(local).unwrap();
+        assert_eq!(children, expected.collect::<Vec<u64>>());
+        let mut registered: Vec<_> = log.registered.lock().unwrap().keys().copied().map(local).collect();
+        registered.retain(|id| *id >= 10);
+        registered.sort_unstable();
+        assert_eq!(registered, children);
+    };
+    check(&adapter, 10..14);
+    adapter.update(update(vec![content(50.)], None));
+    check(&adapter, 14..19);
+    assert_eq!(
+        *log.children.lock().unwrap(),
+        ["+0:14", "+1:15", "+2:16", "+3:17", "+4:18", "-10", "-11", "-12", "-13"]
+    );
+    adapter.update(update(vec![content(0.)], None));
+    check(&adapter, 10..14);
+}
+
+/// 0 window { 1 list, 30 high, { 2 content { rows 10 to 19, each with a cell 10 higher } } }
+#[test]
+fn a_row_scrolled_out_of_sight_keeps_its_cell_with_the_focus() {
+    let content = |y: f64| {
+        let mut content = node(Role::GenericContainer, &(10..20).collect::<Vec<_>>());
+        content.set_transform(accesskit::Affine::translate((0., -y)));
+        (2, content)
+    };
+    let mut list = node(Role::ListBox, &[2]);
+    list.set_clips_children();
+    list.set_bounds(Rect::new(0., 0., 100., 30.));
+    let mut nodes = vec![(0, node(Role::Window, &[1])), (1, list), content(0.)];
+    for id in 10..20 {
+        let mut row = item(Role::ListBoxOption, id == 10);
+        let y = (id - 10) as f64 * 10.;
+        row.set_bounds(Rect::new(0., y, 100., y + 10.));
+        row.set_children(vec![NodeId(id + 10)]);
+        nodes.extend([(id, row), (id + 10, Node::new(Role::Button))]);
+    }
+    let (mut adapter, log) = adapter(nodes);
+    let mut scroll = |y, focus| {
+        adapter.update(TreeUpdate { focus: NodeId(focus), ..update(vec![content(y)], None) });
+        let registered = log.registered.lock().unwrap();
+        let mut registered: Vec<_> = registered.keys().copied().map(local).filter(|id| *id >= 10).collect();
+        registered.sort_unstable();
+        registered
+    };
+    assert_eq!(scroll(0., 20), [10, 11, 12, 13, 20, 21, 22, 23]);
+    assert_eq!(scroll(50., 20), [14, 15, 16, 17, 18, 20, 24, 25, 26, 27, 28]);
+    assert_eq!(scroll(0., 20), [10, 11, 12, 13, 20, 21, 22, 23]);
+    assert_eq!(scroll(50., 0), [14, 15, 16, 17, 18, 24, 25, 26, 27, 28]);
+    // The selected row has gone out of sight and back, which is no other selection.
+    assert!(log.selection_changes.lock().unwrap().is_empty());
+}
+
+/// Whatever changes, what is registered is what can be reached from the root and from the focus,
+/// which is on the bus also in a hidden node, and the child events say how the children of a node
+/// that stays have changed.
+#[test]
+fn random_changes_are_told_in_full() {
+    struct Random(u64);
+    impl Random {
+        fn below(&mut self, end: u64) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0 % end
+        }
+    }
+
+    const NODES: u64 = 14;
+    /// Every node in the tree, by id, after a few changes of `old`.
+    fn change(random: &mut Random, old: &[Option<(u64, Node)>]) -> Vec<Option<(u64, Node)>> {
+        let mut new = old.to_vec();
+        for _ in 0..=random.below(3) {
+            let id = random.below(NODES - 1) as usize + 1;
+            if new[id].is_none() || random.below(3) == 0 {
+                let parent = random.below(id as u64);
+                let roles = [Role::GenericContainer, Role::Group, Role::List, Role::Button];
+                let mut node = Node::new(roles[random.below(4) as usize]);
+                if random.below(5) == 0 {
+                    node.set_hidden();
+                }
+                if random.below(3) == 0 {
+                    node.set_clips_children();
+                }
+                new[id] = Some((parent, node));
+            }
+            let (_, node) = new[id].as_mut().unwrap();
+            match random.below(5) {
+                0 => new[id] = None,
+                1 => node.set_transform(accesskit::Affine::translate((0., random.below(60) as f64))),
+                2 | 3 => {
+                    let y = random.below(60) as f64;
+                    node.set_bounds(Rect::new(0., y, 10., y + 5. + random.below(20) as f64));
+                }
+                _ if node.is_hidden() => node.clear_hidden(),
+                _ => node.set_hidden(),
+            }
+        }
+        // What is in a node that is gone goes with it.
+        for id in 1..NODES as usize {
+            if new[id].as_ref().is_some_and(|(parent, _)| new[*parent as usize].is_none()) {
+                new[id] = None;
+            }
+        }
+        for id in 0..NODES {
+            let children: Vec<_> = (id + 1..NODES)
+                .filter(|child| new[*child as usize].as_ref().is_some_and(|(parent, _)| *parent == id))
+                .map(NodeId)
+                .collect();
+            if let Some((_, node)) = &mut new[id as usize] {
+                node.set_children(children);
+            }
+        }
+        new
+    }
+
+    fn on_bus(adapter: &Adapter, registered: &[FullNodeId], focus: u64) -> std::collections::BTreeMap<u64, Vec<u64>> {
+        fn visit(node: &PlatformNode, found: &mut std::collections::BTreeMap<u64, Vec<u64>>) {
+            let children: Vec<FullNodeId> = node.map_children(|child| child).unwrap();
+            let mut ids: Vec<_> = children.iter().copied().map(local).collect();
+            ids.sort_unstable();
+            assert_eq!(found.insert(local(node.id()), ids), None);
+            for child in children {
+                visit(&node.relative(child), found);
+            }
+        }
+        let mut found = Default::default();
+        let root = adapter.root_id();
+        visit(&adapter.platform_node(root), &mut found);
+        if !found.contains_key(&focus) {
+            let focus = *registered.iter().find(|id| local(**id) == focus).expect("the focus is not registered");
+            visit(&adapter.platform_node(focus), &mut found);
+        }
+        found
+    }
+
+    for seed in 1..=300 {
+        let mut random = Random(u64::wrapping_mul(seed, 0x9E37_79B9_7F4A_7C15));
+        let mut nodes = vec![None; NODES as usize];
+        nodes[0] = Some((0, Node::new(Role::Window)));
+        let (mut adapter, log) = adapter(vec![(0, Node::new(Role::Window))]);
+        let mut old = on_bus(&adapter, &[], 0);
+        for step in 0..40 {
+            let new_nodes = change(&mut random, &nodes);
+            let changed = (0..NODES as usize)
+                .filter(|id| {
+                    let node = |nodes: &[Option<(u64, Node)>]| nodes[*id].as_ref().map(|(_, node)| node.clone());
+                    node(&new_nodes).is_some() && node(&new_nodes) != node(&nodes)
+                })
+                .map(|id| (id as u64, new_nodes[id].as_ref().unwrap().1.clone()))
+                .collect();
+            nodes = new_nodes;
+            let mut focus = random.below(NODES);
+            if nodes[focus as usize].is_none() {
+                focus = 0;
+            }
+            adapter.update(TreeUpdate { focus: NodeId(focus), ..update(changed, None) });
+
+            let registered: Vec<_> = log.registered.lock().unwrap().keys().copied().collect();
+            let new = on_bus(&adapter, &registered, focus);
+            let mut registered = locals(registered);
+            registered.sort_unstable();
+            assert_eq!(registered, new.keys().copied().collect::<Vec<_>>(), "seed {seed}, step {step}");
+
+            let parents = std::mem::take(&mut *log.parents.lock().unwrap());
+            let events = std::mem::take(&mut *log.children.lock().unwrap());
+            let mut told = old.clone();
+            for (parent, event) in parents.iter().zip(&events) {
+                let children = told.entry(*parent).or_default();
+                if let Some(removed) = event.strip_prefix('-') {
+                    let removed: u64 = removed.parse().unwrap();
+                    let index = children.iter().position(|child| *child == removed);
+                    children.remove(index.expect("removed a node that was not there"));
+                } else {
+                    children.push(event.split_once(':').unwrap().1.parse().unwrap());
+                }
+            }
+            for (id, children) in &new {
+                if old.contains_key(id) {
+                    let mut told = told[id].clone();
+                    told.sort_unstable();
+                    assert_eq!(&told, children, "children of {id}, seed {seed}, step {step}");
+                }
+            }
+            old = new;
+        }
     }
 }
