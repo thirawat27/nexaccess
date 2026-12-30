@@ -270,6 +270,12 @@ impl NodeWrapper<'_> {
             Role::Search => AtspiRole::Landmark,
             Role::Slider => AtspiRole::Slider,
             Role::SpinButton => AtspiRole::SpinButton,
+            // Orca doesn't speak the value of a separator, also if it can be moved (AccessKit #935).
+            Role::Splitter
+                if self.0.numeric_value().is_some() && supports_action(self.0, Action::Focus) =>
+            {
+                AtspiRole::SplitPane
+            }
             Role::Splitter => AtspiRole::Separator,
             Role::Label => AtspiRole::Label,
             Role::Status => AtspiRole::StatusBar,

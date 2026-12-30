@@ -1911,3 +1911,19 @@ fn a_new_container_does_not_change_its_selection() {
     let more = vec![(2, node(Role::TabList, &[20, 21, 22])), (22, item(Role::Tab, true))];
     assert_eq!(changes(vec![more]), [2]);
 }
+
+#[test]
+fn a_splitter_that_can_be_moved_is_a_split_pane() {
+    let mut splitter = Node::new(Role::Splitter);
+    let role = |splitter: &Node| {
+        let (adapter, _) = adapter(vec![(0, node(Role::Window, &[1])), (1, splitter.clone())]);
+        find(&adapter, 1).role().unwrap()
+    };
+    assert_eq!(role(&splitter), AtspiRole::Separator);
+    splitter.set_numeric_value(200.);
+    assert_eq!(role(&splitter), AtspiRole::Separator);
+    splitter.add_action(Action::Focus);
+    assert_eq!(role(&splitter), AtspiRole::SplitPane);
+    splitter.clear_numeric_value();
+    assert_eq!(role(&splitter), AtspiRole::Separator);
+}
