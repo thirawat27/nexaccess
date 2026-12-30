@@ -69,8 +69,8 @@ modified for nexaccess-macos. In summary:
   same notification when the first tree replaces the placeholder, and the focus of windows that
   aren't the active one.
 - `src/filters.rs`: relations without the nodes that are not in the tree, where `accesskit_consumer`
-  0.39 panics; hit tests that stop at nodes that clip their children; and the rows of a grid as items
-  that can be selected.
+  0.39 panics; hit tests that stop at nodes that clip their children, and that ask the filter only
+  about nodes at the point; and the rows of a grid as items that can be selected.
 - `src/subclass.rs`: the native subviews of the view, after the AccessKit nodes and in hit tests.
 - `src/util.rs`, `src/adapter.rs`: a view without a window has no place on the screen, where
   upstream panics; line numbers and the character at a position with text runs without text.

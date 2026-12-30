@@ -129,6 +129,10 @@ Tried already, and not worth it:
 - Reading events: 0.33 us for one, so there is nothing to win.
 - Registering objects on the bus: 20 401 of them are there 116 ms after the program starts. Asking
   for the introspection data of all of them meanwhile makes it look like 800 ms.
+- An application that sends its whole tree again though nothing in it is different: all but 0.1 % of
+  that is `accesskit_consumer`, which compares every node. Only sending less of it helps.
+- Copying the `Scope` of `filters.rs` for each child instead of sharing it: adding to a list takes a
+  fifth longer.
 
 ## Releasing
 

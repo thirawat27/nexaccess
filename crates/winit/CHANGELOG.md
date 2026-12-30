@@ -21,12 +21,18 @@ the tag `nexaccess-unix-v0.3.13`.
   instead of keeping it (AccessKit #934).
 - A splitter with a number that can have the focus is a `SplitPane` instead of a `Separator`. Orca
   speaks its value when it is moved, which it doesn't for a separator (AccessKit #935).
+- Faster, with the same events and answers; the times are against this version without it. What is on
+  the bus is found once per update, from the parent down: when all 5 000 items of a list move, 31 ms
+  instead of 64 ms, and 100 hit tests there take 46 ms instead of 515 ms. Questions about a text no
+  longer go through all of it: in 5 000 lines, 100 words take 0.02 ms instead of 28 ms, and the
+  attributes 50 times 0.02 ms instead of 181 ms. An application with 2 000 items is on the bus after
+  45 ms instead of 61 ms.
 
 ### Fixed
 - `ChildrenChanged` events tell which children come and go when a node is hidden or shown, or is in a
   plain container (from AccessKit pull request 568), and what is scrolled into sight in a node that
-  clips its children is on the bus. To find it, a scrolled list is compared with what it was: 2 ms
-  for 1 000 items and 12 ms for 5 000, if all of them are in the tree.
+  clips its children is on the bus. To find it, a scrolled list is compared with what it was: 0.2 ms
+  for 1 000 items and 3 ms for 5 000, if all of them are in the tree.
 - What is in a plain container that is out of sight is not on the bus either.
 - An item of a live region, for example of a log, is not announced again when it is scrolled back
   into sight.

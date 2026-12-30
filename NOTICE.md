@@ -120,6 +120,10 @@ All packages
   combo boxes.
 - Children are compared through sets instead of one by one, and of a text that changes only the runs
   that are not the same.
+- What is on the bus is found from the parent down once per update, and kept until the tree changes
+  (`filters.rs`, `derived.rs`), instead of walking up from each node. New files `text_index.rs`:
+  where the text runs are in a text, for the questions of the Text interface, and `ids.rs`: maps of
+  nodes with a faster hash.
 - A node in `labelled_by` that is not in the tree is left out, where `accesskit_consumer` 0.39 panics.
   Hit tests stop at nodes that clip their children, the rows of a grid are items that can be
   selected, and of several changed selections the one with the focus is told first.
