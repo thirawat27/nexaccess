@@ -27,7 +27,7 @@ use zbus::{
     connection::Builder,
     fdo::DBusProxy,
     names::{BusName, InterfaceName, MemberName, OwnedUniqueName},
-    Str, Variant as Value,
+    ObjectPath, Str, Variant as Value,
 };
 
 pub(crate) struct Bus {
@@ -195,12 +195,13 @@ impl Bus {
         Ok(())
     }
 
-    async fn register_interface<T>(&self, path: &str, interface: T) -> Result<bool>
+    /// `path` is not a `&str`, which zbus would check each time.
+    async fn register_interface<T>(&self, path: &ObjectPath<'_>, interface: T) -> Result<bool>
     where
         T: zbus::object_server::Interface,
     {
         map_or_ignoring_recoverable_error(
-            self.conn.object_server().at(path, interface).await,
+            self.conn.object_server().at(path.as_ref(), interface).await,
             false,
             |existing| existing.is_none(),
         )
@@ -272,12 +273,12 @@ impl Bus {
         Ok(())
     }
 
-    async fn unregister_interface<T>(&self, path: &str) -> Result<bool>
+    async fn unregister_interface<T>(&self, path: &ObjectPath<'_>) -> Result<bool>
     where
         T: zbus::object_server::Interface,
     {
         map_or_ignoring_recoverable_error(
-            self.conn.object_server().remove::<T, _>(path).await,
+            self.conn.object_server().remove::<T, _>(path.as_ref()).await,
             false,
             |result| result,
         )
