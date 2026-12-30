@@ -849,6 +849,33 @@ macro_rules! event_test_cases {
 				assert_eq!(<$ufet>::MATCH_RULE_STRING, expected);
 			}
 
+			#[test]
+			fn registry_string_names_its_own_signal() {
+				use crate::events::traits::{DBusInterface, DBusMember, RegistryEventString};
+				let Some(class) = <$ufet>::DBUS_INTERFACE.strip_prefix("org.a11y.atspi.Event.") else {
+					// The registry only knows the `Event` interfaces.
+					return;
+				};
+				// The registry and the toolkits turn "text-changed" into "TextChanged".
+				let camel_case = |name: &str| -> String {
+					name.split('-')
+						.map(|word| {
+							let (first, rest) = word.split_at(word.len().min(1));
+							first.to_ascii_uppercase() + rest
+						})
+						.collect()
+				};
+				let mut parts = <$ufet>::REGISTRY_EVENT_STRING.split(':').map(camel_case);
+				assert_eq!(parts.next().as_deref(), Some(class));
+				// Without a member the string is for every signal of the class.
+				let member = parts.next().unwrap_or_default();
+				if !member.is_empty() {
+					let mut expected = <$ufet>::DBUS_MEMBER.to_string();
+					expected[..1].make_ascii_uppercase();
+					assert_eq!(member, expected);
+				}
+			}
+
 			zbus_message_test_case!($ufet, $qt);
       event_has_matching_xml_definition!($ufet);
 			generic_event_test_case!($ufet);
