@@ -14,7 +14,8 @@ use crate::{
     AdapterCallback, CacheEvent, DocumentEvent, Event, ObjectEvent, WindowEvent,
     context::{ActionHandlerNoMut, ActionHandlerWrapper, AppContext, Context},
     filters::{
-        Place, Scope, Scopes, has_children, node_filter, scoped_children, selection_container,
+        Place, Scope, Scopes, focus_apart, has_children, node_filter, scoped_children,
+        selection_container,
     },
     ids::IdSet,
     node::{NodeIdOrRoot, NodeWrapper, PlatformNode, PlatformRoot},
@@ -50,6 +51,7 @@ struct AdapterChangeHandler<'a> {
     unchanged_formats: UnchangedFormats,
     /// The node of an update that has no other one.
     only_changed: Option<(NodeId, TreeId)>,
+    checked_focus: bool,
 }
 
 impl<'a> AdapterChangeHandler<'a> {
@@ -67,6 +69,7 @@ impl<'a> AdapterChangeHandler<'a> {
             new_scopes: Scopes::default(),
             unchanged_formats: UnchangedFormats::default(),
             only_changed: None,
+            checked_focus: false,
         }
     }
 
@@ -107,28 +110,30 @@ impl<'a> AdapterChangeHandler<'a> {
     /// Add `node`, which was not on the bus in `old_state`, with what is in it.
     fn add_subtree(&mut self, node: &NodeRef, old_state: &TreeState) {
         let (place, scope) = (self.new_scopes.place(node), Rc::new(self.new_scopes.of(node)));
-        self.add_subtree_in(node, place, scope, old_state, false);
+        let old_result = filter_in(node, old_state, &self.old_scopes);
+        self.add_subtree_in(node, place, scope, old_state, old_result);
     }
 
-    /// `place` and `scope` are that of `node` and that of what is in it.
+    /// `place` and `scope` are that of `node` and that of what is in it, and `old_result` is what
+    /// [`filter_in`] gives for it in `old_state`.
     fn add_subtree_in(
         &mut self,
         node: &NodeRef,
         place: Place,
         scope: Rc<Scope>,
         old_state: &TreeState,
-        was_there: bool,
+        old_result: Option<FilterResult>,
     ) {
-        if !was_there {
+        if old_result != Some(FilterResult::Include) {
             self.add_node(node, place, Some(old_state));
         }
         if !has_children(node) {
             return;
         }
         for (child, scope) in scoped_children(node, scope, false) {
-            let was_there = is_apart_from(&child, was_there, old_state, &self.old_scopes);
+            let old_result = filter_below(&child, node, old_result, old_state, &self.old_scopes);
             let place = Place::below(Some(*node), &scope);
-            self.add_subtree_in(&child, place, scope.child(&child), old_state, was_there);
+            self.add_subtree_in(&child, place, scope.child(&child), old_state, old_result);
         }
     }
 
@@ -155,24 +160,26 @@ impl<'a> AdapterChangeHandler<'a> {
     /// Remove `node`, which is not on the bus in `new_state`, with what is in it.
     fn remove_subtree(&mut self, node: &NodeRef, new_state: &TreeState) {
         let (place, scope) = (self.old_scopes.place(node), Rc::new(self.old_scopes.of(node)));
-        self.remove_subtree_in(node, place, scope, new_state, false);
+        let new_result = filter_in(node, new_state, &self.new_scopes);
+        self.remove_subtree_in(node, place, scope, new_state, new_result);
     }
 
-    /// `place` and `scope` are that of `node` and that of what is in it.
+    /// `place` and `scope` are that of `node` and that of what is in it, and `new_result` is what
+    /// [`filter_in`] gives for it in `new_state`.
     fn remove_subtree_in(
         &mut self,
         node: &NodeRef,
         place: Place,
         scope: Rc<Scope>,
         new_state: &TreeState,
-        stays: bool,
+        new_result: Option<FilterResult>,
     ) {
         for (child, scope) in scoped_children(node, scope, false) {
-            let stays = is_apart_from(&child, stays, new_state, &self.new_scopes);
+            let new_result = filter_below(&child, node, new_result, new_state, &self.new_scopes);
             let place = Place::below(Some(*node), &scope);
-            self.remove_subtree_in(&child, place, scope.child(&child), new_state, stays);
+            self.remove_subtree_in(&child, place, scope.child(&child), new_state, new_result);
         }
-        if !stays {
+        if new_result != Some(FilterResult::Include) {
             self.remove_node(node, place);
         }
     }
@@ -249,6 +256,20 @@ impl<'a> AdapterChangeHandler<'a> {
             || (has_children(new_node) && self.old_scopes.of(old_node) != self.new_scopes.of(new_node))
         {
             self.check_children(old_node, new_node);
+        }
+    }
+
+    /// [`Self::check_children`] for a node that keeps the focus, if what it is in is hidden or shown.
+    /// It stays on the bus, without a change of its own, but what is in it doesn't.
+    fn check_children_of_focus(&mut self, old_state: &TreeState, new_state: &TreeState) {
+        if std::mem::replace(&mut self.checked_focus, true) {
+            return;
+        }
+        if let (Some(old_focus), Some(new_focus)) = (old_state.focus(), new_state.focus())
+            && old_focus.id() == new_focus.id()
+            && old_focus.is_hidden() != new_focus.is_hidden()
+        {
+            self.check_children(&old_focus, &new_focus);
         }
     }
 
@@ -483,6 +504,11 @@ impl TreeChangeHandler for AdapterChangeHandler<'_> {
     }
 
     fn node_updated(&mut self, old_node: &NodeRef, new_node: &NodeRef) {
+        if old_node.data().is_hidden() != new_node.data().is_hidden()
+            || old_node.parent_id() != new_node.parent_id()
+        {
+            self.check_children_of_focus(old_node.tree_state, new_node.tree_state);
+        }
         let old_place = self.old_scopes.place(old_node);
         let new_place = self.new_scopes.place(new_node);
         self.emit_text_change_if_needed((old_node, &old_place), (new_node, &new_place));
@@ -647,14 +673,21 @@ fn filter_in(node: &NodeRef, state: &TreeState, scopes: &Scopes) -> Option<Filte
     state.node_by_id(node.id()).map(|node| scopes.filter(&node))
 }
 
-/// Whether `node` is on the bus in `state`, although the node it is in comes to the bus or leaves
-/// it with what is in it: it has the focus, is in the one that has, or was moved. `parent_is` is
-/// the same about the node it is in, and `scopes` are those of `state`.
-fn is_apart_from(node: &NodeRef, parent_is: bool, state: &TreeState, scopes: &Scopes) -> bool {
-    state.node_by_id(node.id()).is_some_and(|other| {
-        (parent_is || other.is_focused() || other.parent_id() != node.parent_id())
-            && scopes.filter(&other) == FilterResult::Include
-    })
+/// [`filter_in`] for a node that is in `parent`, given what that gives for `parent`. If it is left
+/// out with what is in it, that need not be found again for each child, unless it has the focus, or
+/// it is in a plain container that has it, or something was moved.
+fn filter_below(
+    node: &NodeRef,
+    parent: &NodeRef,
+    parent_result: Option<FilterResult>,
+    state: &TreeState,
+    scopes: &Scopes,
+) -> Option<FilterResult> {
+    let node = state.node_by_id(node.id())?;
+    let is_left_out = parent_result == Some(FilterResult::ExcludeSubtree)
+        && node.parent_id() == Some(parent.id())
+        && !node.is_focused();
+    Some(if is_left_out { FilterResult::ExcludeSubtree } else { scopes.filter(&node) })
 }
 
 /// Whether the text that `new_node` is or has can be another one, if nothing else has changed.
@@ -674,8 +707,10 @@ fn may_change_text(old_node: &NodeRef, new_node: &NodeRef) -> bool {
 /// same node on the bus, or take them away. `place` is that of `new_node`.
 fn may_change_siblings(old_node: &NodeRef, new_node: &NodeRef, place: &Place) -> bool {
     let (old, new) = (old_node.data(), new_node.data());
-    // The children of a node that is not on the bus are those of the node it is in.
-    (place.result == FilterResult::ExcludeNode && old.children() != new.children())
+    // The children of a node that is not on the bus are those of the node it is in. Where that is
+    // clipped, accesskit_consumer doesn't look past a hidden node with children for the next one.
+    ((place.result == FilterResult::ExcludeNode || (new.is_hidden() && place.in_clipped))
+        && old.children() != new.children())
         || (old.transform() != new.transform() && place.in_clipped)
         || (old.bounds() != new.bounds() && is_clipped(new_node, place))
 }
@@ -717,24 +752,30 @@ fn is_clipped(node: &NodeRef, place: &Place) -> bool {
             || !matches!(node.role(), Role::TextRun | Role::GenericContainer))
 }
 
-/// Append the descendants of `node` that are published on the bus, with their interfaces.
-fn add_children(node: NodeRef<'_>, objects: &mut Vec<(FullNodeId, InterfaceSet)>) {
-    let on_bus = (node_filter(&node) == FilterResult::Include).then_some(node);
-    add_children_in(node, on_bus, Rc::new(Scope::of(&node)), objects);
+/// The nodes that are published on the bus, the root first, with their interfaces.
+fn published(state: &TreeState) -> Vec<(FullNodeId, InterfaceSet)> {
+    let root = state.root();
+    let mut objects = Vec::new();
+    objects.push((root.id(), NodeWrapper::with_place(&root, Place::of(&root)).interfaces()));
+    add_children(root, Rc::new(Scope::of(&root)), &mut objects);
+    if let Some((node, place, scope)) = focus_apart(state) {
+        objects.push((node.id(), NodeWrapper::with_place(&node, place).interfaces()));
+        add_children(node, scope, &mut objects);
+    }
+    objects
 }
 
-/// `on_bus` is `node` too, unless that is not on the bus.
-fn add_children_in(
+/// Append the descendants of `node`, whose children are in `scope`.
+fn add_children(
     node: NodeRef<'_>,
-    on_bus: Option<NodeRef<'_>>,
     scope: Rc<Scope>,
     objects: &mut Vec<(FullNodeId, InterfaceSet)>,
 ) {
     for (child, scope) in scoped_children(&node, scope, false) {
-        let wrapper = NodeWrapper::with_place(&child, Place::below(on_bus, &scope));
+        let wrapper = NodeWrapper::with_place(&child, Place::below(Some(node), &scope));
         objects.push((child.id(), wrapper.interfaces()));
         if has_children(&child) {
-            add_children_in(child, Some(child), scope.child(&child), objects);
+            add_children(child, scope.child(&child), objects);
         }
     }
 }
@@ -832,21 +873,14 @@ impl Adapter {
     }
 
     fn register_tree(&self) {
-        let mut objects_to_add = Vec::new();
-
-        let (adapter_index, root_id) = {
+        let (adapter_index, root_id, objects_to_add) = {
             let tree = self.context.read_tree();
             let tree_state = tree.state();
             let mut app_context = self.context.write_app_context();
             app_context.toolkit_name = Some(tree_state.toolkit_name().to_string());
             app_context.toolkit_version = tree_state.toolkit_version().map(|s| s.to_string());
             let adapter_index = app_context.adapter_index(self.id).unwrap();
-            let root = tree_state.root();
-            let root_id = root.id();
-            let wrapper = NodeWrapper::new(&root);
-            objects_to_add.push((root_id, wrapper.interfaces()));
-            add_children(root, &mut objects_to_add);
-            (adapter_index, root_id)
+            (adapter_index, tree_state.root_id(), published(tree_state))
         };
 
         for (id, interfaces) in objects_to_add {
@@ -1002,14 +1036,9 @@ fn root_window(current_state: &TreeState) -> Option<NodeRef<'_>> {
 
 impl Drop for Adapter {
     fn drop(&mut self) {
-        let mut objects = Vec::new();
-        let root_id = {
+        let (root_id, objects) = {
             let tree = self.context.read_tree();
-            let root = tree.state().root();
-            let root_id = root.id();
-            objects.push((root_id, NodeWrapper::new(&root).interfaces()));
-            add_children(root, &mut objects);
-            root_id
+            (tree.state().root_id(), published(tree.state()))
         };
         self.window_destroyed(root_id);
         // The object server owns the interfaces of every node until they are

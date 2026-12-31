@@ -32,7 +32,7 @@ use crate::{
     adapter::Adapter,
     context::{AppContext, Context},
     filters::{
-        Place, Scope, filtered_parent, is_item, items, node_at_point, scoped_children,
+        Place, Scope, filtered_parent, focus_apart, is_item, items, node_at_point, scoped_children,
         siblings_filter, size_of_set_from_container, supports_action,
     },
     node_actions, node_attributes,
@@ -828,8 +828,13 @@ fn place_among_siblings(node: &NodeRef<'_>, parent: &NodeRef<'_>, context: &Cont
     context
         .children(parent)
         .place_of(node.id())
-        // A node that is not on the bus itself is not among the children.
-        .unwrap_or_else(|| node.preceding_filtered_siblings(siblings_filter(node)).count())
+        .unwrap_or_else(|| index_apart(node))
+}
+
+/// [`place_among_siblings`] of a node that is not among the children: it is not on the bus itself,
+/// or only because it has the focus.
+fn index_apart(node: &NodeRef<'_>) -> usize {
+    node.preceding_filtered_siblings(siblings_filter(node)).count()
 }
 
 /// The same as `position.to_global_usv_index()`, for a position in the text of `node`.
@@ -2099,6 +2104,18 @@ impl PlatformRoot {
                     &f,
                     &mut results,
                 );
+                if let Some((node, _, scope)) = focus_apart(state) {
+                    let index = index_apart(&node);
+                    collect_descendants(
+                        node,
+                        scope,
+                        index,
+                        *adapter_id,
+                        adapter_context,
+                        &f,
+                        &mut results,
+                    );
+                }
             }
 
             Ok(results.into_iter().collect())
@@ -2176,6 +2193,20 @@ impl PlatformRoot {
                     &f,
                     &mut results,
                 );
+                if let Some((node, place, scope)) = focus_apart(state) {
+                    let index =
+                        i32::try_from(index_apart(&node)).map_err(|_| Error::IndexOutOfRange)?;
+                    collect_descendants(
+                        node,
+                        place,
+                        scope,
+                        index,
+                        *adapter_id,
+                        window_focused,
+                        &f,
+                        &mut results,
+                    );
+                }
             }
 
             results.into_iter().collect()

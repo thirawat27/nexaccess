@@ -5,10 +5,11 @@
 //
 // Modified for nexaccess in 2026 (faster filters, each found from that of the parent, plain containers out of sight, hit tests in nodes that clip, rows as items; forked from accesskit_atspi_common 0.21.2). See NOTICE.md.
 
-pub(crate) use accesskit_consumer::common_filter as filter;
+/// The root is always on the bus, also if it is hidden, because it is a child of the application.
+pub(crate) use accesskit_consumer::common_filter_with_root_exception as filter;
 
 use accesskit::{Affine, Live, Point, Rect, Role};
-use accesskit_consumer::{FilterResult, FullNodeId, NodeRef};
+use accesskit_consumer::{FilterResult, FullNodeId, NodeRef, TreeState};
 
 use std::{cell::RefCell, iter::successors, rc::Rc};
 
@@ -313,6 +314,17 @@ impl Scopes {
 pub(crate) fn filtered_parent<'a>(node: &NodeRef<'a>) -> Option<NodeRef<'a>> {
     let scope = Scope::of(&node.parent()?);
     node.tree_state.node_by_id(scope.parent_on_bus?)
+}
+
+/// The node with the focus, with its place and the scope of what is in it, if it is on the bus
+/// although what it is in is left out: hidden, or out of sight. A walk down from the root does not
+/// come to it.
+pub(crate) fn focus_apart(state: &TreeState) -> Option<(NodeRef<'_>, Place<'_>, Rc<Scope>)> {
+    let node = state.focus()?;
+    let place = Place::of(&node);
+    let is_apart =
+        place.result == FilterResult::Include && Scope::of(&node.parent()?).excludes_subtree;
+    is_apart.then(|| (node, place, Rc::new(Scope::of(&node))))
 }
 
 /// The same as [`filter`], going down from the top once instead of walking up through the

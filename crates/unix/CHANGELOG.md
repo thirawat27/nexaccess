@@ -37,6 +37,12 @@ the tag `nexaccess-unix-v0.3.13`.
 - What is in a plain container that is out of sight is not on the bus either.
 - When a plain container that has the focus moves in a node that clips its children, what is beside it
   comes to the bus with it.
+- What has the focus is on the bus from the start, and in `GetItems`, also if it is in something that
+  is hidden or out of sight, as it already was after an update. Events are sent for it. It is also
+  taken off the bus with the application's window; until now it was left there.
+- What is in the node with the focus leaves the bus when what that node is in is hidden, comes back
+  when it is shown, and stays when a plain container around it gets the focus.
+- A window that is hidden stays on the bus, as it is still a child of the application.
 - An item of a live region, for example of a log, is not announced again when it is scrolled back
   into sight.
 - No `SelectionChanged` is sent for a container that has just been added or shown. Orca takes only

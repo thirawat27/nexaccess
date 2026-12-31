@@ -2139,3 +2139,187 @@ fn a_focused_container_that_moves_takes_its_neighbors_along() {
         assert_eq!(registered(&log), reachable(&adapter), "moved to {y}");
     }
 }
+
+fn focus_on(focus: u64, nodes: Vec<(u64, Node)>) -> TreeUpdate {
+    TreeUpdate { focus: NodeId(focus), ..update(nodes, None) }
+}
+
+fn hidden(mut node: Node) -> Node {
+    node.set_hidden();
+    node
+}
+
+/// Events are sent for a node that has the focus, so a screen reader has to find it on the bus also
+/// if what it is in is hidden when the application starts to be accessible.
+#[test]
+fn the_focus_is_on_the_bus_from_the_start_also_in_a_hidden_node() {
+    let (log, app) = (Log::default(), AppContext::new(None));
+    let nodes = vec![
+        (0, node(Role::Window, &[1, 2])),
+        (1, hidden(node(Role::Group, &[10]))),
+        (10, node(Role::GenericContainer, &[11, 12])),
+        (11, node(Role::Button, &[])),
+        (12, node(Role::Button, &[])),
+        (2, node(Role::Button, &[])),
+    ];
+    let first = TreeUpdate { focus: NodeId(11), ..update(nodes, Some(0)) };
+    let mut adapter =
+        Adapter::new(&app, log.clone(), first, true, WindowBounds::default(), log.clone());
+    assert_eq!(registered(&log), [0, 2, 11]);
+    let items: Vec<(u64, i32)> = adapter
+        .platform_root()
+        .map_descendant_cache_nodes(|item| (local(item.id), item.index_in_parent))
+        .unwrap();
+    assert_eq!(items, [(0, 0), (2, 0), (11, 0)]);
+    let items: Vec<u64> =
+        adapter.platform_root().map_descendants(|item, _, _| local(item.id())).unwrap();
+    assert_eq!(items, [0, 2, 11]);
+
+    adapter.update(focus_on(2, vec![]));
+    assert_eq!(registered(&log), [0, 2]);
+    adapter.update(focus_on(12, vec![]));
+    assert_eq!(registered(&log), [0, 2, 12]);
+    drop(adapter);
+    assert_eq!(registered(&log), [0u64; 0]);
+}
+
+/// The window stays a child of the application.
+#[test]
+fn a_window_that_is_hidden_stays_on_the_bus() {
+    let window = || node(Role::Window, &[1]);
+    let (mut adapter, log) = adapter(vec![
+        (0, window()),
+        (1, node(Role::Group, &[2])),
+        (2, node(Role::Button, &[])),
+    ]);
+    adapter.update(focus_on(2, vec![(0, hidden(window()))]));
+    assert_eq!(registered(&log), [0, 2]);
+    let is_button = |id: &&FullNodeId| local(**id) == 2;
+    let button = *log.registered.lock().unwrap().keys().find(is_button).unwrap();
+    let button = adapter.platform_node(button);
+    assert_eq!(button.parent().unwrap(), NodeIdOrRoot::Node(adapter.root_id()));
+    adapter.update(focus_on(0, vec![]));
+    assert_eq!(registered(&log), [0]);
+    adapter.update(focus_on(0, vec![(0, window())]));
+    assert_eq!(registered(&log), [0, 1, 2]);
+}
+
+/// What has the focus stays when what it is in is hidden, but not what is in it.
+#[test]
+fn what_is_in_the_focus_is_hidden_with_what_that_is_in() {
+    for around in [Role::Group, Role::GenericContainer, Role::Window] {
+        let is_window = around == Role::Window;
+        let outer = || node(around, if is_window { &[2] } else { &[2, 4] });
+        let mut nodes = vec![(2, node(Role::List, &[3])), (3, node(Role::ListItem, &[]))];
+        let id = if is_window {
+            nodes.push((0, outer()));
+            0
+        } else {
+            nodes.extend([
+                (0, node(Role::Window, &[1])),
+                (1, outer()),
+                (4, node(Role::Button, &[])),
+            ]);
+            1
+        };
+        let (mut adapter, log) = adapter(nodes);
+        adapter.update(focus_on(2, vec![]));
+        let shown = registered(&log);
+        adapter.update(focus_on(2, vec![(id, hidden(outer()))]));
+        assert_eq!(registered(&log), [0, 2], "{around:?}");
+        adapter.update(focus_on(2, vec![(id, outer())]));
+        assert_eq!(registered(&log), shown, "{around:?}");
+    }
+}
+
+/// A list out of sight is only on the bus while it has the focus. When a plain container in it gets
+/// that, what is in the container stays.
+#[test]
+fn what_is_in_a_container_stays_when_that_gets_the_focus_of_the_list() {
+    let at = |mut node: Node, y: f64| {
+        node.set_bounds(Rect::new(0.0, y, 100.0, y + 10.0));
+        node
+    };
+    let mut view = at(node(Role::ScrollView, &[2, 3, 4]), 0.0);
+    view.set_clips_children();
+    let (mut adapter, log) = adapter(vec![
+        (0, node(Role::Window, &[1])),
+        (1, view),
+        (2, at(node(Role::Button, &[]), 0.0)),
+        (3, at(node(Role::Button, &[]), 100.0)),
+        (4, at(node(Role::List, &[5, 6]), 200.0)),
+        (5, node(Role::GenericContainer, &[7])),
+        (6, node(Role::ListItem, &[])),
+        (7, node(Role::ListItem, &[])),
+    ]);
+    // Several times, because the changes of an update come in any order.
+    for _ in 0..20 {
+        adapter.update(focus_on(4, vec![]));
+        assert_eq!(registered(&log), [0, 1, 2, 3, 4, 6, 7]);
+        adapter.update(focus_on(5, vec![]));
+        assert_eq!(registered(&log), [0, 1, 2, 3, 5, 7]);
+    }
+}
+
+/// Trees with hidden, clipping and plain nodes, any of which can have the focus, go through random
+/// updates. What is on the bus is then what a new adapter puts there.
+#[test]
+fn what_is_on_the_bus_does_not_depend_on_the_way_there() {
+    let mut seed = 11u64;
+    let mut random = |end: u64| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (seed >> 33) % end
+    };
+    const ROLES: [Role; 5] =
+        [Role::GenericContainer, Role::Group, Role::List, Role::ListItem, Role::TextRun];
+    for case in 0..400 {
+        let count = 5 + random(12);
+        let mut nodes: Vec<Node> =
+            (0..count).map(|_| node(ROLES[random(5) as usize], &[])).collect();
+        nodes[0] = node(Role::Window, &[]);
+        for id in 1..count {
+            nodes[random(id) as usize].push_child(NodeId(id));
+        }
+        let all = |nodes: &[Node]| (0..).zip(nodes.iter().cloned()).collect::<Vec<_>>();
+        let (mut adapter, log) = adapter(all(&nodes));
+        for step in 0..12 {
+            let mut changed = Vec::new();
+            for _ in 0..random(4) {
+                let id = random(count);
+                let node = &mut nodes[id as usize];
+                match random(5) {
+                    0 if node.is_hidden() => node.clear_hidden(),
+                    0 => node.set_hidden(),
+                    1 if node.clips_children() => node.clear_clips_children(),
+                    1 => node.set_clips_children(),
+                    2 if id != 0 => node.set_role(ROLES[random(5) as usize]),
+                    _ => {
+                        let y = random(12) as f64 * 10.0;
+                        let height = 10.0 + random(3) as f64 * 20.0;
+                        node.set_bounds(Rect::new(0.0, y, 10.0, y + height));
+                    }
+                }
+                changed.push(id);
+            }
+            changed.sort();
+            changed.dedup();
+            let changed = changed.into_iter().map(|id| (id, nodes[id as usize].clone())).collect();
+            let focus = random(count);
+            adapter.update(focus_on(focus, changed));
+
+            let (new_log, app) = (Log::default(), AppContext::new(None));
+            let first = TreeUpdate { focus: NodeId(focus), ..update(all(&nodes), Some(0)) };
+            let new = Adapter::new(
+                &app,
+                new_log.clone(),
+                first,
+                true,
+                WindowBounds::default(),
+                new_log.clone(),
+            );
+            assert_eq!(registered(&log), registered(&new_log), "case {case}, step {step}");
+            drop(new);
+            assert_eq!(registered(&new_log), [0u64; 0], "case {case}, step {step}");
+        }
+    }
+}
