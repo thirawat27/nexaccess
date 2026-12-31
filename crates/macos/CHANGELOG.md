@@ -3,7 +3,7 @@
 All notable changes to nexaccess-macos are recorded here. The changelog of the upstream release it
 was forked from is kept as `crates/macos/CHANGELOG-upstream.md`.
 
-## 0.5.4 (unreleased)
+## 0.5.4 (2026-12-31)
 
 None of this has been tried with VoiceOver yet. To go back, use the tag `nexaccess-macos-v0.5.3`.
 
