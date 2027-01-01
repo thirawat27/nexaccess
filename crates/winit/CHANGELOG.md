@@ -4,6 +4,17 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## nexaccess-unix 0.3.15 - unreleased
+
+`nexaccess-unix` 0.3.15, with `nexaccess-atspi-adapter` 0.6.6, `nexaccess-atspi` 0.5.6,
+`nexaccess-atspi-common` 0.4.5, `nexaccess-atspi-connection` 0.4.6 and `nexaccess-atspi-proxies`
+0.5.4. `cargo update` gives an application the new versions. Nothing in the API is changed. To go
+back, use the tag `nexaccess-unix-v0.3.14`.
+
+### Security
+- Needs zbus 6.12. With an older one, a service that registers or removes an object while it answers a
+  call can wait for itself forever, and then answers nothing more (RUSTSEC-2026-0752).
+
 ## nexaccess-winit 0.1.1 - unreleased
 
 `nexaccess-winit` 0.1.1. The other packages are unchanged. Nothing in the API is changed.

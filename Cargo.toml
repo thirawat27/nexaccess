@@ -18,4 +18,4 @@ repository = "https://github.com/thirawat27/nexaccess"
 rust-version = "1.89"
 
 [workspace.dependencies]
-zbus = { version = "6.11.1", default-features = false }
+zbus = { version = "6.12.0", default-features = false }
