@@ -13,6 +13,9 @@ AccessKit-derived packages.
   doesn't do that, and the screen stayed black. Programs that are built with the SDK of iOS 27 don't
   start without the manifest. The [README](https://github.com/thirawat27/nexaccess/blob/main/crates/winit/README.md#ios)
   says what belongs into the `Info.plist`. Tried in the simulators of iPhone and iPad, not on a device.
+- On iOS Cmd+V reaches the program. UIKit asks the view to paste, which that of winit can't, and nothing
+  happened. Now the text comes as if it was typed, in `WindowEvent::KeyboardInput`, with its lines
+  joined by spaces. Not tried yet.
 
 ## nexaccess-unix 0.3.14 - 2026-12-31
 

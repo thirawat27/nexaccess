@@ -75,6 +75,10 @@ the scene of the program and gives it the size of that. The program only needs t
 Without it nothing changes. Keep the adapter as long as the window: it also waits for a scene that
 connects later. Tried in the simulators of iPhone and iPad, not on a device.
 
+What the user pastes with Cmd+V on a keyboard with keys comes as if it was typed, in
+`WindowEvent::KeyboardInput`, while the window allows input methods. Its lines are joined by spaces,
+because a line break would be the Return key. Not tried yet.
+
 ## Android
 
 As with `accesskit_winit`, only
