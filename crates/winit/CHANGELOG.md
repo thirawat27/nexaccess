@@ -12,7 +12,7 @@ AccessKit-derived packages.
 - On iOS the window of a program with a `UIApplicationSceneManifest` is put into its scene. winit 0.30
   doesn't do that, and the screen stayed black. Programs that are built with the SDK of iOS 27 don't
   start without the manifest. The [README](https://github.com/thirawat27/nexaccess/blob/main/crates/winit/README.md#ios)
-  says what belongs into the `Info.plist`. Not tried on an iPhone or in the simulator yet.
+  says what belongs into the `Info.plist`. Tried in the simulators of iPhone and iPad, not on a device.
 
 ## nexaccess-unix 0.3.14 - 2026-12-31
 

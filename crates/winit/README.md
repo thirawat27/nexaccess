@@ -73,7 +73,7 @@ the scene of the program and gives it the size of that. The program only needs t
 ```
 
 Without it nothing changes. Keep the adapter as long as the window: it also waits for a scene that
-connects later. Not tried on an iPhone or in the simulator yet.
+connects later. Tried in the simulators of iPhone and iPad, not on a device.
 
 ## Android
 
