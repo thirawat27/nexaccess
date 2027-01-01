@@ -2,6 +2,8 @@
 // Licensed under the Apache License, Version 2.0 (found in
 // the LICENSE-APACHE file).
 
+// Modified for nexaccess: puts the window into the scene of the program. See NOTICE.md.
+
 #[cfg(feature = "rwh_05")]
 use crate::raw_window_handle::{HasRawWindowHandle, RawWindowHandle};
 #[cfg(feature = "rwh_06")]
@@ -9,10 +11,16 @@ use crate::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use accesskit::{ActionHandler, ActivationHandler, DeactivationHandler, TreeUpdate};
 use accesskit_ios::SubclassingAdapter;
+use objc2::rc::Retained;
+use objc2_ui_kit::UIView;
 use winit::{event::WindowEvent, event_loop::ActiveEventLoop, window::Window};
+
+#[path = "ios_scene.rs"]
+mod scene;
 
 pub struct Adapter {
     adapter: SubclassingAdapter,
+    _scenes: Option<scene::SceneObserver>,
 }
 
 impl Adapter {
@@ -42,7 +50,14 @@ impl Adapter {
                 deactivation_handler,
             )
         };
-        Self { adapter }
+        // SAFETY: The view belongs to the window, which is there, and this is the main thread.
+        let view = unsafe { Retained::retain(view.cast::<UIView>()) };
+        // After the adapter, which has to come before the view is shown.
+        let scenes = view.and_then(scene::SceneObserver::new);
+        Self {
+            adapter,
+            _scenes: scenes,
+        }
     }
 
     pub fn update_if_active(&mut self, updater: impl FnOnce() -> TreeUpdate) {

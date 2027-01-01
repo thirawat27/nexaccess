@@ -4,6 +4,16 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## nexaccess-winit 0.1.1 - unreleased
+
+`nexaccess-winit` 0.1.1. The other packages are unchanged. Nothing in the API is changed.
+
+### Fixed
+- On iOS the window of a program with a `UIApplicationSceneManifest` is put into its scene. winit 0.30
+  doesn't do that, and the screen stayed black. Programs that are built with the SDK of iOS 27 don't
+  start without the manifest. The [README](https://github.com/thirawat27/nexaccess/blob/main/crates/winit/README.md#ios)
+  says what belongs into the `Info.plist`. Not tried on an iPhone or in the simulator yet.
+
 ## nexaccess-unix 0.3.14 - 2026-12-31
 
 `nexaccess-unix` 0.3.14, with `nexaccess-atspi-adapter` 0.6.5. The other packages are unchanged.

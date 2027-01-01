@@ -3,7 +3,7 @@
 # instead of accesskit_unix and accesskit_macos. See NOTICE.md.
 [package]
 name = "nexaccess-winit"
-version = "0.1.0"
+version = "0.1.1"
 authors = ["The AccessKit contributors", "The nexaccess contributors"]
 description = "AccessKit adapter for winit windows, with nexaccess on Linux and macOS; independent fork of accesskit_winit with the same API."
 license = "Apache-2.0"
@@ -45,6 +45,11 @@ accesskit_android = { version = "0.10.0", optional = true, features = ["embedded
 
 [target.'cfg(target_os = "ios")'.dependencies]
 accesskit_ios = "0.3.0"
+# The versions of winit and accesskit_ios, which bring them anyway.
+block2 = "0.5.1"
+objc2 = "0.5.2"
+objc2-foundation = { version = "0.2.2", features = ["block2", "NSArray", "NSBundle", "NSDictionary", "NSEnumerator", "NSGeometry", "NSNotification", "NSOperation", "NSSet", "NSString", "NSThread"] }
+objc2-ui-kit = { version = "0.2.2", features = ["UIApplication", "UIResponder", "UIScene", "UISceneDefinitions", "UISceneSession", "UIView", "UIViewController", "UIWindow", "UIWindowScene"] }
 
 # For tests/a11y_bus.rs, which reads a window back from the accessibility bus.
 [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dev-dependencies]

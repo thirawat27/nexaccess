@@ -151,6 +151,8 @@ All packages
 - Depends on `nexaccess-unix` and `nexaccess-macos` instead of `accesskit_unix` and
   `accesskit_macos` (`src/platform_impl/unix.rs` and `macos.rs`). Same public API and features. The
   adapters for Windows, iOS and Android are those of AccessKit.
+- On iOS the window is put into the scene of the program (`src/platform_impl/ios.rs`, and
+  `ios_scene.rs`, which is new).
 - The documentation of the crate in `src/lib.rs`, and the test `tests/a11y_bus.rs`. The examples of
   upstream are left out.
 

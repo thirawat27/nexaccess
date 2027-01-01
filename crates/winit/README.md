@@ -46,6 +46,35 @@ This matters on Linux and the BSDs only. The API is blocking, but there are asyn
 behind it. If your program uses Tokio, use the feature `tokio` instead of `async-io`. Otherwise the
 default is right.
 
+## iOS
+
+A program that is built with the SDK of iOS 27 or later only starts if its `Info.plist` says that it
+uses scenes, and winit 0.30 puts its window into none, so the screen stays black
+([winit #4224](https://github.com/rust-windowing/winit/issues/4224)). The adapter puts the window into
+the scene of the program and gives it the size of that. The program only needs this in its
+`Info.plist`, with the name of a configuration, and no delegate:
+
+```xml
+<key>UIApplicationSceneManifest</key>
+<dict>
+    <key>UIApplicationSupportsMultipleScenes</key>
+    <false/>
+    <key>UISceneConfigurations</key>
+    <dict>
+        <key>UIWindowSceneSessionRoleApplication</key>
+        <array>
+            <dict>
+                <key>UISceneConfigurationName</key>
+                <string>Default</string>
+            </dict>
+        </array>
+    </dict>
+</dict>
+```
+
+Without it nothing changes. Keep the adapter as long as the window: it also waits for a scene that
+connects later. Not tried on an iPhone or in the simulator yet.
+
 ## Android
 
 As with `accesskit_winit`, only
