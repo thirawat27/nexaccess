@@ -294,8 +294,8 @@ an example.
 [crates/windows/CHANGELOG.md](crates/windows/CHANGELOG.md) lists the fixes, and
 [crates/windows/NOTICE.md](crates/windows/NOTICE.md) every change from upstream.
 
-All of this is tested through UI Automation on Windows 11. What Narrator and NVDA say of it has not
-been listened to yet, and it has not been tried on Windows 10.
+All of this is tested through UI Automation on Windows 11. Narrator and NVDA were listened
+to there. It has not been tried on Windows 10.
 
 ## How it fits together
 

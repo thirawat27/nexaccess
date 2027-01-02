@@ -705,7 +705,8 @@ impl NodeWrapper<'_> {
         if self.node.supports_url() {
             return true;
         }
-        self.node.has_value() && !self.node.label_comes_from_value()
+        (self.node.has_value() && !self.node.label_comes_from_value())
+            || number_without_limits(self.node).is_some()
     }
 
     fn is_range_value_pattern_supported(&self) -> bool {
@@ -719,6 +720,10 @@ impl NodeWrapper<'_> {
             return result;
         }
         let mut result = WideString::new(self.string_buffer);
+        if let Some(number) = number_without_limits(self.node) {
+            write!(result, "{number}").unwrap();
+            return result;
+        }
         self.node.write_value(&mut result).unwrap();
         result
     }
@@ -978,6 +983,16 @@ impl NodeWrapper<'_> {
             });
         }
     }
+}
+
+/// The number of a node that has no text of it, and not both limits. Narrator doesn't read such a
+/// number from the range, so it gets a text too.
+fn number_without_limits(node: &NodeRef) -> Option<f64> {
+    if node.has_value() || node.supports_url() {
+        return None;
+    }
+    let has_limits = node.min_numeric_value().is_some() && node.max_numeric_value().is_some();
+    node.numeric_value().filter(|_| !has_limits)
 }
 
 fn to_i32(number: usize) -> i32 {
@@ -1644,14 +1659,28 @@ patterns! {
         (UIA_ValueIsReadOnlyPropertyId, IsReadOnly, is_read_only, BOOL)
     ), (
         fn SetValue(&self, value: &PCWSTR) -> Result<()> {
-            self.do_action(|| {
+            self.do_complex_action(|node, target_node, target_tree| {
+                if node.is_disabled() {
+                    return Err(element_not_enabled());
+                }
                 // An empty string can be a null pointer, and any client can send what is not Unicode.
                 let value = if value.is_null() {
                     String::new()
                 } else {
                     String::from_utf16_lossy(unsafe { value.as_wide() })
                 };
-                (Action::SetValue, Some(ActionData::Value(value.into())))
+                let data = if number_without_limits(&node).is_some() {
+                    let number = value.trim().parse().ok().filter(|number: &f64| number.is_finite());
+                    ActionData::NumericValue(number.ok_or_else(invalid_arg)?)
+                } else {
+                    ActionData::Value(value.into())
+                };
+                Ok(Some(ActionRequest {
+                    action: Action::SetValue,
+                    target_tree,
+                    target_node,
+                    data: Some(data),
+                }))
             })
         }
     )),

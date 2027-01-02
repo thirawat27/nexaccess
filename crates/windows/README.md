@@ -92,7 +92,9 @@ of the view and an item a tenth of that.
 ## Known issues
 
 - The fix for Windows 10 is tested with what UI Automation asks there, not on Windows 10 itself.
-- What Narrator, NVDA and JAWS say of the new properties has not been listened to yet.
+- Listened to with Narrator and NVDA 2026.3 on Windows 11, not with JAWS.
+- When a row without a label gets the focus, Narrator says only "row" or "selected", and NVDA "data
+  item". Give the row a label, or the focus to its cells.
 - NVDA reads the level of a heading only in documents, from the style of the text, which the adapter
   doesn't give.
 - There is no event when the place of a cell or the size of a table changes, unless the program gives

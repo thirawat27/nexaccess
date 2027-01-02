@@ -37,9 +37,9 @@ modified for nexaccess-windows. In summary:
   keyboard shortcuts, landmarks, valid data, and `invalid` in the ARIA properties; the relations
   LabeledBy, DescribedBy and FlowsTo, told like ControllerFor when they change; descriptions from other
   nodes; rows that can be selected. The framework and the description of the provider are answered for
-  nodes that are gone. No ARIA role for windows, an error instead of 0 for a range without limits,
-  splitters that are not read-only, and no change of the text selection for a node that loses the
-  focus. Values that are not valid Unicode.
+  nodes that are gone. No ARIA role for windows, an error instead of 0 for a range without limits, whose
+  number is given as a text too, splitters that are not read-only, and no change of the text selection
+  for a node that loses the focus. Values that are not valid Unicode.
 - `src/adapter.rs`: events for changed text only for nodes that are in the tree, the selected rows and
   cells of tables, and no panic if an event can't be sent.
 - `src/filters.rs`: relations without the nodes that are not in the tree, where `accesskit_consumer`

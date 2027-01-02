@@ -5,8 +5,8 @@ was forked from is kept as `crates/windows/CHANGELOG-upstream.md`.
 
 ## 0.1.0 (unreleased)
 
-The first version, from `accesskit_windows` 0.35.3, with the same Rust API. Not tried on Windows 10,
-and not listened to with a screen reader yet. To go back, remove the patch line for
+The first version, from `accesskit_windows` 0.35.3, with the same Rust API. Listened to with
+Narrator and NVDA on Windows 11, and not tried on Windows 10. To go back, remove the patch line for
 `accesskit_windows`, or use `nexaccess-winit` 0.1.1.
 
 ### Added
@@ -28,7 +28,8 @@ and not listened to with a screen reader yet. To go back, remove the patch line 
   event that Windows doesn't take no longer ends the program either.
 - NVDA said "unselected" and the old text when a text field lost the focus (AccessKit #920).
 - Narrator called a window a region (AccessKit #938).
-- Narrator read a minimum and maximum of 0 for a number that has none (AccessKit #939).
+- Narrator read a minimum and maximum of 0 for a number that has none (AccessKit #939). Such a
+  number is also given as a text, because Narrator doesn't read it otherwise.
 - A splitter was read-only, so that it couldn't be moved (AccessKit #866).
 - A text range of another provider in the same process is refused. It was taken for one of ours, and
   memory was read that isn't ours (AccessKit #926).

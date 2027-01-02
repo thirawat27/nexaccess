@@ -159,6 +159,30 @@ fn a_number_without_limits_has_none() {
     };
     assert_eq!(limits(&adapter, 1), (Some(0.), None, Ok(5.)));
     assert_eq!(limits(&adapter, 2), (Some(-1.), Some(9.), Ok(5.)));
+
+    // Narrator then reads the number only if there is a text of it.
+    let text = adapter.pattern::<IValueProvider>(1, UIA_ValuePatternId);
+    let text = text.expect("a text of the number");
+    assert_eq!(unsafe { text.Value() }, Ok("5".into()));
+    assert!(
+        adapter
+            .pattern::<IValueProvider>(2, UIA_ValuePatternId)
+            .is_none()
+    );
+    unsafe { text.SetValue(w!(" 7.5 ")) }.unwrap();
+    assert_eq!(
+        adapter.actions.take()[0].data,
+        Some(ActionData::NumericValue(7.5))
+    );
+    for wrong in [w!("seven"), w!("NaN"), w!(""), PCWSTR::null()] {
+        assert!(unsafe { text.SetValue(wrong) }.is_err());
+    }
+    assert!(adapter.actions.take().is_empty());
+    let mut changed = number(Some(0.), None);
+    changed.set_numeric_value(6.);
+    let events = adapter.update(part(vec![(1, changed)], 0));
+    assert_eq!(nodes_with_new(&events, UIA_ValueValuePropertyId), [1]);
+
     let events = adapter.update(part(vec![(1, number(Some(0.), Some(7.)))], 0));
     assert_eq!(
         nodes_with_new(&events, UIA_RangeValueMaximumPropertyId),
