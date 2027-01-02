@@ -1,3 +1,5 @@
+// Modified for nexaccess in 2026 (documentation; forked from atspi-common 0.13.0). See NOTICE.md.
+
 #[cfg(feature = "zbus")]
 use crate::error::AtspiError;
 #[cfg(feature = "zbus")]
@@ -10,6 +12,11 @@ use crate::{
 #[cfg(feature = "zbus")]
 use zbus::message::Header;
 
+/// An object has the focus.
+///
+/// This event is deprecated in AT-SPI. Use
+/// [`StateChangedEvent`](crate::events::object::StateChangedEvent) with
+/// [`State::Focused`](crate::State::Focused).
 #[derive(Debug, PartialEq, Clone, serde::Serialize, serde::Deserialize, Eq, Hash, Default)]
 pub struct FocusEvent {
 	/// The [`crate::ObjectRef`] which the event applies to.

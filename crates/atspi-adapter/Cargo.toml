@@ -21,7 +21,7 @@ simplified-api = []
 [dependencies]
 accesskit = "0.25.2"
 accesskit_consumer = "0.39.3"
-atspi-common = { package = "nexaccess-atspi-common", path = "../atspi-common", version = "0.4.5", default-features = false }
+atspi-common = { package = "nexaccess-atspi-common", path = "../atspi-common", version = "0.4.6", default-features = false }
 serde = "1.0"
 unicode-segmentation = "1.12"
 zbus = { workspace = true }

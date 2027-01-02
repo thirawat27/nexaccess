@@ -17,6 +17,7 @@ use zbus::names::OwnedBusName;
 
 use crate::{accessible::AccessibleProxy, concurrent, uncached, AtspiError};
 
+/// The registry, where assistive technologies say which events they want.
 #[zbus::proxy(
 	interface = "org.a11y.atspi.Registry",
 	default_service = "org.a11y.atspi.Registry",

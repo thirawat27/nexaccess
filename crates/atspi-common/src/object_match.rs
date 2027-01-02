@@ -34,17 +34,27 @@ pub enum TreeTraversalType {
 ///
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ObjectMatchRule {
+	/// The states to look for.
 	#[serde(deserialize_with = "known::states")]
 	pub states: StateSet,
+	/// How many of the states an object must have.
 	pub states_mt: MatchType,
+	/// The attributes to look for, by name.
 	pub attr: HashMap<String, String>,
+	/// How many of the attributes an object must have.
 	pub attr_mt: MatchType,
+	/// The roles to look for.
 	#[serde(with = "role_bits")]
 	pub roles: Vec<Role>,
+	/// Whether an object must have one of the roles. It has only one, so [`MatchType::All`] finds
+	/// nothing if there are several.
 	pub roles_mt: MatchType,
+	/// The interfaces to look for.
 	#[serde(deserialize_with = "known::interfaces")]
 	pub ifaces: InterfaceSet,
+	/// How many of the interfaces an object must have.
 	pub ifaces_mt: MatchType,
+	/// Whether to find the objects that do not match instead.
 	pub invert: bool,
 	// Private phantom, gets compiled away.
 	// Here to ensure the builder is the only route to obtain a `MatchRule`

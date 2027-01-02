@@ -6,6 +6,16 @@
 // Modified for nexaccess-macos: the `column`, `table`, `outline`, `rotor` and
 // `search` modules, and an empty crate on other systems. See NOTICE.md.
 
+//! Shows an [AccessKit](https://accesskit.dev/) tree to VoiceOver and the other assistive technologies of macOS,
+//! through NSAccessibility.
+//!
+//! `SubclassingAdapter` is for views of others, such as that of a windowing library: it takes over
+//! the accessibility methods of the view by itself. If the `NSView` class is your own, implement
+//! these methods with `Adapter`. Both give back `QueuedEvents` for a change, which must be
+//! raised once nothing is borrowed any more.
+//!
+//! The README has an example, and what VoiceOver does not say yet.
+
 // Empty where AppKit doesn't exist, so that a workspace with it builds on every system.
 #![cfg(target_os = "macos")]
 #![deny(unsafe_op_in_unsafe_fn)]

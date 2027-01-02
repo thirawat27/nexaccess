@@ -17,10 +17,12 @@ use serde::Serialize;
 #[cfg(feature = "zbus")]
 use zbus::message::{Body as DbusBody, Header};
 
+/// A property of a window has changed.
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize, Eq, Hash, Default)]
 pub struct PropertyChangeEvent {
 	/// The [`crate::ObjectRef`] which the event applies to.
 	pub item: ObjectRefOwned,
+	/// The name of the property.
 	pub property: String,
 }
 
@@ -44,6 +46,7 @@ pub struct MaximizeEvent {
 
 impl_event_type_properties_for_event!(MaximizeEvent);
 
+/// A window has its usual size again, after it was minimized or maximized.
 #[derive(Debug, PartialEq, Clone, serde::Serialize, serde::Deserialize, Eq, Hash, Default)]
 pub struct RestoreEvent {
 	/// The [`crate::ObjectRef`] which the event applies to.
@@ -70,6 +73,7 @@ pub struct CreateEvent {
 
 impl_event_type_properties_for_event!(CreateEvent);
 
+/// A window is in another window now.
 #[derive(Debug, PartialEq, Clone, serde::Serialize, serde::Deserialize, Eq, Hash, Default)]
 pub struct ReparentEvent {
 	/// The [`crate::ObjectRef`] which the event applies to.
@@ -96,6 +100,7 @@ pub struct DesktopDestroyEvent {
 
 impl_event_type_properties_for_event!(DesktopDestroyEvent);
 
+/// A window no longer exists.
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize, Eq, Hash, Default)]
 pub struct DestroyEvent {
 	/// The [`crate::ObjectRef`] which the event applies to.
@@ -103,6 +108,7 @@ pub struct DestroyEvent {
 }
 impl_event_type_properties_for_event!(DestroyEvent);
 
+/// A window has become the active one.
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize, Eq, Hash, Default)]
 pub struct ActivateEvent {
 	/// The [`crate::ObjectRef`] which the event applies to.
@@ -111,6 +117,7 @@ pub struct ActivateEvent {
 
 impl_event_type_properties_for_event!(ActivateEvent);
 
+/// A window is no longer the active one.
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize, Eq, Hash, Default)]
 pub struct DeactivateEvent {
 	/// The [`crate::ObjectRef`] which the event applies to.
@@ -119,6 +126,7 @@ pub struct DeactivateEvent {
 
 impl_event_type_properties_for_event!(DeactivateEvent);
 
+/// A window was put in front of others.
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize, Eq, Hash, Default)]
 pub struct RaiseEvent {
 	/// The [`crate::ObjectRef`] which the event applies to.
@@ -127,6 +135,7 @@ pub struct RaiseEvent {
 
 impl_event_type_properties_for_event!(RaiseEvent);
 
+/// A window was put behind others.
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize, Eq, Hash, Default)]
 pub struct LowerEvent {
 	/// The [`crate::ObjectRef`] which the event applies to.
@@ -135,6 +144,7 @@ pub struct LowerEvent {
 
 impl_event_type_properties_for_event!(LowerEvent);
 
+/// A window was moved.
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize, Eq, Hash, Default)]
 pub struct MoveEvent {
 	/// The [`crate::ObjectRef`] which the event applies to.
@@ -152,6 +162,7 @@ pub struct ResizeEvent {
 
 impl_event_type_properties_for_event!(ResizeEvent);
 
+/// A window was rolled up, so that only its title bar is there.
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize, Eq, Hash, Default)]
 pub struct ShadeEvent {
 	/// The [`crate::ObjectRef`] which the event applies to.
@@ -160,6 +171,7 @@ pub struct ShadeEvent {
 
 impl_event_type_properties_for_event!(ShadeEvent);
 
+/// A window that was rolled up is open again.
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize, Eq, Hash, Default)]
 pub struct UUshadeEvent {
 	/// The [`crate::ObjectRef`] which the event applies to.
@@ -168,6 +180,7 @@ pub struct UUshadeEvent {
 
 impl_event_type_properties_for_event!(UUshadeEvent);
 
+/// The decoration of a window has changed.
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize, Eq, Hash, Default)]
 pub struct RestyleEvent {
 	/// The [`crate::ObjectRef`] which the event applies to.

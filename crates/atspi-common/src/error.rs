@@ -193,10 +193,13 @@ impl From<ObjectPathConversionError> for AtspiError {
 	}
 }
 
+/// Why no number could be read from the end of an object path.
 #[allow(clippy::module_name_repetitions)]
 #[derive(Clone, Debug)]
 pub enum ObjectPathConversionError {
+	/// The path does not have one.
 	NoIdAvailable,
+	/// What is there is not a number.
 	ParseError(<i64 as std::str::FromStr>::Err),
 }
 impl std::fmt::Display for ObjectPathConversionError {

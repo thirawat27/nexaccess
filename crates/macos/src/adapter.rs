@@ -83,6 +83,8 @@ impl ActionHandler for PlaceholderActionHandler {
     fn do_action(&mut self, _request: ActionRequest) {}
 }
 
+/// Shows the AccessKit tree of one view to assistive technologies, for a view whose class is your
+/// own. Otherwise use [`SubclassingAdapter`](crate::SubclassingAdapter).
 #[derive(Debug)]
 pub struct Adapter {
     state: State,

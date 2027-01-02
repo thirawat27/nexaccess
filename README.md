@@ -1,22 +1,178 @@
 # nexaccess
 
-Accessibility adapters for [AccessKit](https://accesskit.dev/) programs (egui, winit, Bevy and the
-others), with more than the originals:
+Accessibility for [AccessKit](https://accesskit.dev/) programs (egui, winit, Bevy and the others),
+with more than the original adapters, and a library for programs that read other programs, such as
+screen readers:
 
-- **Linux**: `nexaccess-unix`, with more of AT-SPI than `accesskit_unix`, on
+- **Linux and the BSDs**: `nexaccess-unix`, with more of AT-SPI than `accesskit_unix`, on
   [zbus](https://crates.io/crates/zbus) 6, for Orca.
 - **macOS**: `nexaccess-macos`, with more of NSAccessibility than `accesskit_macos`, for VoiceOver,
-  Voice Control, Zoom and the other assistive technologies of macOS. See [macOS](#macos).
+  Voice Control, Zoom and the other assistive technologies of macOS.
+- **Assistive technologies on Linux**: `nexaccess-atspi`, which listens to applications, reads them
+  and searches in them, on zbus 6.
 
-Both have the Rust API of the AccessKit adapter they replace, so a program that uses
-`accesskit_winit` or eframe gets them with a `[patch.crates-io]` and no change to its code. A program
-that uses winit itself can take `nexaccess-winit` instead, which has both. See
-[With winit](#with-winit).
+The adapters have the Rust API of the AccessKit ones they replace. A program that uses
+`accesskit_winit` or eframe gets them with a `[patch.crates-io]` and no change to its code.
 
 nexaccess started as a fork of `accesskit_unix` and `atspi` and is now a project of its own, with
 its own features and releases. It is here to stay, also when the upstream crates move to zbus 6.
 It is not affiliated with or endorsed by the AccessKit project or the Odilia project (atspi); bugs
 in nexaccess belong in this repository, not upstream.
+
+## Contents
+
+- [Which package do I need?](#which-package-do-i-need)
+- [Getting started](#getting-started): [egui and `accesskit_winit`](#under-accesskit_winit-eguieframe-anything-that-depends-on-accesskit_unix),
+  [winit](#with-winit), [your own windows](#directly), [a screen reader](#for-assistive-technologies)
+- [Does it work?](#does-it-work) and [If something goes wrong](#if-something-goes-wrong)
+- [What it adds on Linux](#what-it-adds-on-linux)
+- [macOS](#macos)
+- [How it fits together](#how-it-fits-together)
+- [Requirements](#requirements)
+- [Packages](#packages), [Why it started](#why-it-started), [Licence](#licence), [Contributing](#contributing)
+
+## Which package do I need?
+
+| Your program                                                       | What to do                                                                    |
+|--------------------------------------------------------------------|-------------------------------------------------------------------------------|
+| uses egui/eframe, or anything else that brings `accesskit_winit`   | [patch the adapters](#under-accesskit_winit-eguieframe-anything-that-depends-on-accesskit_unix); your code stays as it is |
+| uses winit itself                                                  | [`nexaccess-winit`](#with-winit)                                              |
+| makes its windows without winit                                    | [`nexaccess-unix` and `nexaccess-macos`](#directly)                           |
+| reads other programs: a screen reader, a test tool                 | [`nexaccess-atspi`](#for-assistive-technologies)                              |
+
+The other packages are parts of these, and come with them.
+
+## Getting started
+
+### Under `accesskit_winit`, `egui`/`eframe` (anything that depends on `accesskit_unix`)
+
+You don't change your code. Add these lines to the `Cargo.toml` of your workspace root:
+
+```toml
+[patch.crates-io]
+accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "nexaccess-unix-v0.3.16" }
+accesskit_macos = { git = "https://github.com/thirawat27/nexaccess", tag = "nexaccess-macos-v0.5.5" }
+```
+
+Take only the line you need if your program is for one system. Each adapter has its own tags,
+because each has its own releases; both lines are safe in a program for all systems, as each patch
+is empty on the others.
+
+Cargo then builds a forwarding shim, [`shim/accesskit_unix`](shim/accesskit_unix) or
+[`shim/accesskit_macos`](shim/accesskit_macos), wherever `accesskit_unix` 0.24 or `accesskit_macos`
+0.27 was asked for. A shim has the name, version and features of the original and re-exports the
+nexaccess package. It is not published to crates.io, because the name belongs to AccessKit.
+
+Then check that it is used:
+
+```sh
+cargo tree -i nexaccess-unix --target x86_64-unknown-linux-gnu
+cargo tree -i nexaccess-macos --target aarch64-apple-darwin
+```
+
+and, on Linux, that the zbus 5 stack is gone:
+
+```sh
+cargo tree -i zvariant      # error: package ID specification `zvariant` did not match any packages
+cargo tree -i zbus_names    # same
+```
+
+CI does this with a fresh program that uses `accesskit_winit`, on every change.
+
+**Offline and vendored builds.** If you can't fetch from git when you build, copy
+`shim/accesskit_unix` into your repository, change its `nexaccess-unix` dependency from `path`
+to `"0.3"`, and patch with `{ path = "third_party/accesskit_unix" }` instead. The same goes for
+`shim/accesskit_macos`, whose dependency `nexaccess-macos` becomes `"0.5"`.
+
+**To go back**, remove the lines and run `cargo update`.
+
+### With winit
+
+`nexaccess-winit` has the API and features of `accesskit_winit` 0.34.3, and uses `nexaccess-unix` on
+Linux and the BSDs and `nexaccess-macos` on macOS. It needs no patch:
+
+```toml
+[dependencies]
+accesskit = "0.25"
+nexaccess-winit = "0.1"
+winit = "0.30"
+```
+
+and `use nexaccess_winit::Adapter` where you would use `accesskit_winit::Adapter`. On the other
+systems it has the adapters of AccessKit. Its [README](crates/winit/README.md) has a whole program
+to start from.
+
+### Directly
+
+For windows that don't come from winit, take the adapter of each system:
+
+```toml
+[target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
+nexaccess-unix = "0.3"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+nexaccess-macos = "0.5"
+```
+
+Use `nexaccess_unix::Adapter` where you would use `accesskit_unix::Adapter`, and
+`nexaccess_macos::Adapter` or `SubclassingAdapter` where you would use those of `accesskit_macos`.
+How to use them is in the READMEs of [`nexaccess-unix`](crates/unix/README.md) and
+[`nexaccess-macos`](crates/macos/README.md).
+
+### For assistive technologies
+
+```toml
+[dependencies]
+nexaccess-atspi = "0.5"
+```
+
+It has everything `atspi` 0.30 has: events, proxies and direct (peer-to-peer) connections. It can
+also search applications that cannot search themselves, and goes on hearing events when the registry
+of the accessibility bus is started again. Its [README](crates/atspi/README.md) explains events,
+reading and searching with examples, and how to move from `atspi`.
+
+## Does it work?
+
+### On Linux
+
+1. Install `at-spi2-core`, if your desktop has not done so, and start your program.
+2. Turn accessibility on. Orca does it when it starts. Without Orca:
+
+   ```sh
+   dbus-send --session --print-reply --dest=org.a11y.Bus /org/a11y/bus org.freedesktop.DBus.Properties.Set \
+     string:org.a11y.Status string:IsEnabled variant:boolean:true
+   ```
+
+3. Print what an assistive technology sees, from a checkout of this repository. The name is that of
+   the application, or leave it out for all of them:
+
+   ```sh
+   cargo run -p nexaccess-atspi --example tree -- my-program
+   ```
+
+`cargo run -p nexaccess-unix --example demo` is a program to compare with. Accerciser shows the
+same with a window around it.
+
+### On macOS
+
+Turn VoiceOver on with Command-F5 and move through your window with the VO keys (Control-Option)
+and the arrows. Accessibility Inspector, which comes with Xcode, shows the attributes;
+[`examples/ax-dump`](examples/ax-dump) prints them without Xcode.
+
+## If something goes wrong
+
+| What you see | Why, and what to do |
+|---|---|
+| Cargo warns ``Patch `accesskit_unix v0.24.2` was not used in the crate graph`` | Nothing asks for `accesskit_unix` 0.24. Look at the version with `cargo tree -i accesskit_unix`, and run `cargo update` if `Cargo.lock` is older than the patch. The patch must be in the `Cargo.toml` of the workspace root. |
+| `zvariant` is still there after the patch | Another dependency uses zbus 5. `cargo tree -i zvariant` says which. |
+| ``Both "async-io" (default) and "tokio" features cannot be enabled at the same time`` | Turn off the default features where you turn on `tokio`. They are on if any package in the tree asks for them. |
+| A panic that the adapter `must be created before the window is shown` | Create the window with `with_visible(false)`, then the adapter, then call `set_visible(true)`. |
+| A screen reader says nothing on Linux | Accessibility is off, or `at-spi2-core` is missing: see [Does it work?](#does-it-work). If the program is listed but empty, it has not answered the request for the first tree. |
+| Objects are at the wrong place under Wayland | A program can't know where its window is there. |
+| Copy, cut and paste do nothing | Give nexaccess [your clipboard](crates/unix/README.md#copy-cut-and-paste). |
+
+If that doesn't help, open an [issue](https://github.com/thirawat27/nexaccess/issues) with the
+system, the versions from `cargo tree`, and what the `tree` example or `ax-dump` prints.
 
 ## What it adds on Linux
 
@@ -41,117 +197,14 @@ Compared with `accesskit_unix` 0.24.2, with the same Rust API:
 The times are from `cargo run --release -p nexaccess-atspi-adapter --example bench_updates` on one
 machine, before and after the change; yours will differ.
 
-For assistive technologies, the `nexaccess-atspi*` packages have everything `atspi` 0.30 has:
-events, proxies and direct (peer-to-peer) connections, on zbus 6. They can also search
-applications that cannot search themselves; see the
-[README of `nexaccess-atspi`](crates/atspi/README.md), also for how to move from `atspi`.
-
-## Why it started
-
-zbus 6 merged `zvariant`, `zvariant_derive` and `zbus_names` into `zbus`, and the standalone
-crates are no longer maintained (RUSTSEC-2026-0370, RUSTSEC-2026-0371, RUSTSEC-2026-0372).
-`accesskit_unix` 0.24 and `atspi` 0.29 still depend on zbus 5 and those crates, so every program
-that uses `accesskit_winit` on Linux pulls them in. nexaccess began as the same code on zbus 6.
-
-## Packages
-
-| Package                   | Fork of                         |
-|---------------------------|---------------------------------|
-| `nexaccess-unix`          | `accesskit_unix` 0.24.2         |
-| `nexaccess-atspi-adapter` | `accesskit_atspi_common` 0.21.2 |
-| `nexaccess-atspi`         | `atspi` 0.29.0                  |
-| `nexaccess-atspi-common`  | `atspi-common` 0.13.0           |
-| `nexaccess-atspi-connection` | `atspi-connection` 0.14.0    |
-| `nexaccess-atspi-proxies` | `atspi-proxies` 0.13.0          |
-| `nexaccess-macos`         | `accesskit_macos` 0.27.3        |
-| `nexaccess-winit`         | `accesskit_winit` 0.34.3        |
-
-`nexaccess-unix` has the public API and features of `accesskit_unix` 0.24.2, plus
-[`set_clipboard`](crates/unix/README.md#copy-cut-and-paste): `async-io`
-(default) for programs without an async runtime or with one other than Tokio, and `tokio`.
-[NOTICE.md](NOTICE.md) lists every change from upstream.
-
-## Using it
-
-### Directly
-
-```toml
-[target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
-nexaccess-unix = "0.3"
-```
-
-and use `nexaccess_unix::Adapter` where you would use `accesskit_unix::Adapter`.
-
-### With winit
-
-`nexaccess-winit` has the API and features of `accesskit_winit` 0.34.3, and uses `nexaccess-unix` on
-Linux and the BSDs and `nexaccess-macos` on macOS. It needs no patch:
-
-```toml
-[dependencies]
-nexaccess-winit = "0.1"
-```
-
-and `use nexaccess_winit::Adapter` where you would use `accesskit_winit::Adapter`. On the other
-systems it has the adapters of AccessKit. See its [README](crates/winit/README.md).
-
-### Under `accesskit_winit`, `egui`/`eframe` (anything that depends on `accesskit_unix`)
-
-You don't change your code. Add these lines to the `Cargo.toml` of your workspace root:
-
-```toml
-[patch.crates-io]
-accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "nexaccess-unix-v0.3.16" }
-```
-
-Cargo then builds a forwarding shim, [`shim/accesskit_unix`](shim/accesskit_unix), wherever
-`accesskit_unix` 0.24 was asked for. The shim is called `accesskit_unix`, has version 0.24.2 and
-the same features (`async-io`, `tokio`), and re-exports `nexaccess-unix`. It is empty on
-Windows, macOS and Android, so the same patch is safe in a cross-platform program. It is not
-published to crates.io, because the name belongs to AccessKit.
-
-If you can't fetch from git when you build (vendored or offline builds), copy
-`shim/accesskit_unix` into your repository, change its `nexaccess-unix` dependency from `path`
-to `"0.3"`, and patch with `{ path = "third_party/accesskit_unix" }` instead.
-
-Then check that the zbus 5 stack is gone:
-
-```sh
-cargo tree -i zvariant      # error: package ID specification `zvariant` did not match any packages
-cargo tree -i zbus_names    # same
-```
-
-CI runs these steps on a fresh program that uses `accesskit_winit`, on every change.
-
-### On Linux and macOS at once
-
-Patch each from its own tag; each shim is empty on the other systems:
-
-```toml
-[patch.crates-io]
-accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "nexaccess-unix-v0.3.16" }
-accesskit_macos = { git = "https://github.com/thirawat27/nexaccess", tag = "nexaccess-macos-v0.5.5" }
-```
+An application also stays there for screen readers when the accessibility bus or its registry is
+started again while it runs.
 
 ## macOS
 
-`nexaccess-macos` is a fork of `accesskit_macos` 0.27.3 with the same Rust API. Use
-`nexaccess_macos::Adapter` (or `SubclassingAdapter`) where you would use the `accesskit_macos`
-ones, or patch it in under `accesskit_winit` and eframe:
-
-```toml
-[patch.crates-io]
-accesskit_macos = { git = "https://github.com/thirawat27/nexaccess", tag = "nexaccess-macos-v0.5.5" }
-```
-
-Cargo then builds the forwarding shim [`shim/accesskit_macos`](shim/accesskit_macos) (version
-0.27.3, re-exports `nexaccess-macos`) wherever `accesskit_macos` 0.27 was asked for. Check it with
-`cargo tree -i nexaccess-macos --target aarch64-apple-darwin`. Directly:
-
-```toml
-[target.'cfg(target_os = "macos")'.dependencies]
-nexaccess-macos = "0.5"
-```
+`nexaccess-macos` is a fork of `accesskit_macos` 0.27.3 with the same Rust API.
+[Getting started](#getting-started) says how to use it, and its [README](crates/macos/README.md) has
+an example.
 
 ### What it adds on macOS
 
@@ -202,11 +255,62 @@ Checked with VoiceOver on macOS 26:
 - The selected state of ListBox items is not reported (from upstream,
   [AccessKit#520](https://github.com/AccessKit/accesskit/issues/520)).
 
-## Platform support
+## How it fits together
 
-`nexaccess-unix` talks to AT-SPI over D-Bus, so it only does something on Linux and the BSDs;
-`nexaccess-macos` only on macOS, and it is empty elsewhere. The workspace builds on any target;
-CI tests it on Linux and on macOS.
+```text
+   your program                                  a screen reader, a test tool
+        |                                                    |
+   AccessKit tree                                     nexaccess-atspi
+        |                                              |          |
+   nexaccess-winit  (or your own windows)   -connection: events  -proxies: questions
+     |           |                                     |          |
+nexaccess-macos  nexaccess-unix                        +----+-----+
+     |           (nexaccess-atspi-adapter                   |
+NSAccessibility   translates the tree)                      |
+     |                  |                                   |
+ VoiceOver              +--------- accessibility bus -------+
+```
+
+The program describes its window as a tree of nodes: what each one is, what it says and what can be
+done with it. The adapter keeps that tree, answers questions about it, and tells what has changed.
+What the user does through the assistive technology comes back to the program as an
+`accesskit::ActionRequest`. All of it starts when an assistive technology is there; before that, no
+tree is made.
+
+`nexaccess-atspi-common` has the types both sides use.
+
+## Requirements
+
+- Rust 1.89 or later, which is what zbus 6 needs.
+- On Linux and the BSDs `at-spi2-core` while the program runs, not to build it. Without it
+  the program runs as usual, and nobody can read it. Building with winit takes `libwayland-dev` and
+  `libxkbcommon-dev`, or what your distribution calls them.
+- `nexaccess-unix` does something on Linux and the BSDs only, and `nexaccess-macos` on macOS only.
+  The workspace builds on any target; CI tests it on Linux and on macOS.
+- On Windows, iOS and Android, `nexaccess-winit` has the adapters of AccessKit.
+
+## Packages
+
+| Package                   | Fork of                         |
+|---------------------------|---------------------------------|
+| [`nexaccess-unix`](crates/unix/README.md) | `accesskit_unix` 0.24.2         |
+| [`nexaccess-atspi-adapter`](crates/atspi-adapter/README.md) | `accesskit_atspi_common` 0.21.2 |
+| [`nexaccess-atspi`](crates/atspi/README.md) | `atspi` 0.29.0                  |
+| [`nexaccess-atspi-common`](crates/atspi-common/README.md) | `atspi-common` 0.13.0           |
+| [`nexaccess-atspi-connection`](crates/atspi-connection/README.md) | `atspi-connection` 0.14.0    |
+| [`nexaccess-atspi-proxies`](crates/atspi-proxies/README.md) | `atspi-proxies` 0.13.0          |
+| [`nexaccess-macos`](crates/macos/README.md) | `accesskit_macos` 0.27.3        |
+| [`nexaccess-winit`](crates/winit/README.md) | `accesskit_winit` 0.34.3        |
+
+Every package is on crates.io and has a README of its own. [NOTICE.md](NOTICE.md) lists every change
+from upstream, and [CHANGELOG.md](CHANGELOG.md) what is new.
+
+## Why it started
+
+zbus 6 merged `zvariant`, `zvariant_derive` and `zbus_names` into `zbus`, and the standalone
+crates are no longer maintained (RUSTSEC-2026-0370, RUSTSEC-2026-0371, RUSTSEC-2026-0372).
+`accesskit_unix` 0.24 and `atspi` 0.29 still depend on zbus 5 and those crates, so every program
+that uses `accesskit_winit` on Linux pulls them in. nexaccess began as the same code on zbus 6.
 
 ## Licence
 

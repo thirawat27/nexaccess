@@ -121,6 +121,9 @@ impl Debug for AdapterState {
     }
 }
 
+/// Shows the AccessKit tree of one window to assistive technologies.
+///
+/// Dropping it takes the window off the accessibility bus.
 #[derive(Debug)]
 pub struct Adapter {
     messages: Sender<Message>,

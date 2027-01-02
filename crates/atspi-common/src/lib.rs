@@ -19,6 +19,7 @@ extern crate static_assertions;
 #[macro_use]
 pub(crate) mod macros;
 
+/// What can be done with an object: [`Action`].
 pub mod action;
 #[cfg(feature = "wrappers")]
 pub use crate::events::event_wrappers::{
@@ -26,20 +27,26 @@ pub use crate::events::event_wrappers::{
 	MouseEvents, ObjectEvents, TerminalEvents, WindowEvents,
 };
 pub use action::Action;
+/// The rules of a search: [`ObjectMatchRule`].
 pub mod object_match;
 pub use object_match::{MatchType, ObjectMatchRule, SortOrder, TreeTraversalType};
+/// References to objects in applications: [`ObjectRef`].
 pub mod object_ref;
 pub use object_ref::{ObjectRef, ObjectRefOwned};
+/// Whether something was inserted or deleted: [`Operation`].
 pub mod operation;
 pub use operation::Operation;
 pub mod interface;
 pub use interface::{Interface, InterfaceSet};
+/// The states of objects, such as focused or checked: [`State`] and [`StateSet`].
 pub mod state;
 pub use state::{State, StateSet};
 pub mod cache;
 pub use cache::{CacheItem, LegacyCacheItem};
+/// The errors of all `atspi` crates: [`AtspiError`].
 pub mod error;
 pub use error::AtspiError;
+/// What applications tell: one type for each event, and the traits they have in common.
 pub mod events;
 pub use events::{EventProperties, EventTypeProperties};
 mod role;
@@ -52,6 +59,7 @@ pub use relation_type::RelationType;
 use serde::{Deserialize, Serialize};
 use zbus::Type;
 
+/// A [`std::result::Result`] with [`AtspiError`].
 pub type Result<T> = std::result::Result<T, AtspiError>;
 
 /// Describes a selection of text, including selections across object boundaries.

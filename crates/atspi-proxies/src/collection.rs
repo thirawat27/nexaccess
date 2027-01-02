@@ -20,6 +20,8 @@ use atspi_common::object_ref::ObjectRefOwned;
 
 use crate::common::{ObjectMatchRule, SortOrder, TreeTraversalType};
 
+/// Searches below an object, which the application does itself. See [`Search`](crate::search::Search)
+/// for one that also works without.
 #[zbus::proxy(interface = "org.a11y.atspi.Collection", assume_defaults = true)]
 pub trait Collection {
 	/// The active descendant of the given object.

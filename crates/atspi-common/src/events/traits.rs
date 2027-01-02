@@ -26,9 +26,13 @@ use zbus::Type;
 ///
 /// This trait *is* object-safe.
 pub trait EventTypeProperties {
+	/// The name of the signal, such as `StateChanged`.
 	fn member(&self) -> &'static str;
+	/// The interface of the signal, such as `org.a11y.atspi.Event.Object`.
 	fn interface(&self) -> &'static str;
+	/// The rule with which the bus sends these signals to a client.
 	fn match_rule(&self) -> &'static str;
+	/// The name with which a client registers for the event, such as `Object:StateChanged`.
 	fn registry_string(&self) -> &'static str;
 }
 
@@ -40,8 +44,11 @@ pub trait EventTypeProperties {
 ///
 /// This trait *is* object-safe.
 pub trait EventProperties {
+	/// The name on the bus of the application that sent the event.
 	fn sender(&self) -> UniqueName<'_>;
+	/// Where that application has the object.
 	fn path(&self) -> ObjectPath<'_>;
+	/// The object the event is about: both of them together.
 	fn object_ref(&self) -> ObjectRef<'_> {
 		// Not `ObjectRef::new`: a signal from the null path has a sender all the same.
 		ObjectRef::Borrowed { name: self.sender().into(), path: self.path() }
@@ -107,6 +114,7 @@ pub trait RegistryEventString {
 /// A 'alias'-trait that combines all the `DBus` related traits.
 pub trait DBusProperties: DBusMember + DBusInterface + DBusMatchRule + RegistryEventString {}
 
+/// Makes an event from a [`zbus::Message`] after checking that it is the right one.
 #[cfg(feature = "zbus")]
 pub trait MessageConversionExt<'a, B>: 'a + MessageConversion<'a, Body<'a> = B>
 where
@@ -187,6 +195,7 @@ where
 	}
 }
 
+/// Makes an event from a [`zbus::Message`], and the body of a message from an event.
 #[cfg(feature = "zbus")]
 pub trait MessageConversion<'a>: DBusProperties {
 	/// What is the body type of this event.

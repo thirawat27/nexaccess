@@ -18,7 +18,74 @@ technologies of macOS:
 It is a fork of `accesskit_macos` 0.27.3 with the same Rust API: use `nexaccess_macos::Adapter`
 or `nexaccess_macos::SubclassingAdapter` where you would use the `accesskit_macos` ones. To use it
 under `accesskit_winit`, egui or anything else that depends on `accesskit_macos`, see the
-[README of the repository](https://github.com/thirawat27/nexaccess#macos).
+[README of the repository](https://github.com/thirawat27/nexaccess#getting-started). With winit and no
+other library in between, [`nexaccess-winit`](https://crates.io/crates/nexaccess-winit) needs no patch.
+
+## Using it
+
+```toml
+[target.'cfg(target_os = "macos")'.dependencies]
+nexaccess-macos = "0.5"
+```
+
+Which adapter to take depends on the `NSView`:
+
+- **The view belongs to a windowing library**: `SubclassingAdapter`. It answers for the view by
+  itself. Create it before the window is shown or has the focus, and before anything observes the
+  view.
+- **The class of the view is your own**: `Adapter`. Implement `accessibilityChildren`,
+  `accessibilityFocusedUIElement` and `accessibilityHitTest:` of the view with its methods
+  `view_children`, `focus` and `hit_test`.
+
+```rust,ignore
+use accesskit::{ActionHandler, ActionRequest, ActivationHandler, TreeUpdate};
+use nexaccess_macos::SubclassingAdapter;
+
+struct Handler;
+
+impl ActivationHandler for Handler {
+    // `None` is fine too; then give the whole tree to the next `update_if_active`.
+    fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
+        Some(whole_tree())
+    }
+}
+
+impl ActionHandler for Handler {
+    fn do_action(&mut self, request: ActionRequest) {
+        // Pass it on to your event loop.
+    }
+}
+
+// SAFETY: `view` points to the `NSView` of a window that exists. On the main thread.
+let mut adapter = unsafe { SubclassingAdapter::new(view, Handler, Handler) };
+
+// When something has changed:
+if let Some(events) = adapter.update_if_active(|| changed_nodes()) {
+    events.raise();
+}
+// When the view gets or loses the focus:
+if let Some(events) = adapter.update_view_focus_state(true) {
+    events.raise();
+}
+```
+
+What `update_if_active` and the others give back must be raised, or VoiceOver hears nothing of the
+change. Let go of locks and borrows first: AppKit may ask the view something meanwhile.
+
+Everything happens on the main thread, and the action handler is called there too.
+
+Call `scroll_settled_event` at the end of a scroll gesture, so that VoiceOver moves its cursor to
+where the element is then.
+
+## Looking at it
+
+- VoiceOver: Command-F5, then Control-Option and the arrows.
+- Accessibility Inspector, which comes with Xcode, shows the attributes of an element.
+- [`examples/ax-dump`](https://github.com/thirawat27/nexaccess/tree/main/examples/ax-dump) prints the
+  tree of a program, and [`examples/ax-check`](https://github.com/thirawat27/nexaccess/tree/main/examples/ax-check)
+  checks what Voice Control, Zoom and Hover Text need.
+- [`examples/voiceover-demo`](https://github.com/thirawat27/nexaccess/tree/main/examples/voiceover-demo)
+  is a winit program with one of everything.
 
 Not affiliated with or endorsed by the AccessKit project.
 

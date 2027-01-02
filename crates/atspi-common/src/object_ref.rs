@@ -36,9 +36,22 @@ pub(crate) const TEST_DEFAULT_OBJECT_REF: ObjectRef<'static> =
 #[derive(Clone, Debug, Eq, Type)]
 #[zvariant(signature = "(so)")]
 pub enum ObjectRef<'o> {
+	/// No object, for example the parent of a root.
 	Null,
-	Owned { name: BusName<'static>, path: ObjectPath<'static> },
-	Borrowed { name: BusName<'o>, path: ObjectPath<'o> },
+	/// An object, with a name and a path of its own.
+	Owned {
+		/// The name of the application on the bus.
+		name: BusName<'static>,
+		/// Where the application has the object.
+		path: ObjectPath<'static>,
+	},
+	/// An object, with a name and a path from elsewhere, such as a message.
+	Borrowed {
+		/// The name of the application on the bus.
+		name: BusName<'o>,
+		/// Where the application has the object.
+		path: ObjectPath<'o>,
+	},
 }
 
 impl<'o> ObjectRef<'o> {

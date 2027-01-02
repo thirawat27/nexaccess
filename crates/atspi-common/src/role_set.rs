@@ -182,6 +182,7 @@ impl std::ops::BitAndAssign for RoleSet {
 	}
 }
 
+/// The roles of a [`RoleSet`], one by one. Made by its `iter` and `into_iter`.
 #[derive(Clone, Debug)]
 pub struct RoleSetIterator {
 	set: RoleSet,

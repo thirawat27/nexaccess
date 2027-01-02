@@ -19,33 +19,72 @@ the upstream crates do not have, and does not wait for them. Two things come fro
 - The Rust API and the features of `nexaccess-winit` stay those of `accesskit_winit`, so that a
   program only has to change the name.
 
+## Where things are
+
+| Directory                 | What is in it                                                                  |
+|---------------------------|--------------------------------------------------------------------------------|
+| `crates/unix`             | the adapter for Linux and the BSDs: D-Bus, and when to connect                 |
+| `crates/atspi-adapter`    | what it says: AccessKit in the terms of AT-SPI, without a bus                  |
+| `crates/macos`            | the adapter for macOS                                                          |
+| `crates/winit`            | both of them for winit windows                                                 |
+| `crates/atspi`            | for assistive technologies: re-exports the three below, and has the examples   |
+| `crates/atspi-common`     | the types: objects, roles, states, events                                      |
+| `crates/atspi-connection` | the connection and its events                                                  |
+| `crates/atspi-proxies`    | the questions to objects, and searches                                         |
+| `shim`                    | the packages that stand in for `accesskit_unix` and `accesskit_macos`; not in the workspace |
+| `examples`                | programs for macOS; not in the workspace                                       |
+| `.github`                 | CI, the release, and the scripts they use                                      |
+
+An answer of an object on Linux is usually wrong in `atspi-adapter`, and missing in
+`crates/unix/src/atspi/interfaces`.
+
 ## Before opening a pull request
+
+You need Rust 1.89 or later. `nexaccess-winit` needs the packages `libwayland-dev` and
+`libxkbcommon-dev` to build on Linux. CI runs everything below, and on macOS what is in the next
+section.
 
 Run, on Linux (or with `--target x86_64-unknown-linux-gnu` for the checks):
 
 ```sh
 cargo test --workspace
 cargo clippy --workspace --all-targets
-cargo check -p nexaccess-unix --no-default-features --features tokio
+cargo test -p nexaccess-unix --no-default-features --features tokio
+cargo test -p nexaccess-atspi -p nexaccess-atspi-connection --all-features
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+python3 .github/release.py check
 ```
 
-`nexaccess-winit` needs the packages `libwayland-dev` and `libxkbcommon-dev` to build on Linux.
+On Windows and macOS `cargo test --workspace` runs too, but without what needs AT-SPI.
 
-With at-spi2-core installed, also run the test that reads an adapter back from a real
-accessibility bus:
+With `at-spi2-core` and `dbus` installed, also run the tests that use a real accessibility bus. They
+are ignored otherwise, and need a session bus of their own, because they end and start what is on it:
 
 ```sh
 dbus-run-session -- cargo test -p nexaccess-unix --test a11y_bus -- --ignored
+dbus-run-session -- cargo test -p nexaccess-unix --test early_calls -- --ignored
 dbus-run-session -- cargo test -p nexaccess-unix --test late_bus -- --ignored
 dbus-run-session -- cargo test -p nexaccess-unix --test recovery -- --ignored
 dbus-run-session -- cargo test -p nexaccess-atspi-connection --test a11y_bus -- --ignored --test-threads=1
+dbus-run-session -- cargo test -p nexaccess-atspi-connection --test registry -- --ignored --test-threads=1
 ```
+
+| Test         | What it shows                                                                         |
+|--------------|---------------------------------------------------------------------------------------|
+| `a11y_bus`   | what a screen reader reads from an adapter, and what a connection hears               |
+| `early_calls`| calls that come before the objects are there                                          |
+| `late_bus`   | an accessibility bus that can't be reached at first                                   |
+| `recovery`   | an application while the bus or its registry ends and starts again                    |
+| `registry`   | an assistive technology while the registry ends and starts again, and what the registry tells |
 
 and, with an X server (`xvfb` will do), the one that opens a winit window:
 
 ```sh
 xvfb-run -a dbus-run-session -- cargo test -p nexaccess-winit --test a11y_bus -- --ignored
 ```
+
+A fix comes with a test that fails without it. If you change the examples in a README, build them:
+nothing does that for you.
 
 ## macOS (`nexaccess-macos`)
 

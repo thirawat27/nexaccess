@@ -6,7 +6,9 @@ AccessKit-derived packages.
 
 ## nexaccess-unix 0.3.16 - unreleased
 
-`nexaccess-unix` 0.3.16, with `nexaccess-atspi-adapter` 0.6.7. The other packages are unchanged.
+`nexaccess-unix` 0.3.16, with `nexaccess-atspi-adapter` 0.6.7, `nexaccess-atspi` 0.5.7,
+`nexaccess-atspi-common` 0.4.6, `nexaccess-atspi-connection` 0.4.7, `nexaccess-atspi-proxies` 0.5.5
+and `nexaccess-winit` 0.1.2, which has new documentation only.
 `cargo update` gives an application the new versions. Nothing in the API is changed. To go back, use
 the tag `nexaccess-unix-v0.3.15`.
 
@@ -21,6 +23,21 @@ the tag `nexaccess-unix-v0.3.15`.
   is turned on.
 - An application no longer panics if the focus is on a node that is not in the tree, for example
   because it was removed or a list has scrolled it away. The root has the focus then (AccessKit #587).
+- For assistive technologies: an `AccessibilityConnection` goes on hearing events when the registry of
+  the accessibility bus ends and another one starts. It registers for them again, as libatspi does.
+  Until now it heard nothing more. That needs the feature `p2p` or `wrappers`; both are on by default.
+- `EventListenerRegisteredEvent` can be made from the signal of at-spi2-core 2.55 and later, which has
+  the wanted properties too. It was an error. They are not kept.
+- `EventListenerEvents`, and with it `Event`, checks the body of these signals, as the events
+  themselves do.
+- `event_stream` leaves out the signal `Ready`, which applications with at-spi2-atk send when they
+  start, such as those of GTK 3. It was an error, which ended the loop of clients that read
+  `while let Some(Ok(event))`.
+
+### Documentation
+- The READMEs are guides now: which package to take, programs to start from, and what to look at if
+  something goes wrong. All of the API of `nexaccess-atspi-common`, `nexaccess-atspi-proxies` and
+  `nexaccess-winit` is documented, and the adapters have a page about the crate.
 
 ## nexaccess-unix 0.3.15 - 2027-01-01
 

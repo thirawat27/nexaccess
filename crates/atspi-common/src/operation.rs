@@ -1,3 +1,5 @@
+// Modified for nexaccess in 2026 (documentation; forked from atspi-common 0.13.0). See NOTICE.md.
+
 use crate::AtspiError;
 use std::{fmt, str::FromStr};
 
@@ -5,12 +7,14 @@ use std::{fmt, str::FromStr};
 /// These correspond to methods available on [`Vec`].
 #[derive(Debug, PartialEq, Clone, serde::Serialize, serde::Deserialize, Eq, Hash, Default)]
 pub enum Operation {
+	/// Something was added.
 	#[default]
 	#[serde(rename = "add")]
 	#[serde(alias = "add/system")]
 	#[serde(alias = "insert")]
 	#[serde(alias = "insert/system")]
 	Insert,
+	/// Something was taken away.
 	#[serde(rename = "delete")]
 	#[serde(alias = "delete/system")]
 	#[serde(alias = "remove")]

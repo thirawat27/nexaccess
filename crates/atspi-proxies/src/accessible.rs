@@ -261,6 +261,7 @@ impl TryFrom<&AccessibleProxy<'_>> for ObjectRefOwned {
 	}
 }
 
+/// Makes an [`AccessibleProxy`] of an [`ObjectRefOwned`].
 pub trait ObjectRefExt {
 	/// Returns an [`AccessibleProxy`], the handle to the object's  `Accessible` interface.
 	///

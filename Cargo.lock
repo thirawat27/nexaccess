@@ -936,7 +936,7 @@ dependencies = [
 
 [[package]]
 name = "nexaccess-atspi"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "futures-lite",
  "nexaccess-atspi-common",
@@ -959,7 +959,7 @@ dependencies = [
 
 [[package]]
 name = "nexaccess-atspi-common"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "assert_matches",
  "enumflags2",
@@ -979,7 +979,7 @@ dependencies = [
 
 [[package]]
 name = "nexaccess-atspi-connection"
-version = "0.4.6"
+version = "0.4.7"
 dependencies = [
  "futures-lite",
  "nexaccess-atspi-common",
@@ -992,7 +992,7 @@ dependencies = [
 
 [[package]]
 name = "nexaccess-atspi-proxies"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "byteorder",
  "futures-lite",
@@ -1038,7 +1038,7 @@ dependencies = [
 
 [[package]]
 name = "nexaccess-winit"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "accesskit",
  "accesskit_android",

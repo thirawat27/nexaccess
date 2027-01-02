@@ -16,6 +16,7 @@
 
 use crate::common::{ClipType, CoordType, Granularity};
 
+/// Reading a text: its characters, words and lines, caret, selections and attributes.
 #[zbus::proxy(interface = "org.a11y.atspi.Text", assume_defaults = true)]
 pub trait Text {
 	/// `AddSelection` method

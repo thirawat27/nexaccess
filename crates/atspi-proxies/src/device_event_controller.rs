@@ -15,24 +15,37 @@
 use serde::{Deserialize, Serialize};
 use zbus::Type;
 
+/// What happened to a key or a mouse button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[repr(u32)]
 pub enum EventType {
+	/// A key was pressed.
 	KeyPressed,
+	/// A key was released.
 	KeyReleased,
+	/// A mouse button was pressed.
 	ButtonPressed,
+	/// A mouse button was released.
 	ButtonReleased,
 }
 
+/// What to do with the key that `GenerateKeyboardEvent` is called with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[repr(u32)]
 pub enum KeySynthType {
+	/// Press the key with this keycode.
 	Press,
+	/// Release the key with this keycode.
 	Release,
+	/// Press the key with this keycode and release it.
 	Pressrelease,
+	/// Press and release the key that has this keysym.
 	Sym,
+	/// Type the text.
 	String,
+	/// Hold these modifiers.
 	Lockmodifiers,
+	/// Let go of these modifiers.
 	Unlockmodifiers,
 }
 
@@ -41,12 +54,19 @@ pub enum KeySynthType {
 /// introspection data says `(uiuuisb)`. It sends `(uiuuisb)` to listeners: see [`ReceivedDeviceEvent`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct DeviceEvent<'a> {
+	/// What happened.
 	pub event_type: EventType,
+	/// The keysym of the key, or the number of the button.
 	pub id: i32,
+	/// The keycode of the key.
 	pub hw_code: i32,
+	/// The modifiers that were held, as bits.
 	pub modifiers: i32,
+	/// When it happened, in milliseconds.
 	pub timestamp: i32,
+	/// The text of the key, or its name if it has none.
 	pub event_string: &'a str,
+	/// Whether `event_string` is a text that would be typed.
 	pub is_text: bool,
 }
 
@@ -54,15 +74,23 @@ pub struct DeviceEvent<'a> {
 /// `(uiuuisb)`: take it as the argument of the `NotifyEvent` method of a keystroke listener.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct ReceivedDeviceEvent<'a> {
+	/// What happened.
 	pub event_type: EventType,
+	/// The keysym of the key, or the number of the button.
 	pub id: i32,
+	/// The keycode of the key.
 	pub hw_code: u32,
+	/// The modifiers that were held, as bits.
 	pub modifiers: u32,
+	/// When it happened, in milliseconds.
 	pub timestamp: i32,
+	/// The text of the key, or its name if it has none.
 	pub event_string: &'a str,
+	/// Whether `event_string` is a text that would be typed.
 	pub is_text: bool,
 }
 
+/// How the events of a keystroke listener are delivered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct EventListenerMode {
 	/// Whether events are delivered synchronously, before the currently focused application sees them.
@@ -78,11 +106,16 @@ pub struct EventListenerMode {
 	pub global: bool,
 }
 
+/// A key that a keystroke listener wants.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct KeyDefinition<'a> {
+	/// Its keycode.
 	pub keycode: i32,
+	/// Its keysym.
 	pub keysym: i32,
+	/// Its name.
 	pub keystring: &'a str,
+	/// Not used. 0 will do.
 	pub unused: i32,
 }
 
@@ -105,6 +138,7 @@ pub struct KeystrokeListener {
 	pub mode: EventListenerMode,
 }
 
+/// Listening to keys, and pressing keys and mouse buttons. It is in the registry.
 #[zbus::proxy(
 	interface = "org.a11y.atspi.DeviceEventController",
 	default_path = "/org/a11y/atspi/registry/deviceeventcontroller",

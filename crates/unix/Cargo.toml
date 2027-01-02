@@ -23,7 +23,7 @@ tokio = ["zbus/tokio", "dep:tokio", "dep:tokio-stream"]
 [dependencies]
 accesskit = "0.25.2"
 accesskit_atspi_common = { package = "nexaccess-atspi-adapter", path = "../atspi-adapter", version = "0.6.7" }
-atspi = { package = "nexaccess-atspi", path = "../atspi", version = "0.5.6", default-features = false, features = ["proxies"] }
+atspi = { package = "nexaccess-atspi", path = "../atspi", version = "0.5.7", default-features = false, features = ["proxies"] }
 serde = "1.0"
 zbus = { workspace = true, features = ["proxy", "service"] }
 

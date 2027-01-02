@@ -13,6 +13,7 @@
 
 use atspi_common::object_ref::ObjectRefOwned;
 
+/// The links in a text.
 #[zbus::proxy(interface = "org.a11y.atspi.Hypertext", assume_defaults = true)]
 pub trait Hypertext {
 	/// `GetLink` method

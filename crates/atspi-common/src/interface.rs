@@ -86,33 +86,40 @@ pub enum Interface {
 pub struct InterfaceSet(BitFlags<Interface>);
 
 impl InterfaceSet {
+	/// A set of these interfaces, one or several joined with `|`.
 	pub fn new<B: Into<BitFlags<Interface>>>(value: B) -> Self {
 		Self(value.into())
 	}
 
+	/// A set without interfaces.
 	#[must_use]
 	pub fn empty() -> InterfaceSet {
 		InterfaceSet(Interface::empty())
 	}
 
+	/// The set as a number, with one bit for each interface.
 	#[must_use]
 	pub fn bits(&self) -> u32 {
 		self.0.bits()
 	}
 
+	/// A set of all interfaces.
 	#[must_use]
 	pub fn all() -> InterfaceSet {
 		InterfaceSet(Interface::all())
 	}
 
+	/// Whether all of these interfaces are in the set.
 	pub fn contains<B: Into<BitFlags<Interface>>>(self, other: B) -> bool {
 		self.0.contains(other)
 	}
 
+	/// Adds these interfaces to the set.
 	pub fn insert<B: Into<BitFlags<Interface>>>(&mut self, other: B) {
 		self.0.insert(other);
 	}
 
+	/// The interfaces of the set, one by one.
 	#[must_use]
 	pub fn iter(&self) -> enumflags2::Iter<Interface> {
 		self.0.iter()

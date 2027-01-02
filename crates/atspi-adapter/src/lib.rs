@@ -5,6 +5,16 @@
 //
 // Modified for nexaccess in 2026 (new modules; forked from accesskit_atspi_common 0.21.2). See NOTICE.md.
 
+//! Translates an [AccessKit](accesskit) tree into the terms of AT-SPI, without a bus.
+//!
+//! An [`Adapter`] holds the tree. For a change of it, it calls an [`AdapterCallback`] with the
+//! objects that come and go and the [`Event`]s to send. A [`PlatformNode`] answers what an assistive
+//! technology can ask about an object, and a [`PlatformRoot`] about the application.
+//!
+//! This is the inner part of `nexaccess-unix`, which puts it on D-Bus; a program wants that one.
+//! The feature `simplified-api` adds the module `simplified`, which is closer to the API of
+//! libatspi, for bindings to other languages.
+
 mod action;
 mod adapter;
 mod callback;

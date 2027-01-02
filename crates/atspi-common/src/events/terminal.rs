@@ -39,6 +39,7 @@ pub struct LineCountChangedEvent {
 
 impl_event_type_properties_for_event!(LineCountChangedEvent);
 
+/// Another program runs in the terminal.
 #[derive(Debug, PartialEq, Clone, serde::Serialize, serde::Deserialize, Eq, Hash, Default)]
 pub struct ApplicationChangedEvent {
 	/// The [`crate::ObjectRef`] which the event applies to.

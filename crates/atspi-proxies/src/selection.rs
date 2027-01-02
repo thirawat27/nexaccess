@@ -12,6 +12,7 @@
 //!
 use atspi_common::object_ref::ObjectRefOwned;
 
+/// Which children of an object are selected, and selecting them.
 #[zbus::proxy(interface = "org.a11y.atspi.Selection", assume_defaults = true)]
 pub trait Selection {
 	/// `ClearSelection` method

@@ -13,6 +13,7 @@
 
 use atspi_common::object_ref::ObjectRefOwned;
 
+/// A table: its cells, headers and selected rows and columns.
 #[zbus::proxy(interface = "org.a11y.atspi.Table", assume_defaults = true)]
 pub trait Table {
 	/// `AddColumnSelection` method

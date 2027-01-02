@@ -13,32 +13,42 @@ use crate::{error::AtspiError, ObjectRef};
 #[cfg(feature = "zbus")]
 use zbus::message::{Body as DbusBody, Header};
 
+/// The mouse pointer has moved to a place on the screen.
 #[derive(Debug, PartialEq, Clone, serde::Serialize, serde::Deserialize, Eq, Hash, Default)]
 pub struct AbsEvent {
 	/// The [`crate::ObjectRef`] which the event applies to.
 	pub item: ObjectRefOwned,
+	/// Its distance from the left, in pixels.
 	pub x: i32,
+	/// Its distance from the top, in pixels.
 	pub y: i32,
 }
 
 impl_event_type_properties_for_event!(AbsEvent);
 
+/// The mouse pointer has moved by a distance.
 #[derive(Debug, PartialEq, Clone, serde::Serialize, serde::Deserialize, Eq, Hash, Default)]
 pub struct RelEvent {
 	/// The [`crate::ObjectRef`] which the event applies to.
 	pub item: ObjectRefOwned,
+	/// How far it went to the right, in pixels.
 	pub x: i32,
+	/// How far it went down, in pixels.
 	pub y: i32,
 }
 
 impl_event_type_properties_for_event!(RelEvent);
 
+/// A mouse button was pressed or released.
 #[derive(Debug, PartialEq, Clone, serde::Serialize, serde::Deserialize, Eq, Hash, Default)]
 pub struct ButtonEvent {
 	/// The [`crate::ObjectRef`] which the event applies to.
 	pub item: ObjectRefOwned,
+	/// The number of the button and `p` for pressed or `r` for released, such as `1p`.
 	pub detail: String,
+	/// How far the pointer is from the left, in pixels.
 	pub mouse_x: i32,
+	/// How far the pointer is from the top, in pixels.
 	pub mouse_y: i32,
 }
 

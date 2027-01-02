@@ -14,6 +14,7 @@
 
 use atspi_common::object_ref::ObjectRefOwned;
 
+/// Showing the objects of one application inside those of another.
 #[zbus::proxy(
 	interface = "org.a11y.atspi.Socket",
 	default_path = "/org/a11y/atspi/accessible/root",

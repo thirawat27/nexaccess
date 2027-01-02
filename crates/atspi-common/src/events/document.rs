@@ -35,12 +35,14 @@ pub struct LoadStoppedEvent {
 	pub item: ObjectRefOwned,
 }
 
+/// The content of a document has changed.
 #[derive(Debug, PartialEq, Clone, serde::Serialize, serde::Deserialize, Eq, Hash, Default)]
 pub struct ContentChangedEvent {
 	/// The [`crate::ObjectRef`] which the event applies to.
 	pub item: ObjectRefOwned,
 }
 
+/// The attributes of a document have changed.
 #[derive(Debug, PartialEq, Clone, serde::Serialize, serde::Deserialize, Eq, Hash, Default)]
 pub struct AttributesChangedEvent {
 	/// The [`crate::ObjectRef`] which the event applies to.

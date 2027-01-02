@@ -68,6 +68,9 @@ All packages
 - The registry strings of `CharWidthChangedEvent` and `UUshadeEvent` name their signals, table
   properties that are not strings are a `Property::Other`, and `CacheEvents` checks the body of
   `RemoveAccessible`.
+- `EventListenerRegisteredEvent` also takes the body of at-spi2-core 2.55 and later, and
+  `EventListenerEvents` checks the bodies.
+- Documentation for the types that had none.
 
 `nexaccess-atspi-proxies`
 - zbus 6 with the `proxy` feature instead of zbus 5 with `async-io`.
@@ -82,6 +85,7 @@ All packages
   proxies that do not cache properties.
 - `RegistryProxy::find_by_name` and `find_by_name_with`, from
   https://github.com/odilia-app/atspi/pull/329, and `Proxies::interfaces`.
+- Documentation for the types that had none.
 
 `nexaccess-atspi`
 - The same features as `atspi` 0.30.0; the connection is `nexaccess-atspi-connection`.
@@ -94,7 +98,9 @@ All packages
   away no longer takes the other peers with it.
 - `remove_match_rule` removes the rule; upstream it added it again.
 - Calls are answered while many events wait in `event_stream`: a task takes them off the
-  connection (new files `event_stream.rs` and `listener.rs`), up to 64 MiB of them.
+  connection (new files `event_stream.rs` and `listener.rs`), up to 64 MiB of them. The signal
+  `Ready` of the cache is left out.
+- New file `registrations.rs`: a new registry is told again which events are wanted.
 
 `nexaccess-atspi-adapter`
 - `zvariant` 5 → `zbus` 6 wire types; depends on `nexaccess-atspi-common`.

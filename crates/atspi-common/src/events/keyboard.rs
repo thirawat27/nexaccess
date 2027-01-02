@@ -14,11 +14,14 @@ use crate::{events::MessageConversion, EventProperties, ObjectRef};
 #[cfg(feature = "zbus")]
 use zbus::message::{Body as DbusBody, Header};
 
+/// A modifier key was pressed or released.
 #[derive(Debug, PartialEq, Clone, serde::Serialize, serde::Deserialize, Eq, Hash, Default)]
 pub struct ModifiersEvent {
 	/// The [`crate::ObjectRef`] which the event applies to.
 	pub item: ObjectRefOwned,
+	/// The modifiers before, as bits.
 	pub previous_modifiers: i32,
+	/// The modifiers now, as bits.
 	pub current_modifiers: i32,
 }
 

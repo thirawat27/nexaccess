@@ -14,6 +14,7 @@
 
 use atspi_common::object_ref::ObjectRefOwned;
 
+/// A link: where it leads, and where it is in its text.
 #[zbus::proxy(interface = "org.a11y.atspi.Hyperlink", assume_defaults = true)]
 pub trait Hyperlink {
 	/// `GetObject` method

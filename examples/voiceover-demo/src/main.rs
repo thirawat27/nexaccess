@@ -7,7 +7,7 @@
 //! headings, a landmark with a link, a table with a merged cell, an expandable button, a tree, custom actions and an
 //! invalid text field labelled by another node. Run it with
 //! `cargo run --manifest-path examples/voiceover-demo/Cargo.toml` and turn VoiceOver on
-//! (Command-F5). What to listen for is in CONTRIBUTING.md, "First session on a Mac".
+//! (Command-F5). What to listen for is in CONTRIBUTING.md, "Checking with VoiceOver".
 //!
 //! Every action the program receives is printed, and the last one is also in the tree, as the
 //! "Last action" text at the bottom.

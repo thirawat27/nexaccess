@@ -72,16 +72,23 @@ use rwh_06 as raw_window_handle;
 
 mod platform_impl;
 
+/// What an assistive technology wants from a window, as the event loop gets it.
 #[derive(Debug)]
 pub struct Event {
+    /// The window it is about.
     pub window_id: WindowId,
+    /// What is wanted.
     pub window_event: WindowEvent,
 }
 
+/// What an assistive technology wants.
 #[derive(Clone, Debug, PartialEq)]
 pub enum WindowEvent {
+    /// Answer with the whole tree, through [`Adapter::update_if_active`].
     InitialTreeRequested,
+    /// Do this, for example click a button or move the focus, and tell the adapter what changed.
     ActionRequested(ActionRequest),
+    /// Nobody needs the tree any more, until it is requested again.
     AccessibilityDeactivated,
 }
 
@@ -131,6 +138,7 @@ impl<T: From<Event> + Send + 'static> DeactivationHandler for WinitDeactivationH
     }
 }
 
+/// Shows the AccessKit tree of one window to assistive technologies.
 pub struct Adapter {
     inner: platform_impl::Adapter,
 }

@@ -12,6 +12,9 @@ Not tried with VoiceOver yet. Nothing in the API is changed. To go back, use the
 - An application no longer panics if the focus is on a node that is not in the tree, for example
   because it was removed or a list has scrolled it away. The root has the focus then (AccessKit #587).
 
+### Documentation
+- The README says which adapter to take and how to use it.
+
 ## 0.5.4 (2026-12-31)
 
 None of this has been tried with VoiceOver yet. To go back, use the tag `nexaccess-macos-v0.5.3`.

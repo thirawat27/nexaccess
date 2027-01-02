@@ -34,8 +34,126 @@ and the name in the code:
 use nexaccess_winit::{Adapter, Event, WindowEvent};
 ```
 
-If you turn off the default features, name the ones you need: `rwh_06`, and for Linux
-`accesskit_unix` with either `async-io` or `tokio`.
+Two rules: create the adapter while the window is still invisible, and give it every event of the
+window before you handle it. A whole program, with a button that counts:
+
+```rust,no_run
+use accesskit::{Action, Node, NodeId, Rect, Role, TreeId, TreeInfo, TreeUpdate};
+use nexaccess_winit::{Adapter, Event as AccessEvent, WindowEvent as AccessWindowEvent};
+use winit::{
+    application::ApplicationHandler,
+    event::WindowEvent,
+    event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
+    window::{Window, WindowId},
+};
+
+const WINDOW: NodeId = NodeId(0);
+const BUTTON: NodeId = NodeId(1);
+
+struct App {
+    proxy: EventLoopProxy<AccessEvent>,
+    window: Option<(Window, Adapter)>,
+    count: u32,
+}
+
+impl App {
+    fn tree(count: u32) -> TreeUpdate {
+        let mut window = Node::new(Role::Window);
+        window.set_label("Example");
+        window.set_children(vec![BUTTON]);
+        let mut button = Node::new(Role::Button);
+        button.set_label(format!("Clicked {count} times"));
+        // In pixels of the window, where it is drawn.
+        button.set_bounds(Rect::new(20.0, 20.0, 220.0, 60.0));
+        button.add_action(Action::Click);
+        button.add_action(Action::Focus);
+        TreeUpdate {
+            nodes: vec![(WINDOW, window), (BUTTON, button)],
+            tree: Some(TreeInfo::new(WINDOW)),
+            tree_id: TreeId::ROOT,
+            focus: BUTTON,
+        }
+    }
+
+    fn update(&mut self) {
+        let count = self.count;
+        if let Some((_, adapter)) = &mut self.window {
+            // The closure only runs if somebody needs the tree.
+            adapter.update_if_active(|| Self::tree(count));
+        }
+    }
+}
+
+impl ApplicationHandler<AccessEvent> for App {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+        let attributes = Window::default_attributes().with_title("Example").with_visible(false);
+        let window = event_loop.create_window(attributes).unwrap();
+        let adapter = Adapter::with_event_loop_proxy(event_loop, &window, self.proxy.clone());
+        window.set_visible(true);
+        self.window = Some((window, adapter));
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        if let Some((window, adapter)) = &mut self.window {
+            adapter.process_event(window, &event);
+        }
+        if event == WindowEvent::CloseRequested {
+            event_loop.exit();
+        }
+        // Draw the window and handle the mouse and the keyboard here, as always.
+    }
+
+    fn user_event(&mut self, _: &ActiveEventLoop, event: AccessEvent) {
+        match event.window_event {
+            AccessWindowEvent::InitialTreeRequested => self.update(),
+            AccessWindowEvent::ActionRequested(request) => {
+                if request.action == Action::Click && request.target_node == BUTTON {
+                    self.count += 1;
+                    self.update();
+                }
+            }
+            AccessWindowEvent::AccessibilityDeactivated => {}
+        }
+    }
+}
+
+fn main() -> Result<(), winit::error::EventLoopError> {
+    let event_loop = EventLoop::with_user_event().build()?;
+    let proxy = event_loop.create_proxy();
+    event_loop.run_app(&mut App { proxy, window: None, count: 0 })
+}
+```
+
+### Which constructor
+
+| Constructor             | The first tree                                   | Requests come                          |
+|-------------------------|--------------------------------------------------|----------------------------------------|
+| `with_event_loop_proxy` | sent later, for `InitialTreeRequested`           | to the event loop                      |
+| `with_mixed_handlers`   | given at once by your `ActivationHandler`        | to the event loop                      |
+| `with_direct_handlers`  | given at once by your `ActivationHandler`        | to your handlers, on any thread        |
+
+The first is the easiest. The others spare some systems an empty tree at the beginning.
+
+## Features
+
+| Feature              | Default | What for                                                              |
+|----------------------|---------|-----------------------------------------------------------------------|
+| `accesskit_unix`     | yes     | Linux and the BSDs. It has the name that it has in `accesskit_winit`  |
+| `async-io`           | yes     | `nexaccess-unix` without Tokio                                        |
+| `tokio`              | no      | `nexaccess-unix` with Tokio, instead of `async-io`                    |
+| `rwh_06`, `rwh_05`   | `rwh_06`| the version of `raw-window-handle`; one of them                       |
+| `accesskit_android`  | no      | Android                                                               |
+
+`winit/x11` and `winit/wayland` are on by default too. If you turn off the default features, name the
+ones you need: `rwh_06`, and for Linux `accesskit_unix` with either `async-io` or `tokio`. With Tokio,
+for example:
+
+```toml
+nexaccess-winit = { version = "0.1", default-features = false, features = ["accesskit_unix", "tokio", "rwh_06"] }
+```
 
 Libraries that depend on `accesskit_winit` by name, such as egui, don't see this package. For those,
 use the patches in the [README of the repository](https://github.com/thirawat27/nexaccess#readme).

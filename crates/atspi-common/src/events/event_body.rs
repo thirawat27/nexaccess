@@ -187,6 +187,7 @@ impl Clone for EventBodyOwned {
 	}
 }
 
+/// The body of an event, `(siiva{sv})`, which borrows from the message. See [`EventBodyOwned`].
 #[derive(Debug, Serialize, Deserialize, PartialEq, Type)]
 pub struct EventBodyBorrowed<'a> {
 	/// kind variant, used for specifying an event triple "object:state-changed:focused",
@@ -277,6 +278,8 @@ impl Clone for EventBodyBorrowed<'_> {
 	}
 }
 
+/// The body of an event as Qt sends it, `(siiv(so))`, which borrows from the message. See
+/// [`EventBodyQtOwned`].
 #[derive(Debug, Type, Deserialize, PartialEq)]
 pub struct EventBodyQtBorrowed<'m> {
 	/// kind variant, used for specifying an event triple "object:state-changed:focused",
@@ -389,7 +392,9 @@ impl From<EventBodyQtOwned> for EventBodyOwned {
 /// Having this type allows to be generic over the event body type.
 #[derive(Debug, Clone, PartialEq)]
 pub enum EventBody<'a> {
+	/// A body of its own.
 	Owned(EventBodyOwned),
+	/// A body that borrows from a message.
 	Borrowed(EventBodyBorrowed<'a>),
 }
 
