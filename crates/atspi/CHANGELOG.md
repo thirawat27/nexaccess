@@ -4,6 +4,24 @@ All notable changes to the nexaccess packages are recorded here. The changelogs 
 releases that nexaccess was forked from are kept as `CHANGELOG-upstream.md` in the
 AccessKit-derived packages.
 
+## nexaccess-unix 0.3.16 - unreleased
+
+`nexaccess-unix` 0.3.16, with `nexaccess-atspi-adapter` 0.6.7. The other packages are unchanged.
+`cargo update` gives an application the new versions. Nothing in the API is changed. To go back, use
+the tag `nexaccess-unix-v0.3.15`.
+
+### Fixed
+- An application that runs while the accessibility bus or its registry ends and starts again is there
+  for screen readers again. Until now it had to be restarted. `accesskit_unix` 0.24.2 does the same.
+- If the accessibility bus can't be reached when accessibility is turned on, it is looked for again,
+  after a second at first and then up to every minute. Until now that was never done.
+- An application no longer stays away from screen readers for good if the state of accessibility can't
+  be read once.
+- An application no longer connects anew, without its windows, if it hears again that accessibility
+  is turned on.
+- An application no longer panics if the focus is on a node that is not in the tree, for example
+  because it was removed or a list has scrolled it away. The root has the focus then (AccessKit #587).
+
 ## nexaccess-unix 0.3.15 - 2027-01-01
 
 `nexaccess-unix` 0.3.15, with `nexaccess-atspi-adapter` 0.6.6, `nexaccess-atspi` 0.5.6,

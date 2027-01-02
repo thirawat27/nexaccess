@@ -130,6 +130,8 @@ All packages
 - Children that are hidden, shown or scrolled, also in plain containers, are told in `adapter.rs`
   (after AccessKit pull request 568); no change of the selection of a new container, nor of the name
   of a focused item; splitters that can be moved; and the relation of a window to its documents.
+- New file `focus.rs`: a focus that is not in the tree goes to the root, where `accesskit_consumer`
+  0.39 panics.
 
 `nexaccess-unix`
 - New files `collection.rs`, `table.rs` and `table_cell.rs` under `src/atspi/interfaces`: the
@@ -146,6 +148,8 @@ All packages
 - `connection::Builder::session()`/`address()` no longer return a `Result`, and
   `ObjectServer::at` returns the interface that was already there instead of `false`; the
   callers were adjusted to keep the old behaviour.
+- The event loop (`context.rs`, `bus.rs`) connects again when the accessibility bus comes back,
+  makes the application known to a new registry, and tries again if the bus can't be reached.
 
 `nexaccess-winit`
 - Depends on `nexaccess-unix` and `nexaccess-macos` instead of `accesskit_unix` and

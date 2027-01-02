@@ -3,6 +3,15 @@
 All notable changes to nexaccess-macos are recorded here. The changelog of the upstream release it
 was forked from is kept as `crates/macos/CHANGELOG-upstream.md`.
 
+## 0.5.5 (unreleased)
+
+Not tried with VoiceOver yet. Nothing in the API is changed. To go back, use the tag
+`nexaccess-macos-v0.5.4`.
+
+### Fixed
+- An application no longer panics if the focus is on a node that is not in the tree, for example
+  because it was removed or a list has scrolled it away. The root has the focus then (AccessKit #587).
+
 ## 0.5.4 (2026-12-31)
 
 None of this has been tried with VoiceOver yet. To go back, use the tag `nexaccess-macos-v0.5.3`.
