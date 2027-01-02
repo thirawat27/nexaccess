@@ -15,6 +15,7 @@ mod editing;
 mod error;
 mod events;
 mod filters;
+mod focus;
 mod hypertext;
 mod ids;
 mod multi_selection;

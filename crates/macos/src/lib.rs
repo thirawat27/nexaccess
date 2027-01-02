@@ -13,6 +13,7 @@
 mod column;
 mod context;
 mod filters;
+mod focus;
 mod node;
 mod outline;
 mod rotor;

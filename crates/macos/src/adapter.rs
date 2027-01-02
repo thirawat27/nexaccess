@@ -11,6 +11,7 @@ use crate::{
     context::{ActionHandlerNoMut, ActionHandlerWrapper, Context},
     event::{EventGenerator, QueuedEvent, QueuedEvents, focus_event},
     filters::{filter, node_at_point},
+    focus::with_known_focus,
     node::{can_be_focused, focus_in_view},
     util::*,
 };
@@ -132,7 +133,7 @@ impl Adapter {
                 is_view_focused,
                 action_handler,
             } => {
-                let tree = Tree::new(update_factory(), *is_view_focused);
+                let tree = Tree::new(with_known_focus(update_factory(), None), *is_view_focused);
                 let context = Context::new(
                     placeholder_context.view.clone(),
                     tree,
@@ -150,7 +151,8 @@ impl Adapter {
             State::Active(context) => {
                 let mut event_generator = EventGenerator::default();
                 let mut tree = context.tree.borrow_mut();
-                tree.update_and_process_changes(update_factory(), &mut event_generator);
+                let update = with_known_focus(update_factory(), Some(tree.state()));
+                tree.update_and_process_changes(update, &mut event_generator);
                 Some(QueuedEvents::new(
                     context.clone(),
                     event_generator.into_events(),
@@ -218,7 +220,7 @@ impl Adapter {
                 mtm,
             } => match activation_handler.request_initial_tree() {
                 Some(initial_state) => {
-                    let tree = Tree::new(initial_state, *is_view_focused);
+                    let tree = Tree::new(with_known_focus(initial_state, None), *is_view_focused);
                     let context = Context::new(view.clone(), tree, Rc::clone(action_handler), *mtm);
                     let result = Rc::clone(&context);
                     self.state = State::Active(context);

@@ -17,6 +17,7 @@ use crate::{
         Place, Scope, Scopes, focus_apart, has_children, node_filter, scoped_children,
         selection_container,
     },
+    focus::with_known_focus,
     ids::IdSet,
     node::{NodeIdOrRoot, NodeWrapper, PlatformNode, PlatformRoot},
     text_attributes::{UnchangedFormats, changed_children_differ_from_neighbors, supports_text},
@@ -856,7 +857,7 @@ impl Adapter {
         root_window_bounds: WindowBounds,
         action_handler: Arc<dyn ActionHandlerNoMut + Send + Sync>,
     ) -> Self {
-        let tree = Tree::new(initial_state, is_window_focused);
+        let tree = Tree::new(with_known_focus(initial_state, None), is_window_focused);
         let focus_id = tree.state().focus().map(|node| node.id());
         let context = Context::new(app_context, tree, action_handler, root_window_bounds);
         context.write_app_context().push_adapter(id, &context);
@@ -956,6 +957,7 @@ impl Adapter {
             handler.only_changed = Some((id, update.tree_id));
         }
         let mut tree = self.context.tree.write().unwrap();
+        let update = with_known_focus(update, Some(tree.state()));
         tree.update_and_process_changes(update, &mut handler);
         self.context.clear_derived(handler.relations_changed);
         let focus: Vec<_> = successors(tree.state().focus(), NodeRef::parent)
