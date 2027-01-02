@@ -3,7 +3,7 @@
 All notable changes to nexaccess-windows are recorded here. The changelog of the upstream release it
 was forked from is kept as `crates/windows/CHANGELOG-upstream.md`.
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2027-01-02)
 
 The first version, from `accesskit_windows` 0.35.3, with the same Rust API. Listened to with
 Narrator and NVDA on Windows 11, and not tried on Windows 10. To go back, remove the patch line for
