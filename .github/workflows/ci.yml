@@ -91,6 +91,8 @@ jobs:
         run: |
           dbus-run-session -- cargo test -p nexaccess-atspi-connection --test a11y_bus -- --ignored --test-threads=1
           dbus-run-session -- cargo test -p nexaccess-atspi-connection --all-features --test a11y_bus -- --ignored --test-threads=1
+          dbus-run-session -- cargo test -p nexaccess-atspi-connection --test registry -- --ignored --test-threads=1
+          dbus-run-session -- cargo test -p nexaccess-atspi-connection --all-features --test registry -- --ignored --test-threads=1
 
       - name: Check the forwarding shims
         run: |

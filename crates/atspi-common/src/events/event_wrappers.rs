@@ -79,6 +79,7 @@ impl_try_from_event_for_user_facing_type!(
 	Event::Listener
 );
 
+/// The events of `org.a11y.atspi.Event.Keyboard`.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq, Hash)]
 pub enum KeyboardEvents {
 	/// See: [`ModifiersEvent`].
@@ -161,6 +162,7 @@ impl_try_from_event_for_user_facing_type!(
 	Event::Keyboard
 );
 
+/// The events of `org.a11y.atspi.Event.Mouse`.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq, Hash)]
 pub enum MouseEvents {
 	/// See: [`AbsEvent`].
@@ -309,6 +311,8 @@ impl_from_user_facing_type_for_event_enum!(AbsEvent, Event::Mouse);
 impl_from_user_facing_event_for_interface_event_enum!(AbsEvent, MouseEvents, MouseEvents::Abs);
 impl_try_from_event_for_user_facing_type!(AbsEvent, MouseEvents::Abs, Event::Mouse);
 
+/// The events of `org.a11y.atspi.Event.Object`: most of what applications tell, such as changes
+/// of the focus, of texts and of selections.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq, Hash)]
 pub enum ObjectEvents {
 	/// See: [`ObjectPropertyChangeEvent`].
@@ -537,6 +541,7 @@ impl_try_from_event_for_user_facing_type!(
 	Event::Object
 );
 
+/// The events of `org.a11y.atspi.Event.Document`.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq, Hash)]
 pub enum DocumentEvents {
 	/// See: [`LoadCompleteEvent`].
@@ -1397,6 +1402,7 @@ impl_from_user_facing_event_for_interface_event_enum!(
 impl_try_from_event_for_user_facing_type!(RemoveAccessibleEvent, CacheEvents::Remove, Event::Cache);
 impl_try_from_event_for_interface_enum!(CacheEvents, Event::Cache);
 
+/// The events of `org.a11y.atspi.Event.Focus`.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq, Hash)]
 pub enum FocusEvents {
 	/// See: [`FocusEvent`].
@@ -2191,12 +2197,18 @@ impl crate::events::traits::EventWrapperMessageConversion for EventListenerEvent
 	) -> Result<Self, crate::AtspiError> {
 		let member = hdr.member().ok_or(AtspiError::MissingMember)?;
 		match member.as_str() {
-			EventListenerRegisteredEvent::DBUS_MEMBER => Ok(EventListenerEvents::Registered(
-				EventListenerRegisteredEvent::from_message_unchecked(msg, hdr)?,
-			)),
-			EventListenerDeregisteredEvent::DBUS_MEMBER => Ok(EventListenerEvents::Deregistered(
-				EventListenerDeregisteredEvent::from_message_unchecked(msg, hdr)?,
-			)),
+			EventListenerRegisteredEvent::DBUS_MEMBER => {
+				EventListenerRegisteredEvent::validate_body(msg)?;
+				Ok(EventListenerEvents::Registered(
+					EventListenerRegisteredEvent::from_message_unchecked(msg, hdr)?,
+				))
+			}
+			EventListenerDeregisteredEvent::DBUS_MEMBER => {
+				EventListenerDeregisteredEvent::validate_body(msg)?;
+				Ok(EventListenerEvents::Deregistered(
+					EventListenerDeregisteredEvent::from_message_unchecked(msg, hdr)?,
+				))
+			}
 			_ => Err(AtspiError::MemberMatch(format!(
 				"No member {} in {}",
 				member.as_str(),

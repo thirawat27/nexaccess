@@ -24,6 +24,8 @@ mod listener;
 mod p2p;
 #[cfg(feature = "p2p")]
 pub use p2p::{Peer, P2P};
+#[cfg(any(feature = "p2p", feature = "wrappers"))]
+mod registrations;
 
 use atspi_proxies::{
 	accessible::AccessibleProxy,
@@ -44,12 +46,17 @@ use zbus::{
 use crate::event_stream::EventStream;
 #[cfg(feature = "p2p")]
 use crate::p2p::Peers;
+#[cfg(any(feature = "p2p", feature = "wrappers"))]
+use crate::registrations::Registrations;
 
 /// A connection to the at-spi bus
 #[derive(Clone, Debug)]
 pub struct AccessibilityConnection {
 	registry: RegistryProxy<'static>,
 	dbus_proxy: DBusProxy<'static>,
+
+	#[cfg(any(feature = "p2p", feature = "wrappers"))]
+	registrations: Registrations,
 
 	#[cfg(feature = "p2p")]
 	peers: Peers,
@@ -111,13 +118,14 @@ impl AccessibilityConnection {
 		let registry = RegistryProxy::new(&bus).await?;
 		let dbus_proxy = DBusProxy::new(&bus).await?;
 
-		#[cfg(not(feature = "p2p"))]
-		return Ok(Self { registry, dbus_proxy });
-
-		#[cfg(feature = "p2p")]
-		let peers = Peers::discover(&bus, bus_addr).await?;
-		#[cfg(feature = "p2p")]
-		return Ok(Self { registry, dbus_proxy, peers });
+		Ok(Self {
+			#[cfg(any(feature = "p2p", feature = "wrappers"))]
+			registrations: Registrations::new(&registry, &dbus_proxy).await?,
+			#[cfg(feature = "p2p")]
+			peers: Peers::discover(&bus, bus_addr).await?,
+			registry,
+			dbus_proxy,
+		})
 	}
 
 	/// Stream yielding all `Event` types.
@@ -208,6 +216,10 @@ impl AccessibilityConnection {
 	/// This tells accessible applications which events should be forwarded to the accessibility bus.
 	/// This is called by [`Self::register_event`].
 	///
+	/// If the registry ends and another one starts, which knows nothing of this, it is told again,
+	/// for as long as this connection or a clone of it exists. That needs one of the features `p2p`
+	/// and `wrappers`, which are on by default.
+	///
 	/// # Example
 	/// ```no_run
 	/// use nexaccess_atspi_connection::common::events::object::StateChangedEvent;
@@ -224,6 +236,8 @@ impl AccessibilityConnection {
 		self.registry
 			.register_event(<T as RegistryEventString>::REGISTRY_EVENT_STRING)
 			.await?;
+		#[cfg(any(feature = "p2p", feature = "wrappers"))]
+		self.registrations.add(T::REGISTRY_EVENT_STRING);
 		Ok(())
 	}
 
@@ -245,6 +259,8 @@ impl AccessibilityConnection {
 	/// # Errors
 	/// May cause an error if the `DBus` method [`RegistryProxy::deregister_event`] fails.
 	pub async fn remove_registry_event<T: RegistryEventString>(&self) -> Result<(), AtspiError> {
+		#[cfg(any(feature = "p2p", feature = "wrappers"))]
+		self.registrations.remove(T::REGISTRY_EVENT_STRING);
 		self.registry
 			.deregister_event(<T as RegistryEventString>::REGISTRY_EVENT_STRING)
 			.await?;

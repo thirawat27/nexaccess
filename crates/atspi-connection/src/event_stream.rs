@@ -113,10 +113,17 @@ fn event_message(message: Message) -> Option<Item> {
 	}
 	// Most events are sent on an "org.a11y.atspi.Event.*" interface, but there are exceptions like
 	// "org.a11y.atspi.Cache" or "org.a11y.atspi.Registry".
-	let is_event = match message.header().interface() {
+	let header = message.header();
+	let is_event = match header.interface() {
+		// The applications of at-spi2-atk send it when they start. There is no `Event` for it, and
+		// as an error it would end the loop of many clients.
+		Some(interface) if interface == "org.a11y.atspi.Cache" => {
+			header.member().is_none_or(|member| member != "Ready")
+		}
 		Some(interface) => interface.starts_with("org.a11y.atspi"),
 		None => return Some(Err(AtspiError::MissingInterface)),
 	};
+	drop(header);
 	is_event.then_some(Ok(message))
 }
 
@@ -263,6 +270,8 @@ mod tests {
 		assert!(event_message(message("org.a11y.atspi.Event.Object", "")).is_some());
 		assert!(event_message(message("org.a11y.atspi.Cache", "")).is_some());
 		assert!(event_message(message("org.freedesktop.DBus", "")).is_none());
+		let ready = Message::signal("/", "org.a11y.atspi.Cache", "Ready").build(&()).unwrap();
+		assert!(event_message(ready).is_none());
 		let call = Message::method_call("/", "GetItems").build(&()).unwrap();
 		assert!(event_message(call).is_none());
 	}

@@ -1,4 +1,4 @@
-// Modified for nexaccess in 2026 (port to zbus 6; forked from atspi-common 0.13.0). See NOTICE.md.
+// Modified for nexaccess in 2026 (port to zbus 6, body of EventListenerRegistered; forked from atspi-common 0.13.0). See NOTICE.md.
 
 //! This module contains the events that are emitted by the registry daemon.
 //! The events are [`EventListenerRegisteredEvent`] and [`EventListenerDeregisteredEvent`].
@@ -6,7 +6,11 @@
 #[cfg(feature = "zbus")]
 use crate::object_ref::ObjectRef;
 #[cfg(feature = "zbus")]
-use crate::{error::AtspiError, events::MessageConversion, EventProperties};
+use crate::{
+	error::AtspiError,
+	events::{MessageConversion, MessageConversionExt},
+	EventProperties,
+};
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "zbus")]
 use zbus::message::{Body as DbusBody, Header};
@@ -105,7 +109,36 @@ impl MessageConversion<'_> for EventListenerRegisteredEvent {
 	}
 }
 
-impl_msg_conversion_ext_for_target_type_with_specified_body_type!(target: EventListenerRegisteredEvent, body: EventListeners);
+/// The registry of at-spi2-core also sends the properties that are wanted with the event, since
+/// 2.55. [`EventListeners`] has no place for them, so they are not kept.
+#[cfg(feature = "zbus")]
+type EventListenersWithProperties = (OwnedUniqueName, String, Vec<String>);
+
+#[cfg(feature = "zbus")]
+impl MessageConversionExt<'_, EventListeners> for EventListenerRegisteredEvent {
+	fn try_from_message(msg: &zbus::Message, hdr: &Header) -> Result<Self, AtspiError> {
+		Self::validate_interface(hdr)?;
+		Self::validate_member(hdr)?;
+		Self::validate_body(msg)?;
+		Self::from_message_unchecked(msg, hdr)
+	}
+
+	fn validate_body(msg: &zbus::Message) -> Result<(), AtspiError> {
+		let body = msg.body();
+		let signature = super::body_signature(body.signature());
+		if signature != EventListeners::SIGNATURE
+			&& signature != EventListenersWithProperties::SIGNATURE
+		{
+			return Err(AtspiError::SignatureMatch(format!(
+				"The message signature {signature} does not match the signal's body signature: {} or {}",
+				EventListeners::SIGNATURE,
+				EventListenersWithProperties::SIGNATURE,
+			)));
+		}
+		Ok(())
+	}
+}
+
 impl_from_dbus_message!(EventListenerRegisteredEvent, Explicit);
 impl_event_properties!(EventListenerRegisteredEvent);
 impl_to_dbus_message!(EventListenerRegisteredEvent);
@@ -126,9 +159,11 @@ impl_member_interface_registry_string_and_match_rule_for_event!(
 #[cfg_attr(test, validate(signal: "EventListenerRegistered"))]
 #[derive(Debug, Clone, Serialize, Deserialize, Type, PartialEq, Eq, Hash)]
 pub struct EventListeners {
+	/// The name of the client on the bus.
 	pub bus_name: OwnedUniqueName,
 	// TODO: `path` should be a `zbus::ObjectPath` but that requires changing the signature with an attribute
 	// and `Serialize`/`Deserialize` impls.
+	/// The event, as the registry names it, such as `Object:StateChanged:Focused`.
 	pub path: String,
 }
 
