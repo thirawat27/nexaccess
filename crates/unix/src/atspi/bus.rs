@@ -3,7 +3,7 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 //
-// Modified for nexaccess in 2026 (port to zbus 6; forked from accesskit_unix 0.24.2). See NOTICE.md.
+// Modified for nexaccess in 2026 (port to zbus 6, a bus or registry that goes and comes back; forked from accesskit_unix 0.24.2). See NOTICE.md.
 
 use crate::{
     atspi::{ObjectId, cache_path, interfaces::*},
@@ -18,22 +18,39 @@ use atspi::{
     events::EventBodyBorrowed,
     proxy::{bus::BusProxy, socket::SocketProxy},
 };
+#[cfg(not(feature = "tokio"))]
+use futures_util::StreamExt;
 use std::{
     env::var,
-    sync::{Arc, OnceLock},
+    sync::{Arc, RwLock},
 };
+#[cfg(feature = "tokio")]
+use tokio_stream::StreamExt;
 use zbus::{
     Address, Connection, Result,
     connection::Builder,
     fdo::DBusProxy,
-    names::{BusName, InterfaceName, MemberName, OwnedUniqueName},
+    names::{BusName, InterfaceName, MemberName, OwnedUniqueName, UniqueName},
+    proxy::OwnerChangedStream,
     ObjectPath, Str, Variant as Value,
 };
+
+/// The root of the registry, which is the parent of the application. Each registry has its own.
+pub(crate) type Desktop = Arc<RwLock<Option<ObjectRefOwned>>>;
 
 pub(crate) struct Bus {
     conn: Connection,
     socket_proxy: SocketProxy<'static>,
-    desktop: Arc<OnceLock<ObjectRefOwned>>,
+    desktop: Desktop,
+    registry_changes: OwnerChangedStream<'static>,
+}
+
+/// What can happen to a [`Bus`].
+pub(crate) enum BusChange {
+    /// Another registry runs, which doesn't know the application.
+    NewRegistry,
+    /// The bus is gone.
+    Closed,
 }
 
 impl Bus {
@@ -52,10 +69,12 @@ impl Bus {
             .build()
             .await?;
         let socket_proxy = SocketProxy::new(&conn).await?;
+        let registry_changes = socket_proxy.inner().receive_owner_changed().await?;
         let mut bus = Bus {
             conn,
             socket_proxy,
-            desktop: Arc::new(OnceLock::new()),
+            desktop: Desktop::default(),
+            registry_changes,
         };
         bus.register_root_node(node).await?;
         Ok(bus)
@@ -92,19 +111,40 @@ impl Bus {
         let registry = self.socket_proxy.inner().destination().to_owned();
         let bus = DBusProxy::new(&self.conn).await?;
         if let Ok(registry) = bus.get_name_owner(registry).await {
-            let _ = self
-                .desktop
-                .set(ObjectRef::new_owned(registry.into_inner(), ObjectId::Root.path()));
+            self.set_desktop(ObjectRef::new_owned(registry.into_inner(), ObjectId::Root.path()));
         }
 
         // Last, since screen readers ask for all of this as soon as the registry tells them.
+        self.embed().await
+    }
+
+    /// Makes the application known to the registry.
+    pub(crate) async fn embed(&self) -> Result<()> {
         let desktop = self
             .socket_proxy
             .embed(&(self.unique_name().as_str(), ObjectId::Root.path().into()))
             .await?;
-        let _ = self.desktop.set(desktop);
-
+        self.set_desktop(desktop);
         Ok(())
+    }
+
+    fn set_desktop(&self, desktop: ObjectRefOwned) {
+        *self.desktop.write().unwrap() = Some(desktop);
+    }
+
+    /// Waits until something happens to the bus. Nothing is lost if this is dropped before.
+    pub(crate) async fn changed(&mut self) -> BusChange {
+        while let Some(owner) = self.registry_changes.next().await {
+            // The registry that `embed` started is one that knows the application.
+            let is_known = |owner: &UniqueName<'_>| {
+                let desktop = self.desktop.read().unwrap();
+                desktop.as_ref().and_then(|desktop| desktop.name_as_str()) == Some(owner.as_str())
+            };
+            if owner.is_some_and(|owner| !is_known(&owner)) {
+                return BusChange::NewRegistry;
+            }
+        }
+        BusChange::Closed
     }
 
     pub(crate) async fn register_interfaces(

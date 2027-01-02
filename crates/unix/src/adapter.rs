@@ -2,6 +2,8 @@
 // Licensed under the Apache License, Version 2.0 (found in
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
+//
+// Modified for nexaccess in 2027 (a message to look for the bus again; forked from accesskit_unix 0.24.2). See NOTICE.md.
 
 use accesskit::{ActionHandler, ActivationHandler, DeactivationHandler, Rect, TreeUpdate};
 use accesskit_atspi_common::{
@@ -273,4 +275,6 @@ pub(crate) enum Message {
         adapter_id: usize,
         node_id: FullNodeId,
     },
+    /// Look for the accessibility bus again.
+    RetryBus,
 }

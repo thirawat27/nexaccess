@@ -5,17 +5,14 @@
 //
 // Modified for nexaccess in 2026 (locale, help text; forked from accesskit_unix 0.24.2). See NOTICE.md.
 
-use std::{
-    collections::HashMap,
-    sync::{Arc, OnceLock},
-};
+use std::collections::HashMap;
 
 use accesskit_atspi_common::{NodeIdOrRoot, PlatformNode, PlatformRoot};
-use atspi::{InterfaceSet, ObjectRefOwned, RelationType, Role, StateSet};
+use atspi::{InterfaceSet, RelationType, Role, StateSet};
 use zbus::{fdo, interface, names::OwnedUniqueName};
 
 use super::map_root_error;
-use crate::atspi::{ObjectId, OwnedObjectAddress};
+use crate::atspi::{Desktop, ObjectId, OwnedObjectAddress};
 
 pub(crate) struct NodeAccessibleInterface {
     bus_name: OwnedUniqueName,
@@ -154,14 +151,14 @@ impl NodeAccessibleInterface {
 pub(crate) struct RootAccessibleInterface {
     bus_name: OwnedUniqueName,
     root: PlatformRoot,
-    desktop: Arc<OnceLock<ObjectRefOwned>>,
+    desktop: Desktop,
 }
 
 impl RootAccessibleInterface {
     pub fn new(
         bus_name: OwnedUniqueName,
         root: PlatformRoot,
-        desktop: Arc<OnceLock<ObjectRefOwned>>,
+        desktop: Desktop,
     ) -> Self {
         Self {
             bus_name,
@@ -185,9 +182,8 @@ impl RootAccessibleInterface {
 
     #[zbus(property)]
     fn parent(&self) -> OwnedObjectAddress {
-        self.desktop
-            .get()
-            .cloned()
+        let desktop = self.desktop.read().unwrap().clone();
+        desktop
             .unwrap_or_default()
             .into_inner()
             .into()

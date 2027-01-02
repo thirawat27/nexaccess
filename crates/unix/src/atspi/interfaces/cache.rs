@@ -2,17 +2,18 @@
 // Licensed under the Apache License, Version 2.0 (found in
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
+//
+// Modified for nexaccess in 2027 (the desktop can change; forked from accesskit_unix). See NOTICE.md.
 
 use accesskit_atspi_common::{CacheNode, Error, NodeIdOrRoot, PlatformNode, PlatformRoot};
 use atspi::{CacheItem, ObjectRef, ObjectRefOwned};
-use std::sync::{Arc, OnceLock};
 use zbus::{
     fdo, interface,
     names::{OwnedUniqueName, UniqueName},
 };
 
 use super::map_root_error;
-use crate::atspi::ObjectId;
+use crate::atspi::{Desktop, ObjectId};
 
 pub(crate) fn object_ref(bus_name: &UniqueName, id: ObjectId) -> ObjectRefOwned {
     ObjectRef::new_owned(bus_name.to_owned(), id.path())
@@ -75,14 +76,14 @@ fn application_cache_item(
 pub(crate) struct CacheInterface {
     bus_name: OwnedUniqueName,
     root: PlatformRoot,
-    desktop: Arc<OnceLock<ObjectRefOwned>>,
+    desktop: Desktop,
 }
 
 impl CacheInterface {
     pub fn new(
         bus_name: OwnedUniqueName,
         root: PlatformRoot,
-        desktop: Arc<OnceLock<ObjectRefOwned>>,
+        desktop: Desktop,
     ) -> Self {
         Self {
             bus_name,
@@ -97,7 +98,7 @@ impl CacheInterface {
             .root
             .map_descendant_cache_nodes(|node| cache_item(bus_name, node))?;
 
-        let desktop = self.desktop.get().cloned().unwrap_or_default();
+        let desktop = self.desktop.read().unwrap().clone().unwrap_or_default();
         let mut items = Vec::with_capacity(descendants.len() + 1);
         items.push(application_cache_item(bus_name, &self.root, desktop)?);
         items.extend(descendants);
@@ -115,7 +116,7 @@ impl CacheInterface {
 #[cfg(test)]
 mod tests {
     use super::{CacheInterface, object_ref};
-    use crate::atspi::ObjectId;
+    use crate::atspi::{Desktop, ObjectId};
     use accesskit::{
         ActionHandler, ActionRequest, Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate,
     };
@@ -123,7 +124,6 @@ mod tests {
         Adapter, AdapterCallback, AppContext, Event, FullNodeId, PlatformRoot, WindowBounds,
     };
     use atspi::{Interface, ObjectRefOwned, Role as AtspiRole};
-    use std::sync::{Arc, OnceLock};
     use zbus::names::{OwnedUniqueName, UniqueName};
 
     struct NoOpActionHandler;
@@ -166,8 +166,8 @@ mod tests {
 
     fn cache(update: TreeUpdate) -> (Adapter, CacheInterface) {
         let (adapter, root) = root_for(update);
-        let desktop = Arc::new(OnceLock::new());
-        desktop.set(desktop_ref()).unwrap();
+        let desktop = Desktop::default();
+        *desktop.write().unwrap() = Some(desktop_ref());
         (adapter, CacheInterface::new(bus_name(), root, desktop))
     }
 
@@ -296,7 +296,7 @@ mod tests {
         let iface = CacheInterface::new(
             bus_name(),
             PlatformRoot::new(&app_context),
-            Arc::new(OnceLock::new()),
+            Desktop::default(),
         );
         let items = iface.items().unwrap();
 

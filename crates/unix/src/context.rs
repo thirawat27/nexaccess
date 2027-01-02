@@ -3,7 +3,7 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 //
-// Modified for nexaccess in 2026 (port to zbus 6; forked from accesskit_unix 0.24.2). See NOTICE.md.
+// Modified for nexaccess in 2026 (port to zbus 6, a bus or registry that goes and comes back; forked from accesskit_unix 0.24.2). See NOTICE.md.
 
 use accesskit::{ActivationHandler, DeactivationHandler};
 use accesskit_atspi_common::{Adapter as AdapterImpl, AppContext, Event};
@@ -11,10 +11,12 @@ use accesskit_atspi_common::{Adapter as AdapterImpl, AppContext, Event};
 use async_channel::{Receiver, Sender};
 use atspi::proxy::bus::StatusProxy;
 #[cfg(not(feature = "tokio"))]
-use futures_util::{StreamExt, pin_mut as pin, select};
+use futures_util::{FutureExt, StreamExt, pin_mut as pin, select};
 use std::{
+    future::pending,
     sync::{Arc, Mutex, OnceLock, RwLock},
     thread,
+    time::Duration,
 };
 #[cfg(feature = "tokio")]
 use tokio::{
@@ -23,11 +25,15 @@ use tokio::{
 };
 #[cfg(feature = "tokio")]
 use tokio_stream::{StreamExt, wrappers::UnboundedReceiverStream};
-use zbus::{Connection, connection::Builder, proxy::PropertyChanged};
+use zbus::{
+    Connection,
+    connection::Builder,
+    proxy::{CacheProperties, PropertyChanged},
+};
 
 use crate::{
     adapter::{AdapterState, Callback, Message},
-    atspi::{Bus, map_or_ignoring_recoverable_error, zbus_error_is_unrecoverable},
+    atspi::{Bus, BusChange, map_or_ignoring_recoverable_error, zbus_error_is_unrecoverable},
     util::block_on,
 };
 
@@ -137,21 +143,6 @@ fn deactivate_adapter(entry: &mut AdapterEntry) {
     }
 }
 
-async fn bus_after_status_change(
-    change: Option<PropertyChanged<'_, bool>>,
-    session_bus: &Connection,
-) -> zbus::Result<Option<Bus>> {
-    let enabled = match change {
-        Some(change) => change.get().await?,
-        None => false,
-    };
-    if enabled {
-        map_or_ignoring_recoverable_error(Bus::new(session_bus).await, None, Some)
-    } else {
-        Ok(None)
-    }
-}
-
 fn sync_adapters(adapters: &mut [AdapterEntry], atspi_bus: &Option<Bus>) {
     let active = atspi_bus.is_some();
     for entry in adapters {
@@ -161,6 +152,103 @@ fn sync_adapters(adapters: &mut [AdapterEntry], atspi_bus: &Option<Bus>) {
             deactivate_adapter(entry);
         }
     }
+}
+
+/// How long to wait before looking for the accessibility bus again. Doubles each time.
+const FIRST_RETRY: Duration = Duration::from_secs(1);
+const LAST_RETRY: Duration = Duration::from_secs(60);
+
+/// The connection to the accessibility bus, which is there while accessibility is enabled. The
+/// bus can be there later than that, and can go away and come back.
+struct BusState {
+    session_bus: Connection,
+    enabled: bool,
+    bus: Option<Bus>,
+    retry_delay: Duration,
+    /// Whether a [`Message::RetryBus`] is on its way.
+    is_retry_pending: bool,
+}
+
+impl BusState {
+    /// Connects or disconnects, if that is what has to be done.
+    async fn sync(&mut self, adapters: &mut [AdapterEntry]) -> zbus::Result<()> {
+        if !self.enabled {
+            self.bus = None;
+            self.retry_delay = FIRST_RETRY;
+        } else if self.bus.is_none() {
+            self.bus =
+                map_or_ignoring_recoverable_error(Bus::new(&self.session_bus).await, None, Some)?;
+            if self.bus.is_some() {
+                self.retry_delay = FIRST_RETRY;
+            } else {
+                self.retry_later();
+            }
+        }
+        sync_adapters(adapters, &self.bus);
+        Ok(())
+    }
+
+    fn retry_later(&mut self) {
+        // Without the session nobody can say where the bus is.
+        if self.is_retry_pending || self.session_bus.is_closed() {
+            return;
+        }
+        self.is_retry_pending = true;
+        let delay = self.retry_delay;
+        self.retry_delay = (delay * 2).min(LAST_RETRY);
+        // zbus has no timer, and this is rare.
+        thread::spawn(move || {
+            thread::sleep(delay);
+            let messages = get_or_init_messages();
+            #[cfg(not(feature = "tokio"))]
+            let _ = messages.try_send(Message::RetryBus);
+            #[cfg(feature = "tokio")]
+            let _ = messages.send(Message::RetryBus);
+        });
+    }
+
+    async fn bus_changed(
+        &mut self,
+        change: BusChange,
+        adapters: &mut [AdapterEntry],
+    ) -> zbus::Result<()> {
+        match (change, &self.bus) {
+            (BusChange::NewRegistry, Some(bus)) => {
+                map_or_ignoring_recoverable_error(bus.embed().await, (), |_| ())
+            }
+            (BusChange::NewRegistry, None) => Ok(()),
+            (BusChange::Closed, _) => {
+                self.bus = None;
+                sync_adapters(adapters, &self.bus);
+                // Where there is another bus, whether accessibility is enabled is said anew.
+                self.enabled = is_enabled(&self.session_bus).await.unwrap_or(self.enabled);
+                self.sync(adapters).await
+            }
+        }
+    }
+}
+
+/// Asks whether accessibility is enabled, also if the answer was known before.
+async fn is_enabled(session_bus: &Connection) -> zbus::Result<bool> {
+    let status = StatusProxy::builder(session_bus)
+        .cache_properties(CacheProperties::No)
+        .build()
+        .await?;
+    status.is_enabled().await
+}
+
+async fn bus_change(bus: &mut Option<Bus>) -> BusChange {
+    match bus {
+        Some(bus) => bus.changed().await,
+        None => pending().await,
+    }
+}
+
+/// What the event loop waits for.
+enum Wake<'a> {
+    Status(Option<PropertyChanged<'a, bool>>),
+    Message(Option<Message>),
+    Bus(BusChange),
 }
 
 async fn run_event_loop(
@@ -178,21 +266,47 @@ async fn run_event_loop(
     let messages = UnboundedReceiverStream::new(rx).fuse();
     pin!(messages);
 
-    let mut atspi_bus = None;
+    let mut state = BusState {
+        session_bus: session_bus.clone(),
+        enabled: false,
+        bus: None,
+        retry_delay: FIRST_RETRY,
+        is_retry_pending: false,
+    };
     let mut adapters: Vec<AdapterEntry> = Vec::new();
 
     loop {
-        select! {
-            change = changes.next() => {
-                atspi_bus = bus_after_status_change(change, &session_bus).await?;
-                sync_adapters(&mut adapters, &atspi_bus);
-
+        let wake = {
+            let bus_change = bus_change(&mut state.bus);
+            #[cfg(not(feature = "tokio"))]
+            let bus_change = bus_change.fuse();
+            pin!(bus_change);
+            select! {
+                change = changes.next() => Wake::Status(change),
+                message = messages.next() => Wake::Message(message),
+                change = bus_change => Wake::Bus(change),
             }
-            message = messages.next() => {
-                if let Some(message) = message {
-                    process_adapter_message(&atspi_bus, &mut adapters, message).await?;
-                }
+        };
+        match wake {
+            Wake::Status(Some(change)) => {
+                // If it can't be read, it is as before until the next change.
+                state.enabled = change.get().await.unwrap_or(state.enabled);
+                state.sync(&mut adapters).await?;
             }
+            // The session is over.
+            Wake::Status(None) => {
+                sync_adapters(&mut adapters, &None);
+                return Ok(());
+            }
+            Wake::Message(Some(Message::RetryBus)) => {
+                state.is_retry_pending = false;
+                state.sync(&mut adapters).await?;
+            }
+            Wake::Message(Some(message)) => {
+                process_adapter_message(&state.bus, &mut adapters, message).await?;
+            }
+            Wake::Message(None) => return Ok(()),
+            Wake::Bus(change) => state.bus_changed(change, &mut adapters).await?,
         }
     }
 }
@@ -279,6 +393,7 @@ async fn process_adapter_message(
             event: Event::Cache(_),
             ..
         } => unreachable!("cache events are sent as EmitCacheAdd/EmitCacheRemove"),
+        Message::RetryBus => unreachable!("handled by the event loop"),
         Message::EmitCacheAdd { node } => {
             if let Some(bus) = atspi_bus {
                 bus.emit_cache_add(node).await?;

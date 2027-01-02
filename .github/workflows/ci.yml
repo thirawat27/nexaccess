@@ -76,6 +76,10 @@ jobs:
           dbus-run-session -- cargo test -p nexaccess-unix --no-default-features --features tokio --test a11y_bus -- --ignored
           dbus-run-session -- cargo test -p nexaccess-unix --test early_calls -- --ignored
           dbus-run-session -- cargo test -p nexaccess-unix --no-default-features --features tokio --test early_calls -- --ignored
+          dbus-run-session -- cargo test -p nexaccess-unix --test late_bus -- --ignored
+          dbus-run-session -- cargo test -p nexaccess-unix --no-default-features --features tokio --test late_bus -- --ignored
+          dbus-run-session -- cargo test -p nexaccess-unix --test recovery -- --ignored
+          dbus-run-session -- cargo test -p nexaccess-unix --no-default-features --features tokio --test recovery -- --ignored
 
       - name: Read a winit window back from a real accessibility bus
         run: |

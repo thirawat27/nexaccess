@@ -36,6 +36,8 @@ accessibility bus:
 
 ```sh
 dbus-run-session -- cargo test -p nexaccess-unix --test a11y_bus -- --ignored
+dbus-run-session -- cargo test -p nexaccess-unix --test late_bus -- --ignored
+dbus-run-session -- cargo test -p nexaccess-unix --test recovery -- --ignored
 dbus-run-session -- cargo test -p nexaccess-atspi-connection --test a11y_bus -- --ignored --test-threads=1
 ```
 
