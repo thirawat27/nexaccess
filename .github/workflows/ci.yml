@@ -97,18 +97,24 @@ jobs:
       - name: Check the forwarding shims
         run: |
           cargo check --manifest-path shim/accesskit_unix/Cargo.toml
-          # Empty here, and the patch harmless, where AppKit does not exist.
+          # Empty here, and the patches harmless, where AppKit and UI Automation do not exist.
           cargo check --manifest-path shim/accesskit_macos/Cargo.toml
+          cargo check --manifest-path shim/accesskit_windows/Cargo.toml
 
       - name: Type-check nexaccess-macos for macOS from Linux
         run: |
           rustup target add aarch64-apple-darwin
           cargo clippy -p nexaccess-macos --all-targets --target aarch64-apple-darwin
 
+      - name: Type-check nexaccess-windows for Windows from Linux
+        run: |
+          rustup target add x86_64-pc-windows-msvc
+          cargo clippy -p nexaccess-windows --all-targets --target x86_64-pc-windows-msvc
+
       # Not Android: there winit needs the NDK to build.
       - name: Type-check nexaccess-winit for the other systems from Linux
         run: |
-          rustup target add x86_64-pc-windows-msvc aarch64-apple-ios
+          rustup target add aarch64-apple-ios
           for target in aarch64-apple-darwin x86_64-pc-windows-msvc aarch64-apple-ios; do
             cargo clippy -p nexaccess-winit --target "$target"
           done
@@ -151,6 +157,67 @@ jobs:
           version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
           rustup toolchain install "$version" --profile minimal
           cargo "+$version" check -p nexaccess-macos -p nexaccess-winit
+
+  windows:
+    name: Test and clippy (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+          rustc -vV
+
+      - name: Cache cargo registry and target
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.event_name != 'pull_request' }}
+
+      - name: Format
+        run: cargo fmt --check -p nexaccess-windows
+
+      # These open windows and read them back through UI Automation.
+      - name: Test
+        run: cargo test -p nexaccess-windows -p nexaccess-winit
+
+      - name: Clippy
+        run: cargo clippy -p nexaccess-windows -p nexaccess-winit --all-targets
+
+      - name: Check the forwarding shim
+        run: cargo check --manifest-path shim/accesskit_windows/Cargo.toml
+
+      - name: Minimum Rust version of the packages for Windows
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          rustup toolchain install "$version" --profile minimal
+          cargo "+$version" check -p nexaccess-windows -p nexaccess-winit
+
+      # What the README tells users to do.
+      - name: Patch accesskit_winit with the shim
+        run: |
+          repository=$(cygpath -m "$PWD")
+          cd "$(mktemp -d)"
+          cargo new --quiet --bin user-app
+          cd user-app
+          cargo add --quiet accesskit_winit
+          cat >> Cargo.toml <<TOML
+
+          [patch.crates-io]
+          accesskit_windows = { path = "$repository/shim/accesskit_windows" }
+          TOML
+          cargo tree -i nexaccess-windows --edges normal
+          if cargo tree --prefix none --format '{p}' | grep -E '^accesskit_windows v[0-9.]+$'; then
+            echo "::error::accesskit_windows from crates.io is still in the dependency tree"; exit 1
+          fi
+          cargo check
 
   msrv:
     name: Minimum Rust version

@@ -59,7 +59,7 @@ jobs:
     name: Publish to crates.io
     needs: ci
     # macOS, so that nexaccess-macos is built for real before it is published; the other packages
-    # build there too.
+    # build there too. nexaccess-windows is empty there, and built for real by CI.
     runs-on: macos-latest
     timeout-minutes: 30
     steps:

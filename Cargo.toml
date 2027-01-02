@@ -8,6 +8,7 @@ members = [
     "crates/atspi-adapter",
     "crates/unix",
     "crates/macos",
+    "crates/windows",
     "crates/winit",
 ]
 # The forwarding shim is a separate package with its own manifest; it must not join this workspace.

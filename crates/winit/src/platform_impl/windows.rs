@@ -6,8 +6,10 @@ use crate::raw_window_handle::{HasRawWindowHandle, RawWindowHandle};
 #[cfg(feature = "rwh_06")]
 use crate::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
+// Modified for nexaccess: uses nexaccess-windows instead of accesskit_windows. See NOTICE.md.
+
 use accesskit::{ActionHandler, ActivationHandler, DeactivationHandler, TreeUpdate};
-use accesskit_windows::{HWND, SubclassingAdapter};
+use nexaccess_windows::{HWND, SubclassingAdapter};
 use winit::{event::WindowEvent, event_loop::ActiveEventLoop, window::Window};
 
 pub struct Adapter {

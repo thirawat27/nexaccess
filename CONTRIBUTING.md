@@ -26,12 +26,13 @@ the upstream crates do not have, and does not wait for them. Two things come fro
 | `crates/unix`             | the adapter for Linux and the BSDs: D-Bus, and when to connect                 |
 | `crates/atspi-adapter`    | what it says: AccessKit in the terms of AT-SPI, without a bus                  |
 | `crates/macos`            | the adapter for macOS                                                          |
-| `crates/winit`            | both of them for winit windows                                                 |
+| `crates/windows`          | the adapter for Windows                                                        |
+| `crates/winit`            | all of them for winit windows                                                  |
 | `crates/atspi`            | for assistive technologies: re-exports the three below, and has the examples   |
 | `crates/atspi-common`     | the types: objects, roles, states, events                                      |
 | `crates/atspi-connection` | the connection and its events                                                  |
 | `crates/atspi-proxies`    | the questions to objects, and searches                                         |
-| `shim`                    | the packages that stand in for `accesskit_unix` and `accesskit_macos`; not in the workspace |
+| `shim`                    | the packages that stand in for `accesskit_unix`, `accesskit_macos` and `accesskit_windows`; not in the workspace |
 | `examples`                | programs for macOS; not in the workspace                                       |
 | `.github`                 | CI, the release, and the scripts they use                                      |
 
@@ -41,8 +42,8 @@ An answer of an object on Linux is usually wrong in `atspi-adapter`, and missing
 ## Before opening a pull request
 
 You need Rust 1.89 or later. `nexaccess-winit` needs the packages `libwayland-dev` and
-`libxkbcommon-dev` to build on Linux. CI runs everything below, and on macOS what is in the next
-section.
+`libxkbcommon-dev` to build on Linux. CI runs everything below, and on macOS and Windows what is
+in the sections for those.
 
 Run, on Linux (or with `--target x86_64-unknown-linux-gnu` for the checks):
 
@@ -155,6 +156,33 @@ Roughly in order of how much they help VoiceOver users:
 - **Text editing**: insert and delete through `setAccessibilityValue:`.
 - **Live regions**: `AXARIALive`, `AXARIAAtomic` and announcements for updates.
 
+## Windows (`nexaccess-windows`)
+
+The same rules, and:
+
+- The Rust API stays that of `accesskit_windows` 0.35.3, so that `shim/accesskit_windows` keeps working.
+- A file from upstream that you change for the first time gets the "Modified for nexaccess-windows"
+  comment; changes go in [crates/windows/NOTICE.md](crates/windows/NOTICE.md) and
+  [crates/windows/CHANGELOG.md](crates/windows/CHANGELOG.md).
+- UI Automation asks on threads of its own. A panic in an answer ends the process: return an error.
+- A new property or pattern needs a test in `crates/windows/src/tests/features.rs`, and a fix one in
+  `fixes.rs`. Most need no window; `headless.rs` looks at the providers and events directly.
+- `nexaccess-windows` is formatted with rustfmt, unlike the packages from atspi.
+
+On Windows, with a desktop, as the tests open windows:
+
+```sh
+cargo test -p nexaccess-windows -p nexaccess-winit
+cargo clippy -p nexaccess-windows --all-targets -- -D warnings
+cargo fmt --check -p nexaccess-windows
+cargo check --manifest-path shim/accesskit_windows/Cargo.toml
+```
+
+Elsewhere you can only type-check it:
+`cargo clippy -p nexaccess-windows --all-targets --target x86_64-pc-windows-msvc`.
+
+Still to be listened to, with Narrator and NVDA: a text field that goes away on Windows 10.
+
 ## Performance
 
 Measure before and after, in turns, and keep only what gets faster by more than the runs differ.
@@ -185,11 +213,11 @@ Tried already, and not worth it:
 3. Tag it with the name and version of the adapter that is released, and push the tag:
    `python3 .github/release.py check nexaccess-unix-v0.3.8`, then
    `git tag nexaccess-unix-v0.3.8 && git push origin nexaccess-unix-v0.3.8`. Each adapter has its
-   own versions and tags, `nexaccess-unix-v...` and `nexaccess-macos-v...`; if both are released,
-   push a tag for each. If neither changed, use the package that did, as in
+   own versions and tags, `nexaccess-unix-v...`, `nexaccess-macos-v...` and `nexaccess-windows-v...`;
+   if several are released, push a tag for each. If none of them changed, use the package that did, as in
    `nexaccess-atspi-v0.5.1`, and put its name in the heading in `CHANGELOG.md`.
-   The `CHANGELOG.md` and `NOTICE.md` of `nexaccess-macos` are those in `crates/macos`; the ones
-   at the root are not copied into it.
+   `nexaccess-macos` and `nexaccess-windows` have a `CHANGELOG.md` and `NOTICE.md` of their own; the
+   ones at the root are not copied into them.
 
 The release workflow then runs CI and publishes to crates.io every package whose version is not
 there yet. It needs the repository secret `CARGO_REGISTRY_TOKEN`. Started by hand, it does all of
@@ -198,6 +226,6 @@ this except publishing. If it fails halfway, run it again: it continues with wha
 ## Licence of contributions
 
 Unless you say otherwise, a contribution is offered under the licence of the package it goes into:
-MIT OR Apache-2.0 for `nexaccess-unix` and `nexaccess-atspi-adapter`, Apache-2.0 for
-`nexaccess-winit`, Apache-2.0 OR MIT for the `nexaccess-atspi*` packages, without any additional
+MIT OR Apache-2.0 for `nexaccess-unix`, `nexaccess-atspi-adapter`, `nexaccess-macos` and
+`nexaccess-windows`, Apache-2.0 for `nexaccess-winit`, Apache-2.0 OR MIT for the `nexaccess-atspi*` packages, without any additional
 terms or conditions.

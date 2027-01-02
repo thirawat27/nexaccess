@@ -8,9 +8,14 @@ AccessKit-derived packages.
 
 `nexaccess-unix` 0.3.16, with `nexaccess-atspi-adapter` 0.6.7, `nexaccess-atspi` 0.5.7,
 `nexaccess-atspi-common` 0.4.6, `nexaccess-atspi-connection` 0.4.7, `nexaccess-atspi-proxies` 0.5.5
-and `nexaccess-winit` 0.1.2, which has new documentation only.
+and `nexaccess-winit` 0.1.2, which has `nexaccess-windows` on Windows.
 `cargo update` gives an application the new versions. Nothing in the API is changed. To go back, use
 the tag `nexaccess-unix-v0.3.15`.
+
+### Added
+- On Windows `nexaccess-winit` has [`nexaccess-windows`](https://github.com/thirawat27/nexaccess/tree/main/crates/windows)
+  instead of `accesskit_windows`, with fixes. Its
+  [changelog](https://github.com/thirawat27/nexaccess/blob/main/crates/windows/CHANGELOG.md) lists them. To go back, use `nexaccess-winit` 0.1.1.
 
 ### Fixed
 - An application that runs while the accessibility bus or its registry ends and starts again is there

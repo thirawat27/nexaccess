@@ -10,7 +10,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-ADAPTERS = ("nexaccess-unix", "nexaccess-macos")
+ADAPTERS = ("nexaccess-unix", "nexaccess-macos", "nexaccess-windows")
+# These have a CHANGELOG.md and NOTICE.md of their own.
+WITH_OWN_DOCUMENTS = ("macos", "windows")
 
 
 def read(path):
@@ -34,8 +36,7 @@ def check(tag):
         text = manifest.read_text(encoding="utf-8")
         name = re.search(r'^name = "(.+)"', text, re.M)[1]
         versions[name] = re.search(r'^version = "(.+)"', text, re.M)[1]
-        # nexaccess-macos has its own.
-        if name != "nexaccess-macos":
+        if manifest.parent.name not in WITH_OWN_DOCUMENTS:
             for document in ("CHANGELOG.md", "NOTICE.md"):
                 if (manifest.parent / document).read_bytes() != (ROOT / document).read_bytes():
                     problems.append(f"crates/{manifest.parent.name}/{document} is not a copy of {document}")
@@ -50,9 +51,10 @@ def check(tag):
     for name, said in re.findall(r"`(nexaccess-[a-z-]+)`\s+(\d+\.\d+\.\d+)", text.split("\n###")[0]):
         if versions.get(name) != said:
             problems.append(f"CHANGELOG.md: {name} {said} should be {versions.get(name)}")
-    macos = entries("crates/macos/CHANGELOG.md")[0][1]
-    if macos != versions["nexaccess-macos"]:
-        problems.append(f"crates/macos/CHANGELOG.md: {macos} should be {versions['nexaccess-macos']}")
+    for system in WITH_OWN_DOCUMENTS:
+        said, wanted = entries(f"crates/{system}/CHANGELOG.md")[0][1], versions[f"nexaccess-{system}"]
+        if said != wanted:
+            problems.append(f"crates/{system}/CHANGELOG.md: {said} should be {wanted}")
 
     for readme in ["README.md", *(f"crates/{p.parent.name}/README.md" for p in ROOT.glob("crates/*/README.md"))]:
         text = read(readme)

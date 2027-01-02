@@ -8,6 +8,8 @@ screen readers:
   [zbus](https://crates.io/crates/zbus) 6, for Orca.
 - **macOS**: `nexaccess-macos`, with more of NSAccessibility than `accesskit_macos`, for VoiceOver,
   Voice Control, Zoom and the other assistive technologies of macOS.
+- **Windows**: `nexaccess-windows`, with fixes that `accesskit_windows` doesn't have, for Narrator,
+  NVDA, JAWS and the other assistive technologies of Windows.
 - **Assistive technologies on Linux**: `nexaccess-atspi`, which listens to applications, reads them
   and searches in them, on zbus 6.
 
@@ -27,6 +29,7 @@ in nexaccess belong in this repository, not upstream.
 - [Does it work?](#does-it-work) and [If something goes wrong](#if-something-goes-wrong)
 - [What it adds on Linux](#what-it-adds-on-linux)
 - [macOS](#macos)
+- [Windows](#windows)
 - [How it fits together](#how-it-fits-together)
 - [Requirements](#requirements)
 - [Packages](#packages), [Why it started](#why-it-started), [Licence](#licence), [Contributing](#contributing)
@@ -37,7 +40,7 @@ in nexaccess belong in this repository, not upstream.
 |--------------------------------------------------------------------|-------------------------------------------------------------------------------|
 | uses egui/eframe, or anything else that brings `accesskit_winit`   | [patch the adapters](#under-accesskit_winit-eguieframe-anything-that-depends-on-accesskit_unix); your code stays as it is |
 | uses winit itself                                                  | [`nexaccess-winit`](#with-winit)                                              |
-| makes its windows without winit                                    | [`nexaccess-unix` and `nexaccess-macos`](#directly)                           |
+| makes its windows without winit                                    | [`nexaccess-unix`, `nexaccess-macos` and `nexaccess-windows`](#directly)      |
 | reads other programs: a screen reader, a test tool                 | [`nexaccess-atspi`](#for-assistive-technologies)                              |
 
 The other packages are parts of these, and come with them.
@@ -52,15 +55,16 @@ You don't change your code. Add these lines to the `Cargo.toml` of your workspac
 [patch.crates-io]
 accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", tag = "nexaccess-unix-v0.3.16" }
 accesskit_macos = { git = "https://github.com/thirawat27/nexaccess", tag = "nexaccess-macos-v0.5.5" }
+accesskit_windows = { git = "https://github.com/thirawat27/nexaccess", tag = "nexaccess-windows-v0.1.0" }
 ```
 
 Take only the line you need if your program is for one system. Each adapter has its own tags,
-because each has its own releases; both lines are safe in a program for all systems, as each patch
+because each has its own releases; all lines are safe in a program for all systems, as each patch
 is empty on the others.
 
-Cargo then builds a forwarding shim, [`shim/accesskit_unix`](shim/accesskit_unix) or
-[`shim/accesskit_macos`](shim/accesskit_macos), wherever `accesskit_unix` 0.24 or `accesskit_macos`
-0.27 was asked for. A shim has the name, version and features of the original and re-exports the
+Cargo then builds a forwarding shim, [`shim/accesskit_unix`](shim/accesskit_unix),
+[`shim/accesskit_macos`](shim/accesskit_macos) or [`shim/accesskit_windows`](shim/accesskit_windows),
+wherever `accesskit_unix` 0.24, `accesskit_macos` 0.27 or `accesskit_windows` 0.35 was asked for. A shim has the name, version and features of the original and re-exports the
 nexaccess package. It is not published to crates.io, because the name belongs to AccessKit.
 
 Then check that it is used:
@@ -68,6 +72,7 @@ Then check that it is used:
 ```sh
 cargo tree -i nexaccess-unix --target x86_64-unknown-linux-gnu
 cargo tree -i nexaccess-macos --target aarch64-apple-darwin
+cargo tree -i nexaccess-windows --target x86_64-pc-windows-msvc
 ```
 
 and, on Linux, that the zbus 5 stack is gone:
@@ -82,14 +87,15 @@ CI does this with a fresh program that uses `accesskit_winit`, on every change.
 **Offline and vendored builds.** If you can't fetch from git when you build, copy
 `shim/accesskit_unix` into your repository, change its `nexaccess-unix` dependency from `path`
 to `"0.3"`, and patch with `{ path = "third_party/accesskit_unix" }` instead. The same goes for
-`shim/accesskit_macos`, whose dependency `nexaccess-macos` becomes `"0.5"`.
+`shim/accesskit_macos`, whose dependency `nexaccess-macos` becomes `"0.5"`, and for
+`shim/accesskit_windows`, whose dependency `nexaccess-windows` becomes `"0.1"`.
 
 **To go back**, remove the lines and run `cargo update`.
 
 ### With winit
 
 `nexaccess-winit` has the API and features of `accesskit_winit` 0.34.3, and uses `nexaccess-unix` on
-Linux and the BSDs and `nexaccess-macos` on macOS. It needs no patch:
+Linux and the BSDs, `nexaccess-macos` on macOS and `nexaccess-windows` on Windows. It needs no patch:
 
 ```toml
 [dependencies]
@@ -98,8 +104,8 @@ nexaccess-winit = "0.1"
 winit = "0.30"
 ```
 
-and `use nexaccess_winit::Adapter` where you would use `accesskit_winit::Adapter`. On the other
-systems it has the adapters of AccessKit. Its [README](crates/winit/README.md) has a whole program
+and `use nexaccess_winit::Adapter` where you would use `accesskit_winit::Adapter`. On iOS and
+Android it has the adapters of AccessKit. Its [README](crates/winit/README.md) has a whole program
 to start from.
 
 ### Directly
@@ -112,12 +118,16 @@ nexaccess-unix = "0.3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 nexaccess-macos = "0.5"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+nexaccess-windows = "0.1"
 ```
 
-Use `nexaccess_unix::Adapter` where you would use `accesskit_unix::Adapter`, and
-`nexaccess_macos::Adapter` or `SubclassingAdapter` where you would use those of `accesskit_macos`.
-How to use them is in the READMEs of [`nexaccess-unix`](crates/unix/README.md) and
-[`nexaccess-macos`](crates/macos/README.md).
+Use `nexaccess_unix::Adapter` where you would use `accesskit_unix::Adapter`, and the `Adapter` or
+`SubclassingAdapter` of `nexaccess_macos` and `nexaccess_windows` where you would use those of
+`accesskit_macos` and `accesskit_windows`. How to use them is in the READMEs of
+[`nexaccess-unix`](crates/unix/README.md), [`nexaccess-macos`](crates/macos/README.md) and
+[`nexaccess-windows`](crates/windows/README.md).
 
 ### For assistive technologies
 
@@ -158,6 +168,12 @@ same with a window around it.
 Turn VoiceOver on with Command-F5 and move through your window with the VO keys (Control-Option)
 and the arrows. Accessibility Inspector, which comes with Xcode, shows the attributes;
 [`examples/ax-dump`](examples/ax-dump) prints them without Xcode.
+
+### On Windows
+
+Turn Narrator on with Ctrl-Windows-Enter and move through your window with Caps Lock and the arrows.
+[Accessibility Insights](https://accessibilityinsights.io/) shows the properties and patterns of each
+element.
 
 ## If something goes wrong
 
@@ -255,6 +271,18 @@ Checked with VoiceOver on macOS 26:
 - The selected state of ListBox items is not reported (from upstream,
   [AccessKit#520](https://github.com/AccessKit/accesskit/issues/520)).
 
+## Windows
+
+`nexaccess-windows` is a fork of `accesskit_windows` 0.35.3 with the same Rust API.
+[Getting started](#getting-started) says how to use it, and its [README](crates/windows/README.md) has
+an example.
+
+[crates/windows/CHANGELOG.md](crates/windows/CHANGELOG.md) lists the fixes, and
+[crates/windows/NOTICE.md](crates/windows/NOTICE.md) every change from upstream.
+
+The fixes are tested through UI Automation on Windows 11. What Narrator and NVDA say has not
+been listened to yet, and they have not been tried on Windows 10.
+
 ## How it fits together
 
 ```text
@@ -271,6 +299,8 @@ NSAccessibility   translates the tree)                      |
  VoiceOver              +--------- accessibility bus -------+
 ```
 
+On Windows it is as on macOS, with `nexaccess-windows`, UI Automation and Narrator or NVDA.
+
 The program describes its window as a tree of nodes: what each one is, what it says and what can be
 done with it. The adapter keeps that tree, answers questions about it, and tells what has changed.
 What the user does through the assistive technology comes back to the program as an
@@ -285,9 +315,10 @@ tree is made.
 - On Linux and the BSDs `at-spi2-core` while the program runs, not to build it. Without it
   the program runs as usual, and nobody can read it. Building with winit takes `libwayland-dev` and
   `libxkbcommon-dev`, or what your distribution calls them.
-- `nexaccess-unix` does something on Linux and the BSDs only, and `nexaccess-macos` on macOS only.
-  The workspace builds on any target; CI tests it on Linux and on macOS.
-- On Windows, iOS and Android, `nexaccess-winit` has the adapters of AccessKit.
+- `nexaccess-unix` does something on Linux and the BSDs only, `nexaccess-macos` on macOS only and
+  `nexaccess-windows` on Windows only. The workspace builds on any target; CI tests it on Linux, on
+  macOS and on Windows.
+- On iOS and Android, `nexaccess-winit` has the adapters of AccessKit.
 
 ## Packages
 
@@ -300,6 +331,7 @@ tree is made.
 | [`nexaccess-atspi-connection`](crates/atspi-connection/README.md) | `atspi-connection` 0.14.0    |
 | [`nexaccess-atspi-proxies`](crates/atspi-proxies/README.md) | `atspi-proxies` 0.13.0          |
 | [`nexaccess-macos`](crates/macos/README.md) | `accesskit_macos` 0.27.3        |
+| [`nexaccess-windows`](crates/windows/README.md) | `accesskit_windows` 0.35.3  |
 | [`nexaccess-winit`](crates/winit/README.md) | `accesskit_winit` 0.34.3        |
 
 Every package is on crates.io and has a README of its own. [NOTICE.md](NOTICE.md) lists every change
@@ -320,8 +352,9 @@ copyright header.
 - `nexaccess-unix` and `nexaccess-atspi-adapter`: MIT OR Apache-2.0 (AccessKit), with parts of
   `nexaccess-atspi-adapter` derived from Chromium under a BSD-3-Clause licence
   ([`LICENSE.chromium`](crates/atspi-adapter/LICENSE.chromium)).
-- `nexaccess-macos`: MIT OR Apache-2.0 (AccessKit), with parts of `node.rs` derived from Chromium
-  under a BSD-3-Clause licence ([`LICENSE.chromium`](crates/macos/LICENSE.chromium)).
+- `nexaccess-macos` and `nexaccess-windows`: MIT OR Apache-2.0 (AccessKit), with parts of `node.rs`
+  derived from Chromium under a BSD-3-Clause licence
+  ([`LICENSE.chromium`](crates/macos/LICENSE.chromium)).
 - `nexaccess-winit`: Apache-2.0 (AccessKit; `accesskit_winit` is not under the MIT licence).
 - `nexaccess-atspi`, `nexaccess-atspi-common`, `nexaccess-atspi-connection`,
   `nexaccess-atspi-proxies`: Apache-2.0 OR MIT

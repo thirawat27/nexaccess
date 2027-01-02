@@ -11,7 +11,7 @@ programs, with nexaccess where nexaccess has an adapter:
 |--------------------|-------------------------------------------------------------------------|
 | Linux and the BSDs | [`nexaccess-unix`](https://crates.io/crates/nexaccess-unix), on zbus 6  |
 | macOS              | [`nexaccess-macos`](https://crates.io/crates/nexaccess-macos)           |
-| Windows            | `accesskit_windows`                                                     |
+| Windows            | [`nexaccess-windows`](https://crates.io/crates/nexaccess-windows)       |
 | iOS                | `accesskit_ios`                                                         |
 | Android            | `accesskit_android`, with the feature `accesskit_android`               |
 | Others             | none: it does nothing, but compiles                                     |

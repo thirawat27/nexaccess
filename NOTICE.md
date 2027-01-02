@@ -15,6 +15,7 @@ the authors of either. The upstream names below are used only to say where the c
 | `nexaccess-atspi-connection` | `atspi-connection` 0.14.0    | https://github.com/odilia-app/atspi `7c3ce193accd9b48929c6c845afca9c6cf250710` (`atspi-connection`) | Apache-2.0 OR MIT              |
 | `nexaccess-atspi-proxies`  | `atspi-proxies` 0.13.0         | https://github.com/odilia-app/atspi `f486755b9bf993613f63a779133aafc54925004a` (`atspi-proxies`) | Apache-2.0 OR MIT              |
 | `nexaccess-macos`          | `accesskit_macos` 0.27.3       | https://github.com/AccessKit/accesskit `6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8` (`adapters/macos`) | MIT OR Apache-2.0, parts BSD-3-Clause (Chromium) |
+| `nexaccess-windows`        | `accesskit_windows` 0.35.3     | https://github.com/AccessKit/accesskit `6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8` (`adapters/windows`) | MIT OR Apache-2.0, parts BSD-3-Clause (Chromium) |
 | `nexaccess-winit`          | `accesskit_winit` 0.34.3       | https://github.com/AccessKit/accesskit `6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8` (`adapters/winit`) | Apache-2.0                     |
 
 The sources were taken from the published crates.io packages of the versions above. The shim
@@ -32,6 +33,8 @@ ports them to zbus 6 so that a program using `accesskit_winit` on Linux no longe
 `nexaccess-macos` and its shim `accesskit_macos` 0.27.3 have their own notice,
 [crates/macos/NOTICE.md](crates/macos/NOTICE.md), which says what was changed in it and why. It
 was developed in a repository of its own and merged into this one with its history.
+`nexaccess-windows` and its shim `accesskit_windows` 0.35.3 have one too,
+[crates/windows/NOTICE.md](crates/windows/NOTICE.md).
 
 ## What changed (Apache-2.0 section 4(b) notice)
 
@@ -158,9 +161,10 @@ All packages
   makes the application known to a new registry, and tries again if the bus can't be reached.
 
 `nexaccess-winit`
-- Depends on `nexaccess-unix` and `nexaccess-macos` instead of `accesskit_unix` and
-  `accesskit_macos` (`src/platform_impl/unix.rs` and `macos.rs`). Same public API and features. The
-  adapters for Windows, iOS and Android are those of AccessKit.
+- Depends on `nexaccess-unix`, `nexaccess-macos` and `nexaccess-windows` instead of
+  `accesskit_unix`, `accesskit_macos` and `accesskit_windows` (`src/platform_impl/unix.rs`,
+  `macos.rs` and `windows.rs`). Same public API and features. The adapters for iOS and Android are
+  those of AccessKit.
 - On iOS the window is put into the scene of the program (`src/platform_impl/ios.rs`, and
   `ios_scene.rs`, which is new), and the view takes pasted text (`ios_paste.rs`, which is new).
 - The documentation of the crate in `src/lib.rs`, and the test `tests/a11y_bus.rs`. The examples of
@@ -176,8 +180,8 @@ and in each package:
   above, because the published crates do not contain them. Shipped with `nexaccess-unix` and
   `nexaccess-atspi-adapter`; `nexaccess-winit` has `LICENSE-APACHE` and `AUTHORS`, because
   `accesskit_winit` is under Apache-2.0 only.
-- `crates/macos/LICENSE.chromium`: the same for the parts of `node.rs` of `nexaccess-macos`
-  that derive from Chromium.
+- `crates/macos/LICENSE.chromium` and `crates/windows/LICENSE.chromium`: the same for the parts of
+  `node.rs` of `nexaccess-macos` and `nexaccess-windows` that derive from Chromium.
 - `LICENSE.chromium`: the BSD-3-Clause licence of the Chromium code that `adapter.rs` and
   `node.rs` of `nexaccess-atspi-adapter` derive from (see the headers of those files). It is
   in `crates/atspi-adapter` and ships with `nexaccess-atspi-adapter`. It is not at the repository
