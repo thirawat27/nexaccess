@@ -141,7 +141,9 @@ async fn another_registry_learns_the_events() {
 	client.register_event::<StateChangedEvent>().await.unwrap();
 	client.register_event::<CacheEvents>().await.unwrap();
 	client.deregister_event::<CacheEvents>().await.unwrap();
-	assert_eq!(registered(&client).await, [format!("{STATE_CHANGED}:")]);
+	// The registry of at-spi2-core 2.60 never forgets what is deregistered, so only what the next
+	// one is told shows whether the connection does.
+	assert!(registered(&client).await.contains(&format!("{STATE_CHANGED}:")));
 
 	for round in 0..3 {
 		restart_registry(&client).await;
