@@ -3,8 +3,8 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 
-// Modified for nexaccess-windows: a focus that is not in the tree, and changes of text in nodes
-// that are gone. See NOTICE.md.
+// Modified for nexaccess-windows: a focus that is not in the tree, changes of text in nodes that are
+// gone, and selected rows and cells. See NOTICE.md.
 
 use accesskit::{
     ActionHandler, ActivationHandler, Live, Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate,
@@ -20,7 +20,7 @@ use windows::Win32::{
 
 use crate::{
     context::{ActionHandlerNoMut, ActionHandlerWrapper, Context},
-    filters::filter,
+    filters::{filter, selected_items},
     focus::with_known_focus,
     node::{NodeWrapper, PlatformNode},
     util::{QueuedEvent, StringBuffer},
@@ -142,15 +142,8 @@ impl AdapterChangeHandler<'_> {
             let mut only_selected_child = None;
             if node.is_container_with_selectable_children() {
                 container = Some(node);
-                for child in node.filtered_children(filter) {
-                    if let Some(true) = child.is_selected() {
-                        if only_selected_child.is_none() {
-                            only_selected_child = Some(child);
-                        } else {
-                            only_selected_child = None;
-                            break;
-                        }
-                    }
+                if let [child] = selected_items(&node)[..] {
+                    only_selected_child = Some(child);
                 }
             }
 

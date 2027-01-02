@@ -3,10 +3,10 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 
-// Modified for nexaccess-windows: relations to nodes that are not in the tree, and hit tests
-// in nodes that clip. See NOTICE.md.
+// Modified for nexaccess-windows: relations to nodes that are not in the tree, selected rows and
+// cells, and hit tests in nodes that clip. See NOTICE.md.
 
-use accesskit::{NodeId, Point};
+use accesskit::{NodeId, Point, Role};
 use accesskit_consumer::{FilterResult, NodeRef};
 use std::fmt::{self, Write};
 
@@ -29,6 +29,21 @@ fn related<'a>(node: &NodeRef<'a>, ids: &[NodeId]) -> Vec<NodeRef<'a>> {
 /// The same as `node.controls()`, without what is not in the tree.
 pub(crate) fn controls<'a>(node: &NodeRef<'a>) -> Vec<NodeRef<'a>> {
     related(node, node.data().controls())
+}
+
+/// The nodes that describe `node`. The error message does only if there is an error.
+pub(crate) fn described_by<'a>(node: &NodeRef<'a>) -> Vec<NodeRef<'a>> {
+    let data = node.data();
+    let mut result = related(node, data.described_by());
+    if data.invalid().is_some() {
+        result.extend(related(node, data.error_message().as_slice()));
+    }
+    result
+}
+
+/// The nodes that `node` says are to be read after it.
+pub(crate) fn flows_to<'a>(node: &NodeRef<'a>) -> Vec<NodeRef<'a>> {
+    related(node, node.data().flow_to())
 }
 
 /// The nodes that `node` names as its labels, without what is not in the tree.
@@ -62,6 +77,29 @@ pub(crate) fn write_texts(nodes: &[NodeRef], writer: &mut impl Write) -> Result<
         }
     }
     Ok(!is_first)
+}
+
+/// What is selected in a container. accesskit_consumer doesn't look for rows and cells
+/// (AccessKit #932), nor for items inside of other items.
+pub(crate) fn selected_items<'a>(container: &NodeRef<'a>) -> Vec<NodeRef<'a>> {
+    fn collect<'a>(node: &NodeRef<'a>, in_combo_box: bool, found: &mut Vec<NodeRef<'a>>) {
+        for child in node.filtered_children(filter) {
+            let is_item =
+                child.is_item_like() || matches!(child.role(), Role::Row | Role::GridCell);
+            if is_item && child.is_selected() == Some(true) {
+                found.push(child);
+            }
+            // What is in another container is selected in that one. The list of a combo box is
+            // part of it.
+            if in_combo_box || !child.is_container_with_selectable_children() {
+                collect(&child, in_combo_box, found);
+            }
+        }
+    }
+    let in_combo_box = matches!(container.role(), Role::ComboBox | Role::EditableComboBox);
+    let mut found = Vec::new();
+    collect(container, in_combo_box, &mut found);
+    found
 }
 
 /// The same as `node.node_at_point(point, &filter)`, except that a node that clips its children

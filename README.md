@@ -8,7 +8,7 @@ screen readers:
   [zbus](https://crates.io/crates/zbus) 6, for Orca.
 - **macOS**: `nexaccess-macos`, with more of NSAccessibility than `accesskit_macos`, for VoiceOver,
   Voice Control, Zoom and the other assistive technologies of macOS.
-- **Windows**: `nexaccess-windows`, with fixes that `accesskit_windows` doesn't have, for Narrator,
+- **Windows**: `nexaccess-windows`, with more of UI Automation than `accesskit_windows`, for Narrator,
   NVDA, JAWS and the other assistive technologies of Windows.
 - **Assistive technologies on Linux**: `nexaccess-atspi`, which listens to applications, reads them
   and searches in them, on zbus 6.
@@ -277,11 +277,25 @@ Checked with VoiceOver on macOS 26:
 [Getting started](#getting-started) says how to use it, and its [README](crates/windows/README.md) has
 an example.
 
+### What it adds on Windows
+
+| For a screen reader                  | `accesskit_windows` 0.35.3 | nexaccess-windows                                                    |
+|--------------------------------------|----------------------------|----------------------------------------------------------------------|
+| Tables (`Table`, `Grid`, `TreeGrid`) | no                         | rows, columns, cell at a row and column, spans, headers of each cell |
+| Selected rows                        | no                         | can be selected, and are told                                        |
+| Scrolling                            | one element into view      | also the position, by item, by page and to a percentage              |
+| Headings                             | no level                   | level 1 to 9                                                         |
+| Landmarks                            | ARIA role only             | main, navigation, search, form and the others                        |
+| Access keys and shortcuts            | no                         | yes                                                                  |
+| Relations                            | `ControllerFor`            | also what labels it, what describes it and what comes after it       |
+| Invalid input                        | no                         | invalid, spelling or grammar, with the error message                 |
+| A text field that goes away          | ends the program on Windows 10 with NVDA | nothing happens                                        |
+
 [crates/windows/CHANGELOG.md](crates/windows/CHANGELOG.md) lists the fixes, and
 [crates/windows/NOTICE.md](crates/windows/NOTICE.md) every change from upstream.
 
-The fixes are tested through UI Automation on Windows 11. What Narrator and NVDA say has not
-been listened to yet, and they have not been tried on Windows 10.
+All of this is tested through UI Automation on Windows 11. What Narrator and NVDA say of it has not
+been listened to yet, and it has not been tried on Windows 10.
 
 ## How it fits together
 

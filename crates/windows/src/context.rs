@@ -3,16 +3,17 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 
-// Modified for nexaccess-windows: a window that is gone is no panic. See NOTICE.md.
+// Modified for nexaccess-windows: a window that is gone is no panic, and the layouts of tables. See
+// NOTICE.md.
 
 use accesskit::{ActionHandler, ActionRequest, Point};
-use accesskit_consumer::{FullNodeId, Tree};
+use accesskit_consumer::{FullNodeId, NodeRef, Tree};
 use hashbrown::HashMap;
 use std::fmt::{Debug, Formatter};
 use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard, atomic::AtomicBool};
 use windows::core::ComObject;
 
-use crate::{node::PlatformNode, util::*, window_handle::WindowHandle};
+use crate::{node::PlatformNode, table::Layout, util::*, window_handle::WindowHandle};
 
 pub(crate) trait ActionHandlerNoMut {
     fn do_action(&self, request: ActionRequest);
@@ -38,6 +39,8 @@ pub(crate) struct Context {
     pub(crate) action_handler: Arc<dyn ActionHandlerNoMut + Send + Sync>,
     pub(crate) is_placeholder: AtomicBool,
     platform_nodes: Mutex<HashMap<FullNodeId, ComObject<PlatformNode>>>,
+    /// Those of the tree as it is, for the tables that were asked about.
+    table_layouts: Mutex<HashMap<FullNodeId, Arc<Layout>>>,
 }
 
 impl Debug for Context {
@@ -64,6 +67,7 @@ impl Context {
             action_handler,
             is_placeholder: AtomicBool::new(is_placeholder),
             platform_nodes: Mutex::new(HashMap::new()),
+            table_layouts: Mutex::new(HashMap::new()),
         })
     }
 
@@ -71,8 +75,22 @@ impl Context {
         self.tree.read().unwrap()
     }
 
+    /// The only way to change the tree, because what is known of the old one is forgotten.
     pub(crate) fn write_tree(&self) -> RwLockWriteGuard<'_, Tree> {
-        self.tree.write().unwrap()
+        let tree = self.tree.write().unwrap();
+        self.table_layouts.lock().unwrap().clear();
+        tree
+    }
+
+    /// `table` must be from `read_tree`.
+    pub(crate) fn table_layout(&self, table: &NodeRef) -> Arc<Layout> {
+        if let Some(layout) = self.table_layouts.lock().unwrap().get(&table.id()) {
+            return Arc::clone(layout);
+        }
+        let layout = Arc::new(Layout::new(table));
+        let mut layouts = self.table_layouts.lock().unwrap();
+        layouts.insert(table.id(), Arc::clone(&layout));
+        layout
     }
 
     pub(crate) fn client_top_left(&self) -> windows::core::Result<Point> {

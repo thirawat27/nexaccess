@@ -13,8 +13,8 @@
 #![allow(non_upper_case_globals)]
 
 use accesskit::{
-    Action, ActionData, ActionRequest, AriaCurrent, HasPopup, Live, NodeId, Orientation, Point,
-    Role, SortDirection, Toggled, TreeId,
+    Action, ActionData, ActionRequest, AriaCurrent, HasPopup, Invalid, Live, NodeId, Orientation,
+    Point, Role, SortDirection, Toggled, TreeId,
 };
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef, Tree, TreeState};
 use std::{
@@ -32,7 +32,12 @@ use windows::{
 
 use crate::{
     context::Context,
-    filters::{controls, filter, filter_with_root_exception, node_at_point, write_label},
+    filters::{
+        controls, described_by, filter, filter_with_root_exception, flows_to, labelled_by,
+        node_at_point, selected_items, write_label, write_texts,
+    },
+    scroll::{self, Axis},
+    table,
     text::PlatformRange as PlatformTextRange,
     util::*,
 };
@@ -416,11 +421,102 @@ impl NodeWrapper<'_> {
     }
 
     fn description(&mut self) -> Option<WideString<'_>> {
-        self.node.description().map(|s| {
-            let mut result = WideString::new(self.string_buffer);
-            result.write_str(&s).unwrap();
-            result
-        })
+        let mut result = WideString::new(self.string_buffer);
+        if let Some(description) = self.node.data().description() {
+            result.write_str(description).unwrap();
+            return Some(result);
+        }
+        write_texts(&described_by(self.node), &mut result)
+            .unwrap()
+            .then_some(result)
+    }
+
+    /// There are headings of more levels, but UI Automation has nothing for those.
+    fn heading_level(&self) -> Option<i32> {
+        if self.node.role() != Role::Heading {
+            return None;
+        }
+        let level = self.node.level().filter(|level| *level < 9)?;
+        Some(HeadingLevel1.0 + level as i32)
+    }
+
+    fn keyboard_shortcut(&mut self) -> Option<StrWrapper<'_>> {
+        let shortcut = self.node.data().keyboard_shortcut()?;
+        Some(StrWrapper::new(shortcut, self.string_buffer))
+    }
+
+    /// The access key as it is pressed: with Alt, except in an open menu.
+    fn access_key(&mut self) -> Option<WideString<'_>> {
+        let key = self.node.data().access_key()?;
+        let is_in_menu = || {
+            let mut ancestors = std::iter::successors(self.node.parent(), NodeRef::parent);
+            let menu = ancestors.find(|node| {
+                matches!(
+                    node.role(),
+                    Role::Menu | Role::MenuListPopup | Role::MenuBar
+                )
+            });
+            menu.is_some_and(|menu| menu.role() != Role::MenuBar)
+        };
+        let is_letter = key.chars().count() == 1;
+        let needs_alt = is_letter && !is_in_menu();
+        let mut result = WideString::new(self.string_buffer);
+        if needs_alt {
+            result.write_str("Alt+").unwrap();
+        }
+        result.write_str(key).unwrap();
+        Some(result)
+    }
+
+    fn landmark_type(&self) -> Option<i32> {
+        let has_name = || write_label(self.node, &mut String::new()).unwrap();
+        let landmark = match self.node.role() {
+            Role::Main => UIA_MainLandmarkTypeId,
+            Role::Navigation => UIA_NavigationLandmarkTypeId,
+            Role::Search => UIA_SearchLandmarkTypeId,
+            // As in HTML, these are landmarks only when they have a name.
+            Role::Form if has_name() => UIA_FormLandmarkTypeId,
+            Role::Region if has_name() => UIA_CustomLandmarkTypeId,
+            Role::Banner
+            | Role::Header
+            | Role::Complementary
+            | Role::ContentInfo
+            | Role::Footer => UIA_CustomLandmarkTypeId,
+            _ => return None,
+        };
+        Some(landmark.0)
+    }
+
+    /// Windows has words for all but custom landmarks. The ones for those are of Chromium.
+    fn localized_landmark_type(&mut self) -> Option<StrWrapper<'_>> {
+        let landmark = self.landmark_type()?;
+        let words = self.node.role_description().or(match self.node.role() {
+            _ if landmark != UIA_CustomLandmarkTypeId.0 => None,
+            Role::Banner | Role::Header => Some("banner"),
+            Role::Complementary => Some("complementary"),
+            Role::ContentInfo | Role::Footer => Some("content information"),
+            _ => Some("region"),
+        })?;
+        Some(StrWrapper::new(words, self.string_buffer))
+    }
+
+    /// Only for what a user fills in, and for anything that the program says is wrong.
+    fn is_data_valid(&self) -> Option<bool> {
+        if self.node.data().invalid().is_some() {
+            return Some(false);
+        }
+        let can_be_wrong = self.node.is_text_input()
+            || matches!(
+                self.node.role(),
+                Role::CheckBox
+                    | Role::ComboBox
+                    | Role::ListBox
+                    | Role::RadioGroup
+                    | Role::Slider
+                    | Role::Switch
+                    | Role::ColorWell
+            );
+        can_be_wrong.then_some(true)
     }
 
     fn culture(&self) -> Option<LocaleName<'_>> {
@@ -495,6 +591,19 @@ impl NodeWrapper<'_> {
                         HasPopup::Tree => "tree",
                         HasPopup::Grid => "grid",
                         HasPopup::Dialog => "dialog",
+                    },
+                )
+                .unwrap();
+        }
+
+        if let Some(invalid) = self.node.data().invalid() {
+            properties
+                .write_property(
+                    "invalid",
+                    match invalid {
+                        Invalid::True => "true",
+                        Invalid::Grammar => "grammar",
+                        Invalid::Spelling => "spelling",
                     },
                 )
                 .unwrap();
@@ -670,7 +779,12 @@ impl NodeWrapper<'_> {
             | Role::Tab
             | Role::TreeItem => self.node.is_selected().is_some(),
             Role::GridCell => true,
-            // TODO: tables (#29)
+            // The rows of a plain table can't be selected.
+            Role::Row => {
+                self.node.is_selected().is_some()
+                    && table::containing_table(self.node)
+                        .is_some_and(|table| table.is_container_with_selectable_children())
+            }
             _ => false,
         }
     }
@@ -733,6 +847,50 @@ impl NodeWrapper<'_> {
         }
     }
 
+    fn is_grid_pattern_supported(&self) -> bool {
+        table::is_table(self.node.role())
+    }
+
+    fn is_grid_item_pattern_supported(&self) -> bool {
+        table::is_cell(self.node.role()) && table::containing_table(self.node).is_some()
+    }
+
+    fn row_span(&self) -> i32 {
+        to_i32(table::row_span(self.node))
+    }
+
+    fn column_span(&self) -> i32 {
+        to_i32(table::column_span(self.node))
+    }
+
+    fn is_scroll_pattern_supported(&self) -> bool {
+        Axis::horizontal(self.node).is_some() || Axis::vertical(self.node).is_some()
+    }
+
+    fn horizontal_scroll_percent(&self) -> f64 {
+        Axis::horizontal(self.node).map_or(UIA_ScrollPatternNoScroll, |axis| axis.percent())
+    }
+
+    fn vertical_scroll_percent(&self) -> f64 {
+        Axis::vertical(self.node).map_or(UIA_ScrollPatternNoScroll, |axis| axis.percent())
+    }
+
+    fn horizontal_view_size(&self) -> f64 {
+        Axis::horizontal(self.node).map_or(100., |axis| axis.view_size())
+    }
+
+    fn vertical_view_size(&self) -> f64 {
+        Axis::vertical(self.node).map_or(100., |axis| axis.view_size())
+    }
+
+    fn is_horizontally_scrollable(&self) -> bool {
+        Axis::horizontal(self.node).is_some_and(|axis| axis.is_scrollable())
+    }
+
+    fn is_vertically_scrollable(&self) -> bool {
+        Axis::vertical(self.node).is_some_and(|axis| axis.is_scrollable())
+    }
+
     fn is_password(&self) -> bool {
         self.node.is_password_input()
     }
@@ -758,7 +916,46 @@ impl NodeWrapper<'_> {
     ) {
         self.enqueue_simple_property_changes(queue, context, element, old);
         self.enqueue_pattern_property_changes(queue, element, old);
+        self.enqueue_table_property_changes(queue, element, old);
         self.enqueue_property_implied_events(queue, element, old);
+    }
+
+    /// Only what the program says of the table. What is worked out from the tree would take a look
+    /// at the whole table, for each cell that changes; screen readers ask for it anew.
+    fn enqueue_table_property_changes(
+        &self,
+        queue: &mut Vec<QueuedEvent>,
+        element: &IRawElementProviderSimple,
+        old: &NodeWrapper,
+    ) {
+        let (old, new) = (old.node.data(), self.node.data());
+        let changes = if self.is_grid_pattern_supported() {
+            [
+                (UIA_GridRowCountPropertyId, old.row_count(), new.row_count()),
+                (
+                    UIA_GridColumnCountPropertyId,
+                    old.column_count(),
+                    new.column_count(),
+                ),
+            ]
+        } else if table::is_cell(self.node.role()) {
+            [
+                (UIA_GridItemRowPropertyId, old.row_index(), new.row_index()),
+                (
+                    UIA_GridItemColumnPropertyId,
+                    old.column_index(),
+                    new.column_index(),
+                ),
+            ]
+        } else {
+            return;
+        };
+        for (property_id, old, new) in changes {
+            if old != new {
+                let [old, new] = [old, new].map(|number| number.map(to_i32).into());
+                enqueue_property_change(queue, element, property_id, old, new);
+            }
+        }
     }
 
     fn enqueue_property_implied_events(
@@ -783,15 +980,31 @@ impl NodeWrapper<'_> {
     }
 }
 
+fn to_i32(number: usize) -> i32 {
+    number.try_into().unwrap_or(i32::MAX)
+}
+
 /// The properties that are other nodes.
-const RELATIONS: [UIA_PROPERTY_ID; 1] = [UIA_ControllerForPropertyId];
+const RELATIONS: [UIA_PROPERTY_ID; 4] = [
+    UIA_ControllerForPropertyId,
+    UIA_LabeledByPropertyId,
+    UIA_DescribedByPropertyId,
+    UIA_FlowsToPropertyId,
+];
 
 fn related_nodes<'a>(node: &NodeRef<'a>, property_id: UIA_PROPERTY_ID) -> Vec<NodeRef<'a>> {
     let mut nodes = match property_id {
         UIA_ControllerForPropertyId => controls(node),
+        UIA_LabeledByPropertyId => labelled_by(node),
+        UIA_DescribedByPropertyId => described_by(node),
+        UIA_FlowsToPropertyId => flows_to(node),
         _ => Vec::new(),
     };
     nodes.retain(|node| filter(node) == FilterResult::Include);
+    if property_id == UIA_LabeledByPropertyId {
+        // It is a single element.
+        nodes.truncate(1);
+    }
     nodes
 }
 
@@ -801,6 +1014,19 @@ fn elements(nodes: impl IntoIterator<Item = FullNodeId>, context: &Arc<Context>)
         .map(|id| context.get_or_create_platform_node(id))
         .map(|node| node.into_interface::<IRawElementProviderSimple>().into())
         .collect()
+}
+
+fn relation_value(
+    property_id: UIA_PROPERTY_ID,
+    nodes: &[NodeRef],
+    context: &Arc<Context>,
+) -> Variant {
+    let mut elements = elements(nodes.iter().map(NodeRef::id), context);
+    if property_id == UIA_LabeledByPropertyId {
+        elements.pop().into()
+    } else {
+        elements.into()
+    }
 }
 
 fn enqueue_property_change(
@@ -833,7 +1059,12 @@ fn enqueue_property_change(
     ISelectionProvider,
     ITextProvider,
     IExpandCollapseProvider,
-    IWindowProvider
+    IWindowProvider,
+    IGridProvider,
+    IGridItemProvider,
+    ITableProvider,
+    ITableItemProvider,
+    IScrollProvider
 )]
 pub(crate) struct PlatformNode {
     pub(crate) context: Weak<Context>,
@@ -954,6 +1185,50 @@ impl PlatformNode {
             context.do_action(request);
         }
         Ok(())
+    }
+
+    fn do_scroll_actions<F>(&self, f: F) -> Result<()>
+    where
+        for<'a> F: FnOnce(&NodeRef<'a>) -> Result<Vec<(Action, ActionData)>>,
+    {
+        self.do_complex_action(|node, target_node, target_tree| {
+            if node.is_disabled() {
+                return Err(element_not_enabled());
+            }
+            let requests = f(&node)?;
+            Ok(requests
+                .into_iter()
+                .map(move |(action, data)| ActionRequest {
+                    action,
+                    target_tree,
+                    target_node,
+                    data: Some(data),
+                }))
+        })
+    }
+
+    /// The first row and the first column of the node, which is a cell.
+    fn place(&self) -> Result<(usize, usize)> {
+        self.resolve_with_containing_table(|node, table, context| {
+            if let (Some(row), Some(column)) = (node.data().row_index(), node.data().column_index())
+            {
+                return Ok((row, column));
+            }
+            // It is in none if it isn't in a row.
+            let layout = context.table_layout(&table);
+            layout.place(node.id()).ok_or_else(not_supported)
+        })
+    }
+
+    /// Calls `f` with the table that the node, which is a cell, is in.
+    fn resolve_with_containing_table<F, T>(&self, f: F) -> Result<T>
+    where
+        for<'a> F: FnOnce(NodeRef<'a>, NodeRef<'a>, &Arc<Context>) -> Result<T>,
+    {
+        self.resolve_with_context(|node, context| {
+            let table = table::containing_table(&node).ok_or_else(element_not_available)?;
+            f(node, table, context)
+        })
     }
 
     fn do_action<F>(&self, f: F) -> Result<()>
@@ -1077,7 +1352,7 @@ impl IRawElementProviderSimple_Impl for PlatformNode_Impl {
                 }
                 if RELATIONS.contains(&property_id) {
                     let related = related_nodes(&node, property_id);
-                    result = elements(related.iter().map(NodeRef::id), context).into();
+                    result = relation_value(property_id, &related, context);
                 }
             }
             Ok(result.into())
@@ -1247,7 +1522,7 @@ macro_rules! properties {
                             element,
                             property_id,
                             Variant::empty(),
-                            elements(new_nodes.iter().map(NodeRef::id), context).into(),
+                            relation_value(property_id, &new_nodes, context),
                         );
                     }
                 }
@@ -1342,7 +1617,13 @@ properties! {
     (UIA_PositionInSetPropertyId, position_in_set),
     (UIA_SizeOfSetPropertyId, size_of_set),
     (UIA_AriaPropertiesPropertyId, aria_properties),
-    (UIA_IsDialogPropertyId, is_dialog)
+    (UIA_IsDialogPropertyId, is_dialog),
+    (UIA_HeadingLevelPropertyId, heading_level),
+    (UIA_AcceleratorKeyPropertyId, keyboard_shortcut),
+    (UIA_AccessKeyPropertyId, access_key),
+    (UIA_LandmarkTypePropertyId, landmark_type),
+    (UIA_LocalizedLandmarkTypePropertyId, localized_landmark_type),
+    (UIA_IsDataValidForFormPropertyId, is_data_valid)
 }
 
 patterns! {
@@ -1440,8 +1721,8 @@ patterns! {
     ), (
         fn GetSelection(&self) -> Result<*mut SAFEARRAY> {
             self.resolve_with_context(|node, context| {
-                let selection = node.items(&filter).filter(|item| item.is_selected() == Some(true));
-                let selection = elements(selection.map(|item| item.id()), context);
+                let selection = selected_items(&node);
+                let selection = elements(selection.iter().map(NodeRef::id), context);
                 Ok(safe_array_from_com_slice(&selection))
             })
         }
@@ -1543,6 +1824,101 @@ patterns! {
 
         fn IsTopmost(&self) -> Result<BOOL> {
             Err(not_supported())
+        }
+    )),
+    (UIA_GridPatternId, IGridProvider, IGridProvider_Impl, is_grid_pattern_supported, (), (
+        fn RowCount(&self) -> Result<i32> {
+            self.resolve_with_context(|node, context| {
+                Ok(to_i32(context.table_layout(&node).row_count()))
+            })
+        },
+
+        fn ColumnCount(&self) -> Result<i32> {
+            self.resolve_with_context(|node, context| {
+                Ok(to_i32(context.table_layout(&node).column_count()))
+            })
+        },
+
+        fn GetItem(&self, row: i32, column: i32) -> Result<IRawElementProviderSimple> {
+            self.resolve_with_context(|node, context| {
+                let layout = context.table_layout(&node);
+                let row = usize::try_from(row).map_err(|_| invalid_arg())?;
+                let column = usize::try_from(column).map_err(|_| invalid_arg())?;
+                if row >= layout.row_count() || column >= layout.column_count() {
+                    return Err(invalid_arg());
+                }
+                // A program can leave out what is not in sight.
+                let cell = layout.cell_at(row, column).ok_or_else(Error::empty)?;
+                Ok(context.get_or_create_platform_node(cell).into_interface())
+            })
+        }
+    )),
+    (UIA_GridItemPatternId, IGridItemProvider, IGridItemProvider_Impl, is_grid_item_pattern_supported, (
+        (UIA_GridItemRowSpanPropertyId, RowSpan, row_span, i32),
+        (UIA_GridItemColumnSpanPropertyId, ColumnSpan, column_span, i32)
+    ), (
+        fn Row(&self) -> Result<i32> {
+            self.place().map(|(row, _)| to_i32(row))
+        },
+
+        fn Column(&self) -> Result<i32> {
+            self.place().map(|(_, column)| to_i32(column))
+        },
+
+        fn ContainingGrid(&self) -> Result<IRawElementProviderSimple> {
+            self.resolve_with_containing_table(|_, table, context| {
+                Ok(context.get_or_create_platform_node(table.id()).into_interface())
+            })
+        }
+    )),
+    (UIA_TablePatternId, ITableProvider, ITableProvider_Impl, is_grid_pattern_supported, (), (
+        fn GetRowHeaders(&self) -> Result<*mut SAFEARRAY> {
+            self.resolve_with_context(|node, context| {
+                let headers = context.table_layout(&node).headers(Role::RowHeader);
+                Ok(safe_array_from_com_slice(&elements(headers, context)))
+            })
+        },
+
+        fn GetColumnHeaders(&self) -> Result<*mut SAFEARRAY> {
+            self.resolve_with_context(|node, context| {
+                let headers = context.table_layout(&node).headers(Role::ColumnHeader);
+                Ok(safe_array_from_com_slice(&elements(headers, context)))
+            })
+        },
+
+        fn RowOrColumnMajor(&self) -> Result<RowOrColumnMajor> {
+            Ok(RowOrColumnMajor_RowMajor)
+        }
+    )),
+    (UIA_TableItemPatternId, ITableItemProvider, ITableItemProvider_Impl, is_grid_item_pattern_supported, (), (
+        fn GetRowHeaderItems(&self) -> Result<*mut SAFEARRAY> {
+            self.resolve_with_containing_table(|node, table, context| {
+                let headers = context.table_layout(&table).row_headers_of(node.id());
+                Ok(safe_array_from_com_slice(&elements(headers, context)))
+            })
+        },
+
+        fn GetColumnHeaderItems(&self) -> Result<*mut SAFEARRAY> {
+            self.resolve_with_containing_table(|node, table, context| {
+                let headers = context.table_layout(&table).column_headers_of(node.id());
+                Ok(safe_array_from_com_slice(&elements(headers, context)))
+            })
+        }
+    )),
+    (UIA_ScrollPatternId, IScrollProvider, IScrollProvider_Impl, is_scroll_pattern_supported, (
+        (UIA_ScrollHorizontalScrollPercentPropertyId, HorizontalScrollPercent, horizontal_scroll_percent, f64),
+        (UIA_ScrollVerticalScrollPercentPropertyId, VerticalScrollPercent, vertical_scroll_percent, f64),
+        (UIA_ScrollHorizontalViewSizePropertyId, HorizontalViewSize, horizontal_view_size, f64),
+        (UIA_ScrollVerticalViewSizePropertyId, VerticalViewSize, vertical_view_size, f64),
+        (UIA_ScrollHorizontallyScrollablePropertyId, HorizontallyScrollable, is_horizontally_scrollable, BOOL),
+        (UIA_ScrollVerticallyScrollablePropertyId, VerticallyScrollable, is_vertically_scrollable, BOOL)
+    ), (
+        fn Scroll(&self, horizontal: ScrollAmount, vertical: ScrollAmount) -> Result<()> {
+            self.do_scroll_actions(|node| scroll::scroll(node, horizontal, vertical))
+        },
+
+        fn SetScrollPercent(&self, horizontal: f64, vertical: f64) -> Result<()> {
+            self.do_scroll_actions(|node| scroll::set_percent(node, horizontal, vertical))
         }
     ))
 }

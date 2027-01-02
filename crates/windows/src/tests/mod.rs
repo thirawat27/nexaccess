@@ -364,6 +364,7 @@ impl IUIAutomationFocusChangedEventHandler_Impl for FocusEventHandler_Impl {
     }
 }
 
+mod features;
 mod fixes;
 mod headless;
 mod simple;

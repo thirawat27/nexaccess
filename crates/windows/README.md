@@ -1,8 +1,18 @@
 # nexaccess-windows
 
-The Windows (UI Automation) adapter for [AccessKit](https://accesskit.dev/) programs, with fixes that
-`accesskit_windows` 0.35.3 doesn't have, such as for a program that ends on Windows 10 when a text field
-goes away while NVDA runs. The
+The Windows (UI Automation) adapter for [AccessKit](https://accesskit.dev/) programs, with more of
+UI Automation than `accesskit_windows`, for Narrator, NVDA, JAWS and the other assistive technologies
+of Windows, and for test tools:
+
+- tables with rows, columns, cells at a row and column, spans and headers;
+- views that can be scrolled, with their position, by page and by percent;
+- headings with their level, and landmarks that say what they are;
+- access keys and keyboard shortcuts;
+- what labels and describes a control, what is read after it, and whether its data is valid;
+- rows that can be selected, and what is selected in tables and trees.
+
+It also has fixes that `accesskit_windows` 0.35.3 doesn't have, such as for a program that ends on
+Windows 10 when a text field goes away while NVDA runs. The
 [changelog](https://github.com/thirawat27/nexaccess/blob/main/crates/windows/CHANGELOG.md) lists them.
 
 It is a fork of `accesskit_windows` 0.35.3 with the same Rust API: use `nexaccess_windows::Adapter`
@@ -58,6 +68,21 @@ the change. Let go of locks and borrows first: the window can get `WM_GETOBJECT`
 
 Drop the adapter before the window or after it, as you like.
 
+### Tables
+
+Give a `Table`, `Grid`, `TreeGrid` or `ListGrid` its `Row`s, in `RowGroup`s if you want, and those
+their `Cell`s, `GridCell`s, `ColumnHeader`s and `RowHeader`s. Where you leave out `row_index` and
+`column_index`, they are worked out as a browser does for HTML, also with cells that span several rows
+or columns. If the tree has only the rows in sight, set `row_index`, `column_index`, and the
+`row_count` and `column_count` of the table. All indices start at 0.
+
+### Scrolling
+
+Give a view `scroll_x` and `scroll_x_max`, or `scroll_y` and `scroll_y_max`, and its bounds. Then
+support `ScrollUp`, `ScrollDown`, `ScrollLeft` and `ScrollRight`, which say whether to go by an item
+or by a page, or `SetScrollOffset`, or all of them. With `SetScrollOffset` alone, a page is the size
+of the view and an item a tenth of that.
+
 ## Looking at it
 
 - Narrator: Ctrl-Windows-Enter, then Caps Lock and the arrows.
@@ -67,6 +92,10 @@ Drop the adapter before the window or after it, as you like.
 ## Known issues
 
 - The fix for Windows 10 is tested with what UI Automation asks there, not on Windows 10 itself.
-- What Narrator and NVDA say has not been listened to yet.
+- What Narrator, NVDA and JAWS say of the new properties has not been listened to yet.
+- NVDA reads the level of a heading only in documents, from the style of the text, which the adapter
+  doesn't give.
+- There is no event when the place of a cell or the size of a table changes, unless the program gives
+  them (`row_index`, `row_count` and the like). Screen readers ask for them anew.
 
 Not affiliated with or endorsed by the AccessKit project.

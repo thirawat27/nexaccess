@@ -181,7 +181,8 @@ cargo check --manifest-path shim/accesskit_windows/Cargo.toml
 Elsewhere you can only type-check it:
 `cargo clippy -p nexaccess-windows --all-targets --target x86_64-pc-windows-msvc`.
 
-Still to be listened to, with Narrator and NVDA: a text field that goes away on Windows 10.
+Still to be listened to, with Narrator and NVDA: tables, headings, landmarks, invalid fields, access
+keys, and a text field that goes away on Windows 10.
 
 ## Performance
 

@@ -3,7 +3,7 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 
-// Modified for nexaccess-windows: the `focus` module, and an empty crate on
+// Modified for nexaccess-windows: the `focus`, `scroll` and `table` modules, and an empty crate on
 // other systems. See NOTICE.md.
 
 //! Shows an [AccessKit](https://accesskit.dev/) tree to Narrator, NVDA and the other assistive
@@ -23,6 +23,8 @@ mod context;
 mod filters;
 mod focus;
 mod node;
+mod scroll;
+mod table;
 mod text;
 mod util;
 mod window_handle;

@@ -125,6 +125,16 @@ impl Headless {
         as_text(&self.property(id, property))
     }
 
+    pub(super) fn number(&self, id: u64, property: UIA_PROPERTY_ID) -> Option<i32> {
+        let value = self.property(id, property);
+        (!value.is_empty()).then(|| i32::try_from(&value).unwrap())
+    }
+
+    pub(super) fn flag(&self, id: u64, property: UIA_PROPERTY_ID) -> Option<bool> {
+        let value = self.property(id, property);
+        (!value.is_empty()).then(|| bool::try_from(&value).unwrap())
+    }
+
     pub(super) fn pattern<T: Interface>(&self, id: u64, pattern: UIA_PATTERN_ID) -> Option<T> {
         let provider = unsafe { self.element(id).GetPatternProvider(pattern) }.ok()?;
         Some(provider.cast().unwrap())

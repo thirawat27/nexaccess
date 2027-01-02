@@ -9,6 +9,19 @@ The first version, from `accesskit_windows` 0.35.3, with the same Rust API. Not 
 and not listened to with a screen reader yet. To go back, remove the patch line for
 `accesskit_windows`, or use `nexaccess-winit` 0.1.1.
 
+### Added
+- Tables: the patterns Grid, GridItem, Table and TableItem, with spans and with the headers of each
+  cell. Rows and columns without an index are worked out from the tree.
+- The pattern Scroll, for views with a scroll position.
+- The level of headings (AccessKit #840).
+- Access keys and keyboard shortcuts (AccessKit #867).
+- Landmarks.
+- `LabeledBy`, `DescribedBy` and `FlowsTo`. The text of what describes a control is its description, if
+  it has none of its own. An error message does too while the control is invalid.
+- Whether the data of a control is valid.
+- The rows of grids can be selected, and what is selected is also found in tables, and in items inside
+  of other items.
+
 ### Fixed
 - On Windows 10 a program ended when a text field went away while NVDA was running: an event was sent
   for the field that was gone, and a question about it was answered with an error (AccessKit #931). An

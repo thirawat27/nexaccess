@@ -14,8 +14,9 @@ the tag `nexaccess-unix-v0.3.15`.
 
 ### Added
 - On Windows `nexaccess-winit` has [`nexaccess-windows`](https://github.com/thirawat27/nexaccess/tree/main/crates/windows)
-  instead of `accesskit_windows`, with fixes. Its
-  [changelog](https://github.com/thirawat27/nexaccess/blob/main/crates/windows/CHANGELOG.md) lists them. To go back, use `nexaccess-winit` 0.1.1.
+  instead of `accesskit_windows`: tables, scrolling, headings, landmarks and more for screen readers,
+  and fixes. Its [changelog](https://github.com/thirawat27/nexaccess/blob/main/crates/windows/CHANGELOG.md)
+  lists them. To go back, use `nexaccess-winit` 0.1.1.
 
 ### Fixed
 - An application that runs while the accessibility bus or its registry ends and starts again is there
